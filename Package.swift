@@ -21,7 +21,7 @@ let package = Package(
     .package(url: "https://github.com/apple/swift-argument-parser", from: "1.8.2"),
     // Declared here, not in the app's project, so that the package and the app share one
     // Package.resolved instead of each rewriting the other's.
-    .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.10.1"),
+    .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.11.0"),
   ],
   targets: [
     .target(name: "AAMCore", swiftSettings: settings),
