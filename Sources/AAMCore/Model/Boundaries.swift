@@ -21,6 +21,24 @@ public protocol SocketSource: Sendable {
   func foreignListeners(besides pids: Set<Int32>) -> [ForeignListener]?
 }
 
+/// Where it comes from what launchd runs in the background.
+public protocol LaunchItemSource: Sendable {
+  /// Nil when launchd gives no answer. Taken for an empty one, that would make everything it runs
+  /// look like something nobody needs.
+  func state() -> LaunchState?
+}
+
+/// Where it comes from who signed a program.
+public protocol SignatureSource: Sendable {
+  /// What is known already about the file at this path. Nil when it has to be read first, also
+  /// because it has changed since. This is quick.
+  func known(_ path: String) -> CodeSignature?
+
+  /// Reads the whole file to find out whether it still is what was signed. For a large one that
+  /// takes a noticeable time.
+  func read(_ path: String) -> CodeSignature
+}
+
 /// Finds the Sessions of one Harness among the processes of a snapshot.
 public protocol HarnessAdapter: Sendable {
   var harness: HarnessID { get }

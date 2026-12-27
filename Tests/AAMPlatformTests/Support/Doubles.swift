@@ -163,3 +163,17 @@ final class ScriptedMachine: MachineSource, @unchecked Sendable {
     }
   }
 }
+
+/// Hands out prepared answers of launchd one after another. Nil stands for one it did not give.
+final class ScriptedLaunchItems: LaunchItemSource, @unchecked Sendable {
+  private let lock = NSLock()
+  private var remaining: [LaunchState?]
+
+  init(_ answers: [LaunchState?]) {
+    remaining = answers
+  }
+
+  func state() -> LaunchState? {
+    lock.withLock { remaining.isEmpty ? nil : remaining.removeFirst() }
+  }
+}

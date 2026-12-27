@@ -6,6 +6,13 @@ public enum SystemPlaces {
     "/System/", "/usr/libexec/", "/usr/sbin/", "/usr/bin/", "/usr/lib/", "/bin/", "/sbin/",
     "/Library/Apple/",
   ]
+  /// What is in there is for everybody to run.
+  private static let toolFolders = ["/usr/bin/", "/bin/", "/sbin/"]
+  /// Recognises what macOS starts for an application. It is part of what that one does.
+  private static let startedForApplications = ProcessClassifier(
+    rules: ProcessClassifier.standard.rules.filter {
+      [.virtualMachine, .browserContent, .simulator].contains($0.kind)
+    })
   /// They stay behind when an application crashes, and must not be taken for it then.
   private static let crashWatchers: Set<String> = ["crashpad_handler", "chrome_crashpad_handler"]
 
@@ -72,6 +79,22 @@ public enum SystemPlaces {
     guard let application, isMainFile(path, of: application) else { return nil }
     let parent = tree.process(process.parentPID).flatMap { self.application(of: $0.executablePath) }
     return parent == application ? nil : application
+  }
+
+  /// Whether a process is one that macOS runs in the background and starts again when it needs it.
+  ///
+  /// That launchd is above it is not enough: whatever outlives the one that started it ends up
+  /// there too, such as a script in `/bin/bash`.
+  public static func isService(
+    _ process: ProcessRecord, in tree: ProcessTree, launch: LaunchState?
+  ) -> Bool {
+    guard process.parentPID == 1, !process.hasTerminal else { return false }
+    // It knows better than any place: people let programs of macOS run for them, too.
+    if let item = launch?.item(of: process) { return item.isApple }
+    let path = process.executablePath
+    return isPartOfMacOS(path) && !toolFolders.contains(where: path.hasPrefix)
+      && application(startedAs: process, in: tree) == nil
+      && startedForApplications.kind(of: process) == .other
   }
 
   /// Whether a path is a folder itself or lies anywhere below it.

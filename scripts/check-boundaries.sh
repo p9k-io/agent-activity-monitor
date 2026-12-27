@@ -2,7 +2,8 @@
 # Enforces docs/adr/0001: only the app ends processes.
 #   1. The module that sends signals is imported by nothing but the app and its own tests.
 #   2. No source outside that module sends a signal to a process, or starts a tool that does.
-#   3. Nothing the command line tool is built from depends on that module.
+#   3. launchd, which can end and restart processes as well, is only asked what it runs.
+#   4. Nothing the command line tool is built from depends on that module.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -27,6 +28,23 @@ signals=$(
 if [ -n "$signals" ]; then
   echo "Only Sources/AAMCleanup may send a signal to a process:"
   echo "$signals"
+  failed=1
+fi
+
+# One place runs the tool, with one argument, written on one line. The module without any input
+# and output makes commands for a person to copy, and cannot run them. Tests bring their own tool.
+asks='^Sources/AAMPlatform/Launch/[^:]+:[0-9]+:[[:space:]]*URL\(fileURLWithPath: "/bin/launchctl"\), arguments: \["list"\]\)$'
+tells='^Sources/AAMCore/[^:]+:[0-9]+:[^/]*[^/"]launchctl (bootout|disable) '
+launchd=$(
+  {
+    grep -rn 'launchctl' Sources App/Sources \
+      | grep -vE -e '^[^:]+:[0-9]+:[[:space:]]*//' -e "$asks" -e "$tells"
+    grep -rn '/bin/launchctl' Tests
+  } || true
+)
+if [ -n "$launchd" ]; then
+  echo "launchctl may be run only in Sources/AAMPlatform/Launch, and only to list:"
+  echo "$launchd"
   failed=1
 fi
 

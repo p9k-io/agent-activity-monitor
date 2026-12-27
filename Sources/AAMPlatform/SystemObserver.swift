@@ -2,11 +2,12 @@ import AAMCore
 import Foundation
 
 /// The sources and the Observer for this machine: every process, the Sessions of Claude Code and
-/// Codex CLI, and the figures of the whole Mac.
+/// Codex CLI, the figures of the whole Mac, and what launchd runs.
 struct SystemParts {
   let source: SystemProcessSource
   let observer: Observer
   let machine = SystemMachineSource()
+  let launchItems: LaunchdItems
 
   init(home: URL = FileManager.default.homeDirectoryForCurrentUser) {
     let projects = GitProjectResolver()
@@ -16,6 +17,7 @@ struct SystemParts {
     ]
     let markers = adapters.reduce(into: Set<String>()) { $0.formUnion($1.markerNames) }
     source = SystemProcessSource(markerNames: markers)
+    launchItems = LaunchdItems(home: home)
     observer = Observer(
       source: source, adapters: adapters,
       linkers: [SimulatorLinker(), WebContentLinker(), VirtualMachineLinker()],

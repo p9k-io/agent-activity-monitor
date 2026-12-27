@@ -68,6 +68,7 @@ public actor Sampler {
   private let source: any SamplingSource
   private let observer: Observer
   private let machine: (any MachineSource)?
+  private let launchItems: (any LaunchItemSource)?
   private let store: Store?
   private let ownUser: UInt32
   private let refreshOthersEvery: Int
@@ -86,6 +87,8 @@ public actor Sampler {
   /// The latest figures of the whole Mac.
   private var lastCounters: MachineCounters?
   private var recent: [MachineLoad] = []
+  /// What launchd runs, as far as it is known. Nil until launchd has given an answer.
+  private(set) var launch: LaunchState?
 
   /// The last minutes before a Mac freezes are the ones history is there for.
   private var historyIsDue = Recurrence(every: .seconds(60))
@@ -96,12 +99,14 @@ public actor Sampler {
   /// - Parameters:
   ///   - machine: Where the figures of the whole Mac come from. Without it only processes are
   ///     measured.
+  ///   - launchItems: Where it comes from what launchd runs.
   ///   - ownUser: The user whose processes are measured on every tick.
   ///   - refreshOthersEvery: Other users' processes are asked about on every this-many-th tick.
   public init(
     source: any SamplingSource,
     observer: Observer,
     machine: (any MachineSource)? = nil,
+    launchItems: (any LaunchItemSource)? = nil,
     store: Store?,
     settings: Settings = Settings(),
     ownUser: UInt32 = getuid(),
@@ -110,6 +115,7 @@ public actor Sampler {
     self.source = source
     self.observer = observer
     self.machine = machine
+    self.launchItems = launchItems
     self.store = store
     self.settings = settings
     self.ownUser = ownUser
@@ -122,7 +128,8 @@ public actor Sampler {
   public static func system(store: Store? = try? Store(url: Store.defaultURL)) -> Sampler {
     let parts = SystemParts()
     return Sampler(
-      source: parts.source, observer: parts.observer, machine: parts.machine, store: store)
+      source: parts.source, observer: parts.observer, machine: parts.machine,
+      launchItems: parts.launchItems, store: store)
   }
 
   /// - Parameter settings: What a person chose. The thresholds for Stale go to the store, so that
@@ -210,6 +217,12 @@ public actor Sampler {
     lastCounters = counters
     if let load { recent.append(load) }
     return load
+  }
+
+  /// Asks launchd what it runs. When it gives no answer the last one stays. Without it, whatever
+  /// launchd runs would look like something that was left behind.
+  func readLaunchItems() {
+    launch = launchItems?.state() ?? launch
   }
 
   /// Writes what is remembered to the store now, as before the app quits.
