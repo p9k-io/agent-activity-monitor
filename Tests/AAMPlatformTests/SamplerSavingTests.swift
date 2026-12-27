@@ -106,6 +106,28 @@ struct SamplerSavingTests {
     #expect(known[100] == end)
   }
 
+  @Test func `a Session is forgotten thirty days after its end, in the file as well`() async throws
+  {
+    let day: TimeInterval = 24 * 3600
+    var memory = Memory.empty
+    for age in [29.0, 31] {
+      memory.sessions[SessionID(harness: .claudeCode, value: "\(age) days ago")] =
+        Memory.PastSession(
+          project: Project(root: "/work/alpha"), title: nil, markers: [:],
+          lastSeenAt: at(-age * day), endedAt: at(-age * day))
+    }
+    try Store(url: url).save(memory)
+    let sampler = sampler([0, 10], store: try Store(url: url))
+
+    let first = await sampler.tick().memory
+    _ = await sampler.tick()
+    await sampler.flush()
+
+    let kept = try Store(url: url).loadMemory()
+    #expect(Set(first.sessions.keys.map(\.value)) == ["s-100", "29.0 days ago"])
+    #expect(Set(kept.sessions.keys.map(\.value)) == ["s-100", "29.0 days ago"])
+  }
+
   @Test func `nothing a process was started with gets into the file`() async throws {
     func look(_ time: TimeInterval) -> Snapshot {
       let arguments = ["node", "/work/alpha/import-customers.js", "--token=correct-horse"]

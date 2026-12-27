@@ -74,6 +74,8 @@ public actor Sampler {
 
   private var settings: Settings
   private var memory: Memory
+  /// What attribution looks up in `memory`.
+  private var index = AttributionIndex(memory: .empty)
   private var meter = UsageMeter(cores: ProcessInfo.processInfo.processorCount)
   private var activityWatch = ActivityWatch()
   private var tracker = CulpritTracker()
@@ -139,13 +141,17 @@ public actor Sampler {
     let now = snapshot.takenAt
     // Right after the processes, so that both are measured over the same time.
     let load = measureMachine(at: now)
-    let observation = observer.observe(snapshot, remembering: memory)
+    // Most looks find the Sessions of the look before, and building an index takes longer than
+    // the look itself.
+    if index.revision != memory.sessionsRevision {
+      index = AttributionIndex(memory: memory)
+    }
+    let observation = observer.observe(snapshot, remembering: memory, index: index)
     // Between two refreshes nothing new is known about everyone else's processes.
     let usage =
       meter.measure(snapshot) { refreshing || $0.userID == ownUser } ?? Usage([:])
 
     memory.absorb(observation)
-    memory.forget(sessionsEndedBefore: now.addingTimeInterval(-Self.retention))
     followActivity(in: snapshot, usage: usage)
     if let last {
       history.record(
@@ -157,7 +163,9 @@ public actor Sampler {
       saveMemory()
       // Right after a save, when the store knows every process the app does.
       if pruningIsDue.now(at: snapshot.awake) {
-        try? store?.prune(before: now.addingTimeInterval(-Self.retention))
+        let limit = now.addingTimeInterval(-Self.retention)
+        try? store?.prune(before: limit)
+        memory.forget(sessionsEndedBefore: limit)
       }
     }
     if historyIsDue.now(at: snapshot.awake) {

@@ -47,11 +47,15 @@ public struct Observer: Sendable {
   /// - Parameter memory: What earlier looks found. It lets a process be attributed after the
   ///   process table no longer links it to its Session.
   public func observe(remembering memory: Memory = .empty) -> Reading {
-    observe(source.snapshot(), remembering: memory)
+    observe(source.snapshot(), remembering: memory, index: AttributionIndex(memory: memory))
   }
 
   /// Sorts a snapshot that was taken already.
-  public func observe(_ snapshot: Snapshot, remembering memory: Memory = .empty) -> Reading {
+  ///
+  /// - Parameter index: The index of `memory`. Whoever looks again and again keeps it.
+  public func observe(
+    _ snapshot: Snapshot, remembering memory: Memory, index: AttributionIndex
+  ) -> Reading {
     let sessions = adapters.flatMap { $0.sessions(in: snapshot) }
     var places = HostFinder.places(of: sessions, in: ProcessTree(snapshot.processes))
     for host in hosts {
@@ -60,7 +64,8 @@ public struct Observer: Sendable {
     return Reading(
       snapshot: snapshot,
       sessions: sessions,
-      inventory: attributor.inventory(of: snapshot, sessions: sessions, memory: memory),
+      inventory: attributor.inventory(
+        of: snapshot, sessions: sessions, memory: memory, index: index),
       places: places
     )
   }

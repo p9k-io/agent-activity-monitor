@@ -44,6 +44,16 @@ struct MemoryTests {
     #expect(memory.sessions[session.id]?.lastSeenAt == epoch)
   }
 
+  @Test func `looks after the end of a Session leave the time it ended as it is`() {
+    var memory = Memory.empty
+    memory.absorb(observation([root], sessions: [session]))
+    memory.absorb(observation([], sessions: [], after: 30))
+
+    memory.absorb(observation([], sessions: [], after: 60))
+
+    #expect(memory.sessions[session.id]?.endedAt == epoch.addingTimeInterval(30))
+  }
+
   @Test func `a Session seen again is no longer ended`() {
     var memory = Memory.empty
     memory.absorb(observation([root], sessions: [session]))

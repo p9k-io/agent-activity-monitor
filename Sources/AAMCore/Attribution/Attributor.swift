@@ -22,16 +22,21 @@ public struct Attributor: Sendable {
     self.home = home
   }
 
+  /// - Parameters:
+  ///   - memory: What earlier looks found.
+  ///   - index: The index of `memory`, from whoever keeps one. Without it, one is built.
   public func inventory(
     of snapshot: Snapshot,
     sessions: [Session],
-    memory: Memory = .empty
+    memory: Memory = .empty,
+    index: AttributionIndex? = nil
   ) -> Inventory {
     let tree = ProcessTree(snapshot.processes)
     // A Session whose root is gone, or whose identifier now belongs to another process, is over.
     let live = sessions.filter { tree.process($0.root.pid)?.key == $0.root }
     var sorter = Sorter(
-      live: live, memory: memory, tree: tree, classifier: classifier, home: home)
+      live: live, memory: memory, index: index ?? AttributionIndex(memory: memory), tree: tree,
+      classifier: classifier, home: home)
 
     var pending: [ProcessRecord] = []
     for process in snapshot.processes where !sorter.attribute(process, projects: projects) {
@@ -63,17 +68,16 @@ private struct Sorter {
   let memory: Memory
   let tree: ProcessTree
   let classifier: ProcessClassifier
+  let home: String?
 
   private let liveByID: [SessionID: Session]
   private let ownerByRoot: [Int32: SessionID]
   private let liveByMarker: [Marker: SessionID]
-  private let pastByMarker: [Marker: SessionID]
   /// Earlier identifiers of live Sessions. A Session whose root process reports another
   /// identifier than before, as after starting over, is still the same Session.
   private let renamed: [SessionID: SessionID]
-  /// Roots of the Projects that have or had Sessions, longest first, without those too wide
-  /// to infer anything from.
-  private let knownRoots: [String]
+  /// What is remembered, and the Projects of the live Sessions.
+  private let index: AttributionIndex
 
   private var owned: [SessionID: [AttributedProcess]] = [:]
   private var loose: [Project: [AttributedProcess]] = [:]
@@ -82,13 +86,14 @@ private struct Sorter {
   private var treeOwners: [Int32: SessionID?] = [:]
 
   init(
-    live: [Session], memory: Memory, tree: ProcessTree, classifier: ProcessClassifier,
-    home: String?
+    live: [Session], memory: Memory, index: AttributionIndex, tree: ProcessTree,
+    classifier: ProcessClassifier, home: String?
   ) {
     self.live = live
     self.memory = memory
     self.tree = tree
     self.classifier = classifier
+    self.home = home
     let liveByID = Dictionary(live.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
     self.liveByID = liveByID
     ownerByRoot = Dictionary(
@@ -104,46 +109,23 @@ private struct Sorter {
     }
     self.renamed = renamed
 
-    var liveMarkers: [Marker: SessionID] = [:]
-    var pastMarkers: [Marker: SessionID] = [:]
-    for (id, session) in memory.sessions where liveByID[id] == nil {
-      for (name, value) in session.markers {
-        // What an earlier identifier marked belongs to the Session that carries on.
-        if let now = renamed[id] {
-          liveMarkers[Marker(name: name, value: value)] = now
-        } else {
-          pastMarkers[Marker(name: name, value: value)] = id
-        }
-      }
-    }
+    var markers: [Marker: SessionID] = [:]
+    var index = index
     for session in live {
       for (name, value) in session.markers {
-        liveMarkers[Marker(name: name, value: value)] = session.id
+        markers[Marker(name: name, value: value)] = session.id
       }
+      index.add(session.project)
     }
-    liveByMarker = liveMarkers
-    pastByMarker = pastMarkers
-
-    let roots = Set(live.map(\.project.root)).union(memory.sessions.values.map(\.project.root))
-    knownRoots =
-      roots
-      .filter { !Self.isTooWide($0, home: home) }
-      .sorted { $0.count > $1.count }
-  }
-
-  /// The root of the disk, the home directory and what is above it hold nearly everything a
-  /// person runs. A Session that worked there says nothing about a daemon found there.
-  private static func isTooWide(_ root: String, home: String?) -> Bool {
-    if root == "/" { return true }
-    guard let home else { return false }
-    return home == root || home.hasPrefix(root + "/")
+    liveByMarker = markers
+    self.index = index
   }
 
   /// Attributes `process` when there is Evidence for it. Returns whether it was attributed.
   mutating func attribute(_ process: ProcessRecord, projects: any ProjectResolver) -> Bool {
     if let owner = treeOwner(of: process) {
       own(process, by: owner, evidence: .tree)
-    } else if let owner = marker(of: process, in: liveByMarker) {
+    } else if let owner = liveOwner(marking: process) {
       own(process, by: owner, evidence: .tagged)
     } else if let lineage = memory.lineage[process.key] {
       let owner = renamed[lineage.session] ?? lineage.session
@@ -152,7 +134,7 @@ private struct Sorter {
       } else {
         orphan(process, in: lineage.project, evidence: .remembered, from: lineage.session)
       }
-    } else if let former = marker(of: process, in: pastByMarker),
+    } else if let former = formerOwner(marking: process),
       let project = memory.sessions[former]?.project
     {
       orphan(process, in: project, evidence: .tagged, from: former)
@@ -199,7 +181,10 @@ private struct Sorter {
     let all = Set(sessionsByProject.keys).union(loose.keys)
     return
       all
-      .map { project in
+      // The name is made from the path each time somebody asks, and sorting asks again and again.
+      .map { (name: $0.name, project: $0) }
+      .sorted { ($0.name, $0.project.root) < ($1.name, $1.project.root) }
+      .map { _, project in
         ProjectInventory(
           project: project,
           sessions: (sessionsByProject[project] ?? [])
@@ -212,7 +197,6 @@ private struct Sorter {
           loose: ordered(loose[project] ?? [], first: nil)
         )
       }
-      .sorted { ($0.project.name, $0.project.root) < ($1.project.name, $1.project.root) }
   }
 
   // MARK: Evidence
@@ -246,9 +230,24 @@ private struct Sorter {
     return owner
   }
 
-  private func marker(of process: ProcessRecord, in index: [Marker: SessionID]) -> SessionID? {
+  /// The live Session whose marker the process carries.
+  private func liveOwner(marking process: ProcessRecord) -> SessionID? {
     for (name, value) in process.markers {
-      if let owner = index[Marker(name: name, value: value)] { return owner }
+      let marker = Marker(name: name, value: value)
+      if let owner = liveByMarker[marker] { return owner }
+      // What an earlier identifier marked belongs to the Session that carries on.
+      if let before = index.sessions(with: marker).last(where: { renamed[$0] != nil }) {
+        return renamed[before]
+      }
+    }
+    return nil
+  }
+
+  /// The Session that ended and whose marker the process still carries.
+  private func formerOwner(marking process: ProcessRecord) -> SessionID? {
+    for (name, value) in process.markers {
+      let owners = index.sessions(with: Marker(name: name, value: value))
+      if let former = owners.last(where: { liveByID[$0] == nil }) { return former }
     }
     return nil
   }
@@ -261,10 +260,16 @@ private struct Sorter {
     return knownProject(containing: directory)
   }
 
+  /// The innermost Project around a directory that has or had Sessions, unless it is too wide to
+  /// infer anything from. Those around it are wider still.
   private func knownProject(containing directory: String) -> Project? {
-    knownRoots
-      .first { Self.directory(directory, isIn: $0) }
-      .map(Project.init(root:))
+    index.project(containing: directory).flatMap { isTooWide($0) ? nil : $0 }
+  }
+
+  /// The home directory and what is above it hold nearly everything a person runs. A Session that
+  /// worked there says nothing about a daemon found there.
+  private func isTooWide(_ project: Project) -> Bool {
+    home.map { Self.directory($0, isIn: project.root) } ?? false
   }
 
   private static func directory(_ directory: String, isIn root: String) -> Bool {
@@ -305,9 +310,4 @@ private struct Sorter {
       return left.process.pid < right.process.pid
     }
   }
-}
-
-private struct Marker: Hashable {
-  let name: String
-  let value: String
 }

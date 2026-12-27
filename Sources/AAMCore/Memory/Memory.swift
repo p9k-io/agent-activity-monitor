@@ -36,7 +36,7 @@ public struct Memory: Sendable, Equatable {
     }
   }
 
-  public var sessions: [SessionID: PastSession] = [:]
+  public var sessions: PastSessions = [:]
   public var lineage: [ProcessRecord.Key: Lineage] = [:]
   /// What is known about the work of each process of the current user.
   public var activity: [ProcessRecord.Key: Activity] = [:]
@@ -81,7 +81,7 @@ public struct Memory: Sendable, Equatable {
       }
     }
 
-    for (id, session) in sessions where !live.contains(id) && session.endedAt == nil {
+    for id in sessions.running.subtracting(live) {
       sessions[id]?.endedAt = now
     }
 
@@ -89,10 +89,13 @@ public struct Memory: Sendable, Equatable {
     lineage = lineage.filter { alive.contains($0.key) }
   }
 
+  /// Goes through all Sessions and makes an index of them out of date, so it is nothing for
+  /// every look.
   public mutating func forget(sessionsEndedBefore date: Date) {
-    sessions = sessions.filter { _, session in
-      guard let endedAt = session.endedAt else { return true }
-      return endedAt >= date
+    for (id, session) in sessions.byID {
+      if let endedAt = session.endedAt, endedAt < date {
+        sessions[id] = nil
+      }
     }
   }
 }

@@ -28,9 +28,9 @@ struct MemoryChanges {
     }
 
     /// What was not worth a row stays as it was saved, so that small changes add up.
-    fileprivate func apply(to saved: inout [Key: Entry]) {
-      for (key, entry) in written { saved[key] = entry }
-      for key in removed { saved[key] = nil }
+    fileprivate func apply(_ save: (Key, Entry?) -> Void) {
+      for (key, entry) in written { save(key, entry) }
+      for key in removed { save(key, nil) }
     }
   }
 
@@ -59,7 +59,7 @@ struct MemoryChanges {
     func isYoung(_ key: ProcessRecord.Key) -> Bool {
       abs(now.timeIntervalSince(key.startedAt)) < Self.leastAge
     }
-    sessions = Rows(from: saved.sessions, to: memory.sessions) { _, session, saved in
+    sessions = Rows(from: saved.sessions.byID, to: memory.sessions.byID) { _, session, saved in
       saved.map { Self.isDue(session, after: $0) } ?? true
     }
     lineage = Rows(from: saved.lineage, to: memory.lineage) { key, lineage, saved in
@@ -75,9 +75,9 @@ struct MemoryChanges {
   }
 
   func apply(to saved: inout Memory) {
-    sessions.apply(to: &saved.sessions)
-    lineage.apply(to: &saved.lineage)
-    activity.apply(to: &saved.activity)
+    sessions.apply { saved.sessions[$0] = $1 }
+    lineage.apply { saved.lineage[$0] = $1 }
+    activity.apply { saved.activity[$0] = $1 }
     if let judged {
       (saved.activityAsOf, saved.activityAwake) = judged
     }

@@ -205,6 +205,62 @@ struct SamplerTests {
     #expect(strict.findings.map(\.kind) == [.idleSession])
   }
 
+  // MARK: Sessions of earlier looks
+
+  /// The Project a daemon in this directory is put in at the last look, after looks that found a
+  /// Session working in each of these directories in turn, and then nobody.
+  func project(of directory: String, afterWorkIn places: [String]) async -> Project? {
+    let sessions = places.map { ProcessRecord.make(100, path: "/opt/bin/claude", cwd: $0) }
+    let daemon = ProcessRecord.make(200, path: "/opt/bin/watcher", cwd: directory, terminal: false)
+    let looks = [[]] + sessions.map { [$0] } + [[], [daemon]]
+    let source = ScriptedSource(
+      looks.enumerated().map { number, processes in
+        Snapshot(takenAt: epoch.addingTimeInterval(Double(number) * 10), processes: processes)
+      })
+    let sampler = Sampler(
+      source: source, observer: Observer(source: source, adapters: [ClaudeLike()]), store: nil,
+      ownUser: 501)
+    for _ in looks.dropLast() {
+      _ = await sampler.tick()
+    }
+    return await sampler.tick().observation.inventory.projects.first?.project
+  }
+
+  @Test func `a daemon belongs to the Project of a Session that came and went since the start`()
+    async
+  {
+    let known = await project(of: "/work/alpha/web", afterWorkIn: ["/work/alpha"])
+    let unknown = await project(of: "/work/beta/web", afterWorkIn: ["/work/alpha"])
+
+    #expect(known == Project(root: "/work/alpha"))
+    #expect(unknown == nil)
+  }
+
+  @Test func `a Session that went on in another Project is looked for only there`() async {
+    let now = await project(of: "/work/beta/web", afterWorkIn: ["/work/alpha", "/work/beta"])
+    let before = await project(of: "/work/alpha/web", afterWorkIn: ["/work/alpha", "/work/beta"])
+
+    #expect(now == Project(root: "/work/beta"))
+    #expect(before == nil)
+  }
+
+  @Test func `looks that find the same Session, or that it ended, need no other index`() async {
+    let claude = process(100, path: "/opt/bin/claude", cpu: 0)
+    let (sampler, _) = sampler([
+      snapshot(after: 0, claude), snapshot(after: 10, claude), snapshot(after: 20),
+    ])
+
+    let first = await sampler.tick().memory
+    let second = await sampler.tick().memory
+    let third = await sampler.tick().memory
+
+    // It was seen again, and then it was gone.
+    #expect(first.sessions != second.sessions)
+    #expect(second.sessions != third.sessions)
+    #expect(first.sessionsRevision == second.sessionsRevision)
+    #expect(second.sessionsRevision == third.sessionsRevision)
+  }
+
   // MARK: The whole Mac
 
   /// What a made-up Mac with four cores has counted after so many seconds. It reads 1,000 bytes

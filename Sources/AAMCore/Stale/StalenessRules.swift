@@ -12,7 +12,8 @@ public struct StalenessRules: Sendable {
   }
 
   public func findings(in inventory: Inventory, memory: Memory, now: Date) -> [StaleFinding] {
-    let pass = Pass(thresholds: thresholds, memory: memory, now: now, tree: inventory.tree)
+    var pass = Pass(
+      thresholds: thresholds, inventory: inventory, memory: memory, now: now, tree: inventory.tree)
     var findings: [StaleFinding] = []
     for project in inventory.projects {
       for group in project.sessions {
@@ -49,9 +50,20 @@ extension Inventory {
 /// One run of the rules over an Inventory.
 private struct Pass {
   let thresholds: StaleThresholds
+  let inventory: Inventory
   let memory: Memory
   let now: Date
   let tree: ProcessTree
+
+  /// When the last remembered Session of each Project in the Inventory ended. Thousands are
+  /// remembered, so they are gone through once, and only when a Project has to be judged by it.
+  lazy var lastEnds: [Project: Date] = {
+    let projects = Set(inventory.projects.map(\.project))
+    let past = memory.sessions.values.filter { projects.contains($0.project) }
+    return Dictionary(
+      past.compactMap { session in session.endedAt.map { (session.project, $0) } },
+      uniquingKeysWith: max)
+  }()
 
   private static let inducedKinds: Set<ProcessKind> = [
     .simulator, .browserContent, .virtualMachine,
@@ -114,18 +126,18 @@ private struct Pass {
 
   // MARK: Loose processes
 
-  func looseFindings(in project: ProjectInventory) -> [StaleFinding] {
+  mutating func looseFindings(in project: ProjectInventory) -> [StaleFinding] {
     let members = Set(project.loose.map(\.process.pid))
     let servers = devServerRoots(among: project.loose)
     let serverTrees = Set(servers.flatMap { subtree(of: $0, within: members).map(\.pid) })
-    let quietSince = quietSince(project)
-    let isQuiet = quietSince.map { hasPassed(thresholds.quietProject, since: $0) } ?? false
 
     var findings: [StaleFinding] = []
     // A dev server is judged by whether anything still uses it, Orphan or not.
     for server in servers {
       let attributed = project.loose.first { $0.process.pid == server.pid }
-      guard attributed?.isOrphan == true || isQuiet || project.sessions.isEmpty else { continue }
+      guard
+        attributed?.isOrphan == true || project.sessions.isEmpty || quietSince(project) != nil
+      else { continue }
       if let idle = idleDevServer(server, within: members, project: project.project, session: nil) {
         findings.append(idle)
       }
@@ -143,15 +155,15 @@ private struct Pass {
           project: project.project, session: nil, group.map(\.process)))
     }
 
-    if isQuiet, let quietSince {
-      let induced = project.loose.filter {
-        !$0.isOrphan && Self.inducedKinds.contains($0.kind)
-          && !members.contains($0.process.parentPID)
-      }
+    let induced = project.loose.filter {
+      !$0.isOrphan && Self.inducedKinds.contains($0.kind)
+        && !members.contains($0.process.parentPID)
+    }
+    if !induced.isEmpty, let since = quietSince(project) {
       for root in induced {
         findings.append(
           finding(
-            .forgottenInducedLoad, .projectQuiet(since: quietSince),
+            .forgottenInducedLoad, .projectQuiet(since: since),
             title: root.process.name, project: project.project, session: nil,
             subtree(of: root.process, within: members),
             // Ending a virtual machine ends every container in it. It is only shown.
@@ -161,18 +173,22 @@ private struct Pass {
     return findings
   }
 
-  /// Since when nothing in the Project has worked, or nil when something works now or the time
-  /// is not known.
-  private func quietSince(_ project: ProjectInventory) -> Date? {
-    if project.sessions.contains(where: { !Self.restingStates.contains($0.session.state) }) {
-      return nil
+  /// Since when nothing in the Project has worked, once that is long enough to call it quiet. Nil
+  /// as well when something works now or the time is not known.
+  private mutating func quietSince(_ project: ProjectInventory) -> Date? {
+    var rests: [Date] = []
+    for session in project.sessions.map(\.session) {
+      guard Self.restingStates.contains(session.state), let active = session.lastActivityAt,
+        hasPassed(thresholds.quietProject, since: active)
+      else { return nil }
+      rests.append(active)
     }
-    let live = project.sessions.compactMap(\.session.lastActivityAt)
-    guard live.count == project.sessions.count else { return nil }
-    let past = memory.sessions.values
-      .filter { $0.project == project.project }
-      .compactMap(\.endedAt)
-    return (live + past).max()
+    // Asked last, because finding it out takes longer than everything else.
+    if let ended = lastEnds[project.project] {
+      guard hasPassed(thresholds.quietProject, since: ended) else { return nil }
+      rests.append(ended)
+    }
+    return rests.max()
   }
 
   // MARK: Dev servers
