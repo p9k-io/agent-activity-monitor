@@ -1,0 +1,111 @@
+import AAMCore
+import AAMPlatform
+import Testing
+
+/// Reads the sockets of processes that these tests have started.
+struct SystemSocketsTests {
+  let source = SystemSockets()
+
+  @Test(arguments: [
+    ("127.0.0.1", Reach.thisMac), ("0.0.0.0", .network), ("::1", .thisMac), ("::", .network),
+    // This is how Java opens a port on 127.0.0.1.
+    ("::ffff:127.0.0.1", .thisMac),
+  ])
+  func `a listening port is found with its reach and with who is connected to it`(
+    address: String, reach: Reach
+  ) throws {
+    let server = try WorkingHelper("listen", address)
+    defer { server.letGo() }
+    let printed = try server.work()
+    let port = try #require(UInt16(printed[0]))
+    let client = try #require(Int32(printed[1]))
+
+    let table = source.table(of: [server.pid, client])
+
+    let listener = Listener(pid: server.pid, port: port, reach: reach)
+    #expect(table.listeners == [listener])
+    #expect(table.clients(of: listener) == 1)
+    #expect(table.clients(of: [server.pid]) == Peers(pids: [client]))
+    #expect(table.clients(of: [client]).isEmpty)
+    #expect(table.peers(of: [client]) == Peers(pids: [server.pid]))
+    // The server holds its end under two descriptors. It is one connection all the same.
+    #expect(table.connections.map(\.pid) == [server.pid, client])
+  }
+
+  @Test func `a client whose process was not asked about is somebody nobody finds`() throws {
+    let server = try WorkingHelper("listen", "127.0.0.1")
+    defer { server.letGo() }
+    _ = try server.work()
+
+    #expect(source.table(of: [server.pid]).clients(of: [server.pid]) == Peers(unknown: 1))
+  }
+
+  @Test func `a Unix socket is found with who offers it and with who is connected to it`() throws {
+    let scratch = try TemporaryDirectory()
+    let server = try WorkingHelper("listen-unix", "socket", in: scratch.url)
+    defer { server.letGo() }
+    let client = try #require(Int32(try server.work()[0]))
+
+    let table = source.table(of: [server.pid, client])
+
+    #expect(table.unixListeners == [server.pid])
+    #expect(table.clients(of: [server.pid]) == Peers(pids: [client]))
+    #expect(table.clients(of: [client]).isEmpty)
+    #expect(table.peers(of: [client]) == Peers(pids: [server.pid]))
+  }
+
+  @Test(arguments: ["127.0.0.1", "::1"])
+  func `a UDP port is found when everybody may send to it`(address: String) throws {
+    let helper = try WorkingHelper("open-udp", address)
+    defer { helper.letGo() }
+    let port = try #require(UInt16(try helper.work()[0]))
+
+    let table = source.table(of: [helper.pid])
+
+    #expect(table.datagramPorts == [DatagramPort(pid: helper.pid, port: port)])
+  }
+
+  @Test(arguments: ["127.0.0.1", "::1"])
+  func `whoever is connected to an open UDP port is found as well`(address: String) throws {
+    let server = try WorkingHelper("open-udp", address)
+    defer { server.letGo() }
+    let printed = try server.work()
+    let port = try #require(UInt16(printed[0]))
+    let client = try #require(Int32(printed[1]))
+
+    let table = source.table(of: [server.pid, client])
+
+    #expect(table.clients(of: [server.pid]) == Peers(pids: [client]))
+    #expect(table.clients(of: [client]).isEmpty)
+    #expect(table.peers(of: [client]) == Peers(pids: [server.pid]))
+    // The server is connected to its own port, too.
+    #expect(table.datagramConnections.map(\.pid) == [server.pid, client])
+    #expect(table.datagramConnections.map(\.remotePort) == [port, port])
+  }
+
+  @Test func `a process that may not be read is told from one that has nothing or is gone`() throws
+  {
+    let idle = try Helper.sleeping()
+    defer { idle.terminate() }
+    let gone = try Helper.sleeping(seconds: 0)
+    gone.waitUntilExit()
+    let parent = try WorkingHelper("abandon", 0)
+    defer { parent.letGo() }
+    let zombie = try #require(Int32(try parent.work()[0]))
+
+    // The first process belongs to the administrator.
+    let table = source.table(of: [1, idle.processIdentifier, gone.processIdentifier, zombie])
+
+    #expect(table.unreadable == [1])
+  }
+
+  @Test func `nothing is missed in a process that holds thousands of descriptors`() throws {
+    let helper = try WorkingHelper("open-many", 9_000)
+    defer { helper.letGo() }
+    let port = try #require(UInt16(try helper.work()[0]))
+
+    let table = source.table(of: [helper.pid])
+
+    #expect(table.datagramPorts == [DatagramPort(pid: helper.pid, port: port)])
+  }
+}

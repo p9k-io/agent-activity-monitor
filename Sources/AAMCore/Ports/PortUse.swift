@@ -1,0 +1,76 @@
+/// From where somebody can connect to a port.
+public enum Reach: Sendable, Comparable {
+  /// Only from this Mac.
+  case thisMac
+  /// From every network the Mac is on too, as far as its firewall allows.
+  case network
+
+  /// - Parameter address: The bytes of the address the port is open on, four or sixteen of them.
+  public init(address: [UInt8]) {
+    let isOwn =
+      address.count == 4
+      ? address.first == 127
+      : address.last == 1 && address.dropLast().allSatisfy { $0 == 0 }
+    self = isOwn ? .thisMac : .network
+  }
+}
+
+/// A TCP port that a process waits for connections on.
+public struct Listener: Sendable, Equatable {
+  public let pid: Int32
+  public let port: UInt16
+  public let reach: Reach
+
+  public init(pid: Int32, port: UInt16, reach: Reach) {
+    self.pid = pid
+    self.port = port
+    self.reach = reach
+  }
+
+  /// The same with each port of a process only once, in the order of their numbers. A server that
+  /// speaks both versions of the internet protocol may open its port twice, and what counts then
+  /// is the wider reach.
+  public static func joined(_ listeners: [Listener]) -> [Listener] {
+    var joined: [Listener] = []
+    let widestFirst = listeners.sorted {
+      ($0.port, $0.pid, $1.reach) < ($1.port, $1.pid, $0.reach)
+    }
+    for listener in widestFirst
+    where joined.last?.port != listener.port || joined.last?.pid != listener.pid {
+      joined.append(listener)
+    }
+    return joined
+  }
+}
+
+/// A TCP port that a process of another user waits for connections on.
+public struct ForeignListener: Sendable, Equatable {
+  public let pid: Int32
+  /// The name of the program, which the system may have cut short.
+  public let name: String
+  public let port: UInt16
+  public let reach: Reach
+
+  public init(pid: Int32, name: String, port: UInt16, reach: Reach) {
+    self.pid = pid
+    self.name = name
+    self.port = port
+    self.reach = reach
+  }
+}
+
+/// A TCP port in use: who holds it, and how many are connected to it.
+public struct PortUse: Sendable, Equatable {
+  public let process: ProcessRecord
+  public let port: UInt16
+  public let reach: Reach
+  /// Nil when nobody knows, as with the process of another user.
+  public let clients: Int?
+
+  public init(process: ProcessRecord, port: UInt16, reach: Reach, clients: Int?) {
+    self.process = process
+    self.port = port
+    self.reach = reach
+    self.clients = clients
+  }
+}

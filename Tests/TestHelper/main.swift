@@ -20,15 +20,27 @@ import Darwin
 //                                            the same, not wanting to hear of their end
 //   aam-test-helper allocate <megabytes>     takes that much memory
 //   aam-test-helper write <megabytes>        writes that much to a file in its directory
+//   aam-test-helper abandon <seconds>        starts a copy of itself that sleeps, waits for its
+//                                            end without collecting it, and prints who it was
+//
+// These have sockets. The system picks the ports, so that no two of them collide. Whoever is
+// connected is a copy of the helper, and ends together with it.
+//
+//   aam-test-helper listen <address>         listens there with a client connected, and prints
+//                                            the port and the client's process identifier
+//   aam-test-helper listen-unix <path>       the same with a Unix socket, which has no port
+//   aam-test-helper open-udp <address>       the same with a UDP port
+//   aam-test-helper open-many <count>        opens that many descriptors and then a UDP port,
+//                                            which it prints
 
 let megabyte = 1 << 20
 
 /// Starts a copy of this process.
-func start(_ mode: String, _ amount: UInt32) -> pid_t {
+func start(_ mode: String, _ argument: some CustomStringConvertible) -> pid_t {
   var child: pid_t = 0
   let path = CommandLine.arguments[0]
   let arguments: [UnsafeMutablePointer<CChar>?] = [
-    strdup(path), strdup(mode), strdup(String(amount)), nil,
+    strdup(path), strdup(mode), strdup(argument.description), nil,
   ]
   guard posix_spawn(&child, path, nil, nil, arguments, nil) == 0 else { exit(71) }
   return child
@@ -56,8 +68,11 @@ func workWhenAsked(_ work: () -> Void) {
 }
 
 let arguments = Array(CommandLine.arguments.dropFirst())
+if arguments.count == 2, runSocketMode(arguments[0], arguments[1]) {
+  exit(0)
+}
 guard arguments.count == 2, let amount = UInt32(arguments[1]) else {
-  fputs("usage: aam-test-helper <mode> <amount>\n", stderr)
+  fputs("usage: aam-test-helper <mode> <argument>\n", stderr)
   exit(64)
 }
 
@@ -112,6 +127,13 @@ case "write":
     }
     fsync(file)
     close(file)
+  }
+case "abandon":
+  workWhenAsked {
+    let child = start("sleep", amount)
+    var info = siginfo_t()
+    guard waitid(P_PID, id_t(child), &info, WEXITED | WNOWAIT) == 0 else { exit(72) }
+    print(child)
   }
 default:
   exit(64)

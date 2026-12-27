@@ -56,9 +56,12 @@ struct WorkingHelper {
   private let input = Pipe()
   private let output = Pipe()
 
-  init(_ mode: String, _ amount: Int, in directory: URL? = nil) throws {
+  /// - Parameter argument: What the mode wants to know, such as an amount or an address.
+  init(
+    _ mode: String, _ argument: some CustomStringConvertible, in directory: URL? = nil
+  ) throws {
     process.executableURL = Helper.url
-    process.arguments = [mode, String(amount)]
+    process.arguments = [mode, argument.description]
     process.currentDirectoryURL = directory
     process.standardInput = input
     process.standardOutput = output

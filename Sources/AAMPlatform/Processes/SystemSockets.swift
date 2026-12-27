@@ -1,0 +1,174 @@
+import AAMCore
+import Darwin
+
+/// The sockets of the current user's processes, as libproc tells them, and the ports of everybody
+/// else, which it does not tell.
+public struct SystemSockets: SocketSource {
+  private let nettop: NettopRunner
+
+  public init(nettop: NettopRunner = .shared) {
+    self.nettop = nettop
+  }
+
+  public func table(of pids: [Int32]) -> SocketTable {
+    var reading = SocketReading()
+    for pid in pids {
+      reading.read(pid)
+    }
+    return SocketTable(
+      listeners: reading.listeners, connections: reading.connections, links: reading.links,
+      datagramPorts: reading.datagramPorts, datagramConnections: reading.datagramConnections,
+      unixListeners: reading.unixListeners, unreadable: reading.unreadable,
+      channelHolders: reading.channelHolders)
+  }
+
+  public func foreignListeners(besides pids: Set<Int32>) -> [ForeignListener]? {
+    nettop.output().flatMap(NettopOutput.parse)?.filter { !pids.contains($0.pid) }
+  }
+}
+
+/// What was found so far, going through one process after the other.
+private struct SocketReading {
+  private(set) var listeners: [Listener] = []
+  private(set) var connections: [Connection] = []
+  private(set) var links: [SocketLink] = []
+  private(set) var datagramPorts: [DatagramPort] = []
+  private(set) var datagramConnections: [Connection] = []
+  private(set) var unixListeners: Set<Int32> = []
+  private(set) var unreadable: Set<Int32> = []
+  private(set) var channelHolders: Set<Int32> = []
+
+  /// Kept from one process to the next, with room for all that almost any of them holds.
+  private var descriptors = [proc_fdinfo](repeating: proc_fdinfo(), count: 4096)
+  private var seen: Set<UInt64> = []
+
+  mutating func read(_ pid: Int32) {
+    guard let count = listDescriptors(of: pid) else {
+      unreadable.insert(pid)
+      return
+    }
+    seen.removeAll(keepingCapacity: true)
+    for descriptor in descriptors[..<count] {
+      switch Int32(bitPattern: descriptor.proc_fdtype) {
+      case PROX_FDTYPE_SOCKET:
+        readSocket(descriptor.proc_fd, of: pid)
+      case PROX_FDTYPE_CHANNEL:
+        channelHolders.insert(pid)
+      default:
+        break
+      }
+    }
+  }
+
+  private mutating func readSocket(_ descriptor: Int32, of pid: Int32) {
+    var socket = socket_fdinfo()
+    let size = Int32(MemoryLayout<socket_fdinfo>.size)
+    let length = proc_pidfdinfo(pid, descriptor, PROC_PIDFDSOCKETINFO, &socket, size)
+    let error = errno
+    if length == size {
+      // A process may hold one socket under several descriptors.
+      if seen.insert(socket.psi.soi_so).inserted {
+        add(socket.psi, of: pid)
+      }
+    } else if error != EBADF, error != ENOTSOCK, error != ESRCH {
+      // Anything but closed in the meantime, or closed and its number given to something else,
+      // or gone with its process.
+      unreadable.insert(pid)
+    }
+  }
+
+  /// Fills `descriptors` and returns how many there are: none when the process is gone, and nil
+  /// when it is there but does not let itself be read.
+  private mutating func listDescriptors(of pid: Int32) -> Int? {
+    while true {
+      let (length, error) = descriptors.withUnsafeMutableBytes { buffer in
+        // A process without a single descriptor gives no error, and leaves the last one here.
+        errno = 0
+        return (
+          proc_pidinfo(pid, PROC_PIDLISTFDS, 0, buffer.baseAddress, Int32(buffer.count)), errno
+        )
+      }
+      guard length > 0 else { return error == 0 || error == ESRCH ? 0 : nil }
+      let count = Int(length) / MemoryLayout<proc_fdinfo>.stride
+      if count < descriptors.count { return count }
+      // The system fills the room there is and does not say that there would have been more.
+      descriptors = [proc_fdinfo](repeating: proc_fdinfo(), count: 2 * count)
+    }
+  }
+
+  private mutating func add(_ socket: socket_info, of pid: Int32) {
+    switch Int(socket.soi_kind) {
+    case SOCKINFO_TCP:
+      add(socket.soi_proto.pri_tcp, of: pid)
+    case SOCKINFO_IN where socket.soi_protocol == IPPROTO_UDP:
+      let (local, remote) = socket.soi_proto.pri_in.sides
+      if remote.port != 0 {
+        datagramConnections.append(Connection(pid: pid, from: local, to: remote))
+      } else if local.port != 0 {
+        datagramPorts.append(DatagramPort(pid: pid, port: local.port))
+      }
+    case SOCKINFO_UN:
+      if Int32(socket.soi_options) & SO_ACCEPTCONN != 0 {
+        unixListeners.insert(pid)
+      }
+      let unix = socket.soi_proto.pri_un
+      if unix.unsi_conn_so != 0 {
+        links.append(
+          SocketLink(
+            pid: pid, socket: socket.soi_so, peer: unix.unsi_conn_so,
+            // What comes of a connection at the server goes by the address of the socket that
+            // was connected to. The client's own end has no address.
+            isAccepted: unix.unsi_addr.ua_sun.sun_path.0 != 0))
+      }
+    default:
+      break
+    }
+  }
+
+  private mutating func add(_ tcp: tcp_sockinfo, of pid: Int32) {
+    let (local, remote) = tcp.tcpsi_ini.sides
+    switch tcp.tcpsi_state {
+    case TSI_S_LISTEN:
+      listeners.append(
+        Listener(pid: pid, port: local.port, reach: Reach(address: local.address)))
+    case TSI_S_ESTABLISHED:
+      connections.append(Connection(pid: pid, from: local, to: remote))
+    default:
+      break
+    }
+  }
+}
+
+/// One side of a connection over the internet protocol. A side that is open has zeros for what
+/// is not settled.
+private struct Side {
+  let address: [UInt8]
+  let port: UInt16
+
+  init<Union>(_ address: Union, isShort: Bool, port: Int32) {
+    let bytes = withUnsafeBytes(of: address) { Array($0) }
+    self.address = isShort ? Array(bytes.suffix(4)) : bytes
+    self.port = UInt16(bigEndian: UInt16(truncatingIfNeeded: port))
+  }
+}
+
+extension Connection {
+  fileprivate init(pid: Int32, from local: Side, to remote: Side) {
+    self.init(
+      pid: pid, localPort: local.port, remotePort: remote.port,
+      // Whoever connects to an address the Mac has in a network does so from that address.
+      peerIsThisMac: remote.address == local.address || Reach(address: remote.address) == .thisMac)
+  }
+}
+
+extension in_sockinfo {
+  fileprivate var sides: (local: Side, remote: Side) {
+    // A socket for the newer version of the protocol may hold an address of the older one, so
+    // its family does not tell. The four bytes of such an address come last.
+    let isShort = Int32(insi_vflag) & INI_IPV4 != 0
+    return (
+      Side(insi_laddr, isShort: isShort, port: insi_lport),
+      Side(insi_faddr, isShort: isShort, port: insi_fport)
+    )
+  }
+}
