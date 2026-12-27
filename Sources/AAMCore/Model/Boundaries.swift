@@ -3,6 +3,13 @@ public protocol ProcessSource: Sendable {
   func snapshot() -> Snapshot
 }
 
+/// Where the figures of the whole Mac come from.
+public protocol MachineSource: Sendable {
+  /// Nil when the system does not give all of them. A figure that is missing must not pass for
+  /// a zero.
+  func counters() -> MachineCounters?
+}
+
 /// Finds the Sessions of one Harness among the processes of a snapshot.
 public protocol HarnessAdapter: Sendable {
   var harness: HarnessID { get }

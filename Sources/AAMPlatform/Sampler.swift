@@ -18,10 +18,16 @@ public struct Sample: Sendable {
   public let culprits: [TrackedCulprit]
   public let inducedLoad: [InducedLoad]
   public let findings: [StaleFinding]
+  /// What the whole Mac did since the look before. Nil on the first look, and when the system
+  /// does not tell.
+  public let machine: MachineLoad?
+  /// What the whole Mac did in the last ten minutes, the oldest first and `machine` last.
+  public let recent: [MachineLoad]
 
   public init(
     observation: Reading, usage: Usage, memory: Memory, culprits: [TrackedCulprit],
-    inducedLoad: [InducedLoad], findings: [StaleFinding]
+    inducedLoad: [InducedLoad], findings: [StaleFinding], machine: MachineLoad?,
+    recent: [MachineLoad]
   ) {
     self.observation = observation
     self.usage = usage
@@ -29,6 +35,8 @@ public struct Sample: Sendable {
     self.culprits = culprits
     self.inducedLoad = inducedLoad
     self.findings = findings
+    self.machine = machine
+    self.recent = recent
   }
 
   public var takenAt: Date { observation.snapshot.takenAt }
@@ -56,9 +64,12 @@ public actor Sampler {
   private static let retention: TimeInterval = 30 * 24 * 3600
   /// What is too old is dropped on every this-many-th save.
   private static let pruneEverySaves = 200
+  /// How long the load of the whole Mac is kept to show how it went.
+  private static let recentSpan: TimeInterval = 600
 
   private let source: any SamplingSource
   private let observer: Observer
+  private let machine: (any MachineSource)?
   private let store: Store?
   private let ownUser: UInt32
   private let refreshOthersEvery: Int
@@ -72,14 +83,20 @@ public actor Sampler {
   private var ticks = 0
   /// How long the Mac had been awake at the look before.
   private var lastAwake: Duration?
+  /// The latest figures of the whole Mac.
+  private var lastCounters: MachineCounters?
+  private var recent: [MachineLoad] = []
 
   /// - Parameters:
+  ///   - machine: Where the figures of the whole Mac come from. Without it only processes are
+  ///     measured.
   ///   - ownUser: The user whose processes are measured on every tick.
   ///   - refreshOthersEvery: Other users' processes are asked about on every this-many-th tick.
   ///   - saveEvery: What is remembered is written to the store on every this-many-th tick.
   public init(
     source: any SamplingSource,
     observer: Observer,
+    machine: (any MachineSource)? = nil,
     store: Store?,
     settings: Settings = Settings(),
     ownUser: UInt32 = getuid(),
@@ -88,6 +105,7 @@ public actor Sampler {
   ) {
     self.source = source
     self.observer = observer
+    self.machine = machine
     self.store = store
     self.settings = settings
     self.ownUser = ownUser
@@ -100,7 +118,8 @@ public actor Sampler {
   /// usual place.
   public static func system(store: Store? = try? Store(url: Store.defaultURL)) -> Sampler {
     let parts = SystemParts()
-    return Sampler(source: parts.source, observer: parts.observer, store: store)
+    return Sampler(
+      source: parts.source, observer: parts.observer, machine: parts.machine, store: store)
   }
 
   public func update(_ settings: Settings) {
@@ -115,6 +134,8 @@ public actor Sampler {
 
     let snapshot = source.snapshot(refreshingOtherUsers: refreshing)
     let now = snapshot.takenAt
+    // Right after the processes, so that both are measured over the same time.
+    let load = measureMachine(at: now)
     let observation = observer.observe(snapshot, remembering: memory)
     // Between two refreshes nothing new is known about everyone else's processes.
     let measured = meter.measure(snapshot) { refreshing || $0.userID == ownUser }
@@ -150,7 +171,22 @@ public actor Sampler {
       culprits: tracker.track(culprits, at: now),
       inducedLoad: inducedLoad,
       findings: StalenessRules(thresholds: settings.thresholds)
-        .findings(in: observation.inventory, memory: memory, now: now))
+        .findings(in: observation.inventory, memory: memory, now: now),
+      machine: load,
+      recent: recent)
+  }
+
+  /// Measures what the whole Mac did since its figures were read the last time, and lets go of
+  /// what is not from the last ten minutes. The clock decides that, so a night asleep leaves
+  /// nothing of the evening.
+  private func measureMachine(at now: Date) -> MachineLoad? {
+    // Below zero is what a clock that was set back since has put in the future.
+    recent.removeAll { !(0..<Self.recentSpan).contains(now.timeIntervalSince($0.takenAt)) }
+    guard let counters = machine?.counters() else { return nil }
+    let load = lastCounters.flatMap { MachineLoad(previous: $0, current: counters) }
+    lastCounters = counters
+    if let load { recent.append(load) }
+    return load
   }
 
   /// Writes what is remembered to the store now, as before the app quits.

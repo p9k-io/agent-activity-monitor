@@ -1,11 +1,12 @@
 import AAMCore
 import Foundation
 
-/// The process source and the Observer for this machine: every process, and the Sessions of
-/// Claude Code and Codex CLI.
+/// The sources and the Observer for this machine: every process, the Sessions of Claude Code and
+/// Codex CLI, and the figures of the whole Mac.
 struct SystemParts {
   let source: SystemProcessSource
   let observer: Observer
+  let machine = SystemMachineSource()
 
   init(home: URL = FileManager.default.homeDirectoryForCurrentUser) {
     let projects = GitProjectResolver()

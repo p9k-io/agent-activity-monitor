@@ -136,3 +136,26 @@ final class ScriptedSource: SamplingSource, @unchecked Sendable {
     }
   }
 }
+
+/// Hands out prepared readings of the whole Mac one after another. Nil stands for a reading the
+/// system did not give.
+final class ScriptedMachine: MachineSource, @unchecked Sendable {
+  private let lock = NSLock()
+  private var remaining: [MachineCounters?]
+  private var asked = 0
+
+  init(_ readings: [MachineCounters?]) {
+    remaining = readings
+  }
+
+  var timesAsked: Int {
+    lock.withLock { asked }
+  }
+
+  func counters() -> MachineCounters? {
+    lock.withLock {
+      asked += 1
+      return remaining.isEmpty ? nil : remaining.removeFirst()
+    }
+  }
+}

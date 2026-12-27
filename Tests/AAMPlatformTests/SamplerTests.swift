@@ -203,4 +203,104 @@ struct SamplerTests {
     #expect(lenient.findings.isEmpty)
     #expect(strict.findings.map(\.kind) == [.idleSession])
   }
+
+  // MARK: The whole Mac
+
+  /// What a made-up Mac with four cores has counted after so many seconds. It reads 1,000 bytes
+  /// a second and works at a quarter of its power, unless a test gives other busy ticks.
+  func counters(
+    after seconds: TimeInterval, awake: TimeInterval? = nil, busy: UInt64? = nil
+  ) -> MachineCounters {
+    let awake = awake ?? seconds
+    return MachineCounters(
+      takenAt: epoch.addingTimeInterval(seconds), startedAt: epoch.addingTimeInterval(-3600),
+      awake: .seconds(awake), cores: 4, busyTicks: busy ?? UInt64(awake * 100),
+      totalTicks: UInt64(awake * 400), disk: DiskBytes(read: UInt64(awake * 1_000), written: 0),
+      memory: MachineMemory(physical: 8, used: 4, swapUsed: 0, freed: nil, pressure: .normal))
+  }
+
+  /// Every look at a Mac without processes that has these counters to give, one for each time.
+  func looks(_ readings: [(after: TimeInterval, counters: MachineCounters?)]) async -> [Sample] {
+    let source = ScriptedSource(readings.map { snapshot(after: $0.after) })
+    let machine = ScriptedMachine(readings.map(\.counters))
+    let sampler = Sampler(
+      source: source, observer: Observer(source: source, adapters: []), machine: machine,
+      store: nil)
+    var samples: [Sample] = []
+    for _ in readings {
+      samples.append(await sampler.tick())
+    }
+    #expect(machine.timesAsked == readings.count)
+    return samples
+  }
+
+  @Test func `from the second look on, the whole Mac has the load since the look before`() async {
+    let samples = await looks([
+      (0, counters(after: 0)), (10, counters(after: 10, busy: 1_000)),
+      (20, counters(after: 20, busy: 4_000)),
+    ])
+
+    #expect(samples[0].machine == nil)
+    #expect(samples[0].recent.isEmpty)
+    // Four cores have 4,000 ticks in ten seconds.
+    #expect(samples[1].machine?.cpuPercent == 25)
+    #expect(samples[2].machine?.cpuPercent == 75)
+    #expect(samples[2].recent == [samples[1].machine, samples[2].machine])
+  }
+
+  @Test func `ten minutes of load are kept by the clock, whatever the time between looks`() async {
+    // A look every ten seconds for ten minutes, then every three seconds for half a minute.
+    let times =
+      Array(stride(from: 0.0, through: 600, by: 10)) + stride(from: 603, through: 630, by: 3)
+
+    let samples = await looks(times.map { ($0, counters(after: $0)) })
+
+    // After ten minutes nothing had to go yet: every look but the first one has a load.
+    #expect(samples[60].recent.count == 60)
+    // Half a minute later the loads of the first thirty seconds are gone. Left are 57 of the
+    // slow looks, from second 40 to second 600, and all ten of the fast ones.
+    let kept = samples[70].recent.map { $0.takenAt.timeIntervalSince(epoch) }
+    #expect(kept.count == 67)
+    #expect(kept.first == 40)
+    #expect(kept.last == 630)
+    #expect(kept == kept.sorted())
+  }
+
+  @Test func `after a night asleep only the load since waking up is left`() async {
+    let morning: TimeInterval = 8 * 3600
+
+    let samples = await looks([
+      (0, counters(after: 0)), (10, counters(after: 10)), (20, counters(after: 20)),
+      (morning, counters(after: morning, awake: 25)),
+    ])
+
+    #expect(samples[2].recent.count == 2)
+    #expect(samples[3].recent.map(\.takenAt) == [epoch.addingTimeInterval(morning)])
+    #expect(samples[3].machine?.cpuPercent == 25)
+    #expect(samples[3].machine?.readPerSecond == 1_000)
+  }
+
+  @Test func `a look at which the Mac tells nothing has no load, and the next one makes up for it`()
+    async
+  {
+    let samples = await looks([
+      (0, counters(after: 0)), (10, nil), (20, counters(after: 20)), (640, nil),
+    ])
+
+    #expect(samples[1].machine == nil)
+    #expect(samples[1].recent.isEmpty)
+    // Twice as long as between two looks, so nothing that was counted meanwhile is lost.
+    #expect(samples[2].machine?.readPerSecond == 1_000)
+    // What is too old goes all the same.
+    #expect(samples[3].recent.isEmpty)
+  }
+
+  @Test func `a clock that was set back leaves no load in the future`() async {
+    let samples = await looks([
+      (300, counters(after: 300)), (310, counters(after: 310)),
+      (100, counters(after: 100, awake: 320)),
+    ])
+
+    #expect(samples[2].recent.map(\.takenAt) == [epoch.addingTimeInterval(100)])
+  }
 }

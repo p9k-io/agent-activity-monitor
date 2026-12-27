@@ -1,6 +1,6 @@
 import Foundation
 
-/// Bytes a process moved from and to the disk since it started.
+/// Bytes moved from and to the disk since a process, or the whole Mac, started.
 public struct DiskBytes: Sendable, Equatable {
   public static let zero = DiskBytes(read: 0, written: 0)
 

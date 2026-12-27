@@ -81,6 +81,27 @@
         megabytes: 240, hours: 90, cpu: 131, user: 0),
     ]
 
+    /// Ten minutes of a made-up Mac with twelve cores, a look every ten seconds, the latest last.
+    private static func loads(until now: Date) -> [MachineLoad] {
+      let cores = 12
+      let gigabyte = 1_073_741_824.0
+      // A little more than the rows add up to: some of the load is never traced to a process.
+      let cpu = rows.reduce(0) { $0 + $1.cpu } / Double(cores) + 4
+      let held = rows.reduce(0) { $0 + Double($1.megabytes) } / 1024 + 4.5
+      return (0..<60).reversed().map { looksAgo in
+        // Between 0 and 1, and 0 at the latest look, so that it is the one that fits the rows.
+        func wave(_ length: Double) -> Double { abs(sin(Double(looksAgo) / length)) }
+        return MachineLoad(
+          takenAt: now - Double(looksAgo) * 10, startedAt: now - 100 * 3600, cores: cores,
+          cpuPercent: cpu - 24 * wave(11) - 9 * wave(2.3),
+          memory: MachineMemory(
+            physical: UInt64(24 * gigabyte), used: UInt64((held - 1.6 * wave(25)) * gigabyte),
+            swapUsed: UInt64(1.2 * gigabyte), freed: UInt64((2.3 + 0.5 * wave(17)) * gigabyte),
+            pressure: .normal),
+          readPerSecond: 4e6 + 22e6 * wave(3.1), writtenPerSecond: 18e6 + 64e6 * wave(5.7))
+      }
+    }
+
     static func sample(now: Date = Date()) -> Sample {
       let hour: TimeInterval = 3600
       let processes = rows.map { row in
@@ -151,6 +172,7 @@
       let usage = Usage(
         Dictionary(uniqueKeysWithValues: zip(processes, rows).map { ($0.key, $1.cpu) }))
       let culprits = CulpritRanker().culprits(in: inventory, usage: usage, inducedLoad: load)
+      let recent = loads(until: now)
       return Sample(
         observation: Reading(
           snapshot: snapshot, sessions: sessions, inventory: inventory,
@@ -171,7 +193,9 @@
           TrackedCulprit(culprit: culprit, hotSince: now - TimeInterval(index + 1) * 1500)
         },
         inducedLoad: load,
-        findings: StalenessRules().findings(in: inventory, memory: memory, now: now))
+        findings: StalenessRules().findings(in: inventory, memory: memory, now: now),
+        machine: recent.last,
+        recent: recent)
     }
 
     /// A made-up week of CPU time for the Sessions above.
