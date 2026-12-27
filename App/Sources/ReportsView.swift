@@ -90,7 +90,7 @@ private struct ReportRow: View {
       Text(Format.cpuTime(row.cpuSeconds))
         .monospacedDigit()
         .frame(width: 80, alignment: .trailing)
-      Text(row.peakResidentBytes > 0 ? Format.memory(row.peakResidentBytes) : "–")
+      Text(row.peakMemoryBytes > 0 ? Format.memory(row.peakMemoryBytes) : "–")
         .monospacedDigit()
         .foregroundStyle(.secondary)
         .frame(width: 90, alignment: .trailing)

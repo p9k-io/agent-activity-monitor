@@ -143,8 +143,8 @@ struct UsageReportTests {
         UsageTotal(project: alpha, session: nil, kind: .languageServer, cpuSeconds: 50),
       ],
       peaks: [
-        UsagePeak(project: alpha, session: first, residentBytes: 2000),
-        UsagePeak(project: beta, session: second, residentBytes: 1000),
+        UsagePeak(project: alpha, session: first, residentBytes: 2000, memoryBytes: 700),
+        UsagePeak(project: beta, session: second, residentBytes: 1000, memoryBytes: 1100),
       ],
       titles: [first: "Fix login"])
 
@@ -152,6 +152,7 @@ struct UsageReportTests {
     #expect(report.rows.map(\.session) == [second, first, nil])
     #expect(report.rows.map(\.title) == ["beta", "Fix login", "Not tied to one Session"])
     #expect(report.rows.map(\.peakResidentBytes) == [1000, 2000, 0])
+    #expect(report.rows.map(\.peakMemoryBytes) == [1100, 700, 0])
     #expect(report.rows[1].byKind.map(\.kind) == [.testRunner, .harness])
     #expect(report.rows[1].byKind.map(\.cpuSeconds) == [600, 100])
     #expect(report.cpuSeconds == 1650)

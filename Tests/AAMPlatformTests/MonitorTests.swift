@@ -38,7 +38,7 @@ struct MonitorTests {
   }
 
   @Test func `a process that outlives its Session is an Orphan on a later look`() throws {
-    _ = monitor([root, child], store: try Store(url: url)).look()
+    _ = monitor([root, child], after: 60, store: try Store(url: url)).look()
     let reparented = ProcessRecord.make(101, parent: 1, path: "/opt/bin/node")
 
     // A new connection, as when the command line tool runs again.
@@ -48,6 +48,18 @@ struct MonitorTests {
     #expect(orphan.isOrphan)
     #expect(orphan.formerSession == SessionID(harness: .claudeCode, value: "s-100"))
     #expect(orphan.evidence == .remembered)
+  }
+
+  @Test func `a process is remembered from the first look that finds it a minute old`() throws {
+    let store = try Store(url: url)
+
+    _ = monitor([root, child], after: 59, store: store).look()
+    let early = try store.loadMemory()
+    _ = monitor([root, child], after: 60, store: store).look()
+
+    #expect(early.lineage.isEmpty)
+    #expect(early.sessions.count == 1)
+    #expect(try Set(store.loadMemory().lineage.keys) == [root.key, child.key])
   }
 
   @Test func `the end of a Session is remembered from the look that missed it`() throws {
@@ -119,6 +131,25 @@ struct MonitorTests {
 
     #expect(
       look.memory.idleTime(of: child.key, now: epoch.addingTimeInterval(60)) == .notWatched)
+  }
+
+  @Test func `what worked since the app saved is not idle for the command line, the rest still is`()
+    throws
+  {
+    let (app, tool) = (try Store(url: url), try Store(url: url))
+    var saved = saved
+    saved.activity[root.key] = saved.activity[child.key]
+    saved.activityAwake = .seconds(epoch.timeIntervalSinceReferenceDate)
+    try app.save(saved)
+    let computed = ProcessRecord.make(101, parent: 100, path: "/opt/bin/node", cpu: .seconds(3))
+
+    let look = monitor([root, computed], after: 180, store: tool).look()
+
+    let now = epoch.addingTimeInterval(180)
+    #expect(look.memory.idleTime(of: computed.key, now: now) == .idle(since: now, exactly: false))
+    #expect(
+      look.memory.idleTime(of: root.key, now: now)
+        == .idle(since: epoch.addingTimeInterval(-3 * 3600), exactly: false))
   }
 
   @Test func `without a store a look still sorts what it sees`() {

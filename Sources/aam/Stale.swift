@@ -15,14 +15,11 @@ struct Stale: ParsableCommand {
 
   func run() throws {
     let look = Monitor.system().look()
-    let now = look.observation.snapshot.takenAt
-    let findings = StalenessRules().findings(
-      in: look.observation.inventory, memory: look.memory, now: now)
-    let report = StaleReport(look.observation, findings: findings, memory: look.memory)
+    let report = StaleReport(look.observation, findings: look.findings, memory: look.memory)
     if output.json {
       try printJSON(report)
     } else {
-      print(report.text(now: now))
+      print(report.text(now: look.observation.snapshot.takenAt))
     }
   }
 }

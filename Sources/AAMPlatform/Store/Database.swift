@@ -1,0 +1,168 @@
+import Foundation
+import SQLite3
+
+/// What went wrong with a database, in SQLite's own words.
+public struct StoreError: Error, CustomStringConvertible {
+  public let description: String
+}
+
+/// One connection to a SQLite file.
+///
+/// It does one thing at a time. Whoever shares it between threads has to see to that.
+final class Database {
+  enum Access {
+    /// The file is created when there is none.
+    case full
+    /// For a file that belongs to somebody else. It is never changed.
+    case readOnly
+  }
+
+  enum Transaction: String {
+    /// Everything read in it is from one moment, whatever others write meanwhile.
+    case reading = "BEGIN"
+    /// Nobody else writes until it is over.
+    case writing = "BEGIN IMMEDIATE"
+  }
+
+  enum Value {
+    case text(String)
+    case real(Double)
+    case integer(Int64)
+    case null
+  }
+
+  /// A row being read. Columns are addressed by position.
+  struct Row {
+    fileprivate let statement: OpaquePointer
+
+    func isNull(_ column: Int32) -> Bool {
+      sqlite3_column_type(statement, column) == SQLITE_NULL
+    }
+
+    func text(_ column: Int32) -> String {
+      sqlite3_column_text(statement, column).map { String(cString: $0) } ?? ""
+    }
+
+    func optionalText(_ column: Int32) -> String? {
+      isNull(column) ? nil : text(column)
+    }
+
+    func double(_ column: Int32) -> Double {
+      sqlite3_column_double(statement, column)
+    }
+
+    func integer(_ column: Int32) -> Int64 {
+      sqlite3_column_int64(statement, column)
+    }
+  }
+
+  private let connection: OpaquePointer
+
+  /// - Parameter patience: How long to wait for somebody else who is writing.
+  init(url: URL, access: Access = .full, patience: Duration = .seconds(2)) throws {
+    let flags =
+      switch access {
+      case .full: SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE
+      case .readOnly: SQLITE_OPEN_READONLY
+      }
+    var opened: OpaquePointer?
+    let status = sqlite3_open_v2(url.path, &opened, flags | SQLITE_OPEN_FULLMUTEX, nil)
+    guard status == SQLITE_OK, let opened else {
+      let message = opened.map { String(cString: sqlite3_errmsg($0)) } ?? "cannot open"
+      sqlite3_close_v2(opened)
+      throw StoreError(description: "\(url.path): \(message)")
+    }
+    connection = opened
+    sqlite3_busy_timeout(connection, Int32(patience / .milliseconds(1)))
+    if access == .readOnly {
+      // Opening alone tells nothing: the file is first looked at when something is read.
+      let firstLook = "PRAGMA schema_version"
+      if sqlite3_exec(connection, firstLook, nil, nil, nil) == SQLITE_CANTOPEN {
+        Self.provideLog(for: url)
+      }
+      try execute(firstLook)
+    }
+  }
+
+  deinit {
+    sqlite3_close_v2(connection)
+  }
+
+  /// Puts an empty log beside a file that has none.
+  ///
+  /// Whoever closes a file in WAL mode last may take its log away. SQLite cannot read such a file
+  /// without one, and the SQLite in macOS does not make it for a connection that only reads. An
+  /// empty log changes nothing: the owner of the file goes on with it as with its own.
+  private static func provideLog(for url: URL) {
+    var file = stat()
+    guard stat(url.path, &file) == 0 else { return }
+    // Never touches a log that is there: that one belongs to somebody who is writing.
+    let log = open(
+      url.path + "-wal", O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, file.st_mode & 0o777)
+    if log >= 0 {
+      close(log)
+    }
+  }
+
+  /// Runs one or more statements that take no values.
+  func execute(_ sql: String) throws {
+    guard sqlite3_exec(connection, sql, nil, nil, nil) == SQLITE_OK else { throw failure() }
+  }
+
+  /// Runs a statement that gives no rows.
+  func run(_ sql: String, _ values: Value...) throws {
+    let statement = try prepare(sql, values)
+    defer { sqlite3_finalize(statement) }
+    guard sqlite3_step(statement) == SQLITE_DONE else { throw failure() }
+  }
+
+  /// Runs a query and hands over each row it gives.
+  @discardableResult
+  func rows<T>(_ sql: String, _ values: Value..., read: (Row) throws -> T) throws -> [T] {
+    let statement = try prepare(sql, values)
+    defer { sqlite3_finalize(statement) }
+    var found: [T] = []
+    while true {
+      switch sqlite3_step(statement) {
+      case SQLITE_ROW: found.append(try read(Row(statement: statement)))
+      case SQLITE_DONE: return found
+      default: throw failure()
+      }
+    }
+  }
+
+  /// Runs `body` as a whole: when it fails, nothing of what it wrote is left.
+  func transaction<T>(_ kind: Transaction, _ body: () throws -> T) throws -> T {
+    try execute(kind.rawValue)
+    do {
+      let result = try body()
+      try execute("COMMIT")
+      return result
+    } catch {
+      try? execute("ROLLBACK")
+      throw error
+    }
+  }
+
+  private func prepare(_ sql: String, _ values: [Value]) throws -> OpaquePointer {
+    var statement: OpaquePointer?
+    guard sqlite3_prepare_v2(connection, sql, -1, &statement, nil) == SQLITE_OK, let statement
+    else { throw failure() }
+    // SQLite copies the text before the call returns.
+    let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+    for (index, value) in values.enumerated() {
+      let position = Int32(index + 1)
+      switch value {
+      case .text(let text): sqlite3_bind_text(statement, position, text, -1, transient)
+      case .real(let number): sqlite3_bind_double(statement, position, number)
+      case .integer(let number): sqlite3_bind_int64(statement, position, number)
+      case .null: sqlite3_bind_null(statement, position)
+      }
+    }
+    return statement
+  }
+
+  private func failure() -> StoreError {
+    StoreError(description: String(cString: sqlite3_errmsg(connection)))
+  }
+}

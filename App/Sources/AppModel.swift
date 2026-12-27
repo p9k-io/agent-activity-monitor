@@ -2,7 +2,7 @@ import AAMCleanup
 import AAMCore
 import AAMPlatform
 import AAMUpdates
-import Foundation
+import AppKit
 import Observation
 
 /// The parts of the main window.
@@ -97,6 +97,7 @@ final class AppModel {
         return
       }
     #endif
+    saveWhenQuitting()
     let samplerSettings = settings.samplerSettings
     Task {
       await sampler.update(samplerSettings)
@@ -104,6 +105,25 @@ final class AppModel {
       await look()
       try? await Task.sleep(for: .seconds(1))
       run()
+    }
+  }
+
+  /// Has the Sampler write what it saw since it last did, when the app quits.
+  ///
+  /// The main thread waits for it. Asking the app to wait and telling it later that it may quit
+  /// would hang when something on the main queue made it quit: nothing else on that queue, the
+  /// answer included, runs until then.
+  private func saveWhenQuitting() {
+    NotificationCenter.default.addObserver(
+      forName: NSApplication.willTerminateNotification, object: nil, queue: nil
+    ) { [sampler] _ in
+      let saved = DispatchSemaphore(value: 0)
+      Task.detached(priority: .userInitiated) {
+        await sampler.flush()
+        saved.signal()
+      }
+      // Saving takes milliseconds, unless somebody else keeps the store busy.
+      _ = saved.wait(timeout: .now() + 3)
     }
   }
 

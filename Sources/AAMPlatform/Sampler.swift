@@ -62,8 +62,6 @@ public actor Sampler {
 
   /// How long an ended Session, history and decided Cleanup requests are kept.
   private static let retention: TimeInterval = 30 * 24 * 3600
-  /// What is too old is dropped on every this-many-th save.
-  private static let pruneEverySaves = 200
   /// How long the load of the whole Mac is kept to show how it went.
   private static let recentSpan: TimeInterval = 600
 
@@ -73,7 +71,6 @@ public actor Sampler {
   private let store: Store?
   private let ownUser: UInt32
   private let refreshOthersEvery: Int
-  private let saveEvery: Int
 
   private var settings: Settings
   private var memory: Memory
@@ -88,12 +85,17 @@ public actor Sampler {
   private var lastCounters: MachineCounters?
   private var recent: [MachineLoad] = []
 
+  /// The last minutes before a Mac freezes are the ones history is there for.
+  private var historyIsDue = Recurrence(every: .seconds(60))
+  /// What is remembered is only read by the command line tool and at the next start.
+  private var savingIsDue = Recurrence(every: .seconds(180))
+  private var pruningIsDue = Recurrence(every: .seconds(3 * 3600))
+
   /// - Parameters:
   ///   - machine: Where the figures of the whole Mac come from. Without it only processes are
   ///     measured.
   ///   - ownUser: The user whose processes are measured on every tick.
   ///   - refreshOthersEvery: Other users' processes are asked about on every this-many-th tick.
-  ///   - saveEvery: What is remembered is written to the store on every this-many-th tick.
   public init(
     source: any SamplingSource,
     observer: Observer,
@@ -101,8 +103,7 @@ public actor Sampler {
     store: Store?,
     settings: Settings = Settings(),
     ownUser: UInt32 = getuid(),
-    refreshOthersEvery: Int = 6,
-    saveEvery: Int = 6
+    refreshOthersEvery: Int = 6
   ) {
     self.source = source
     self.observer = observer
@@ -111,7 +112,6 @@ public actor Sampler {
     self.settings = settings
     self.ownUser = ownUser
     self.refreshOthersEvery = max(1, refreshOthersEvery)
-    self.saveEvery = max(1, saveEvery)
     memory = (try? store?.loadMemory()) ?? .empty
   }
 
@@ -123,14 +123,16 @@ public actor Sampler {
       source: parts.source, observer: parts.observer, machine: parts.machine, store: store)
   }
 
+  /// - Parameter settings: What a person chose. The thresholds for Stale go to the store, so that
+  ///   the command line tool finds the same as the app.
   public func update(_ settings: Settings) {
     self.settings = settings
+    try? store?.save(settings.thresholds)
   }
 
   /// Takes one look.
   public func tick() -> Sample {
     let refreshing = ticks % refreshOthersEvery == 0
-    let saving = ticks % saveEvery == 0
     ticks += 1
 
     let snapshot = source.snapshot(refreshingOtherUsers: refreshing)
@@ -150,18 +152,17 @@ public actor Sampler {
         observation.inventory, usage: usage,
         elapsed: (snapshot.awake - last.awake) / .seconds(1), at: now)
     }
-    if saving {
-      try? store?.save(memory)
-      // Taken out first: without a store it would otherwise pile up for as long as the app
-      // runs.
-      let buckets = history.drain()
-      try? store?.record(buckets)
-      // Once in a long while is enough for dropping what is too old.
-      if ticks % (saveEvery * Self.pruneEverySaves) == 1 {
+    last = snapshot
+    if savingIsDue.now(at: snapshot.awake) {
+      saveMemory()
+      // Right after a save, when the store knows every process the app does.
+      if pruningIsDue.now(at: snapshot.awake) {
         try? store?.prune(before: now.addingTimeInterval(-Self.retention))
       }
     }
-    last = snapshot
+    if historyIsDue.now(at: snapshot.awake) {
+      saveHistory()
+    }
 
     let inducedLoad = observer.inducedLoad(in: snapshot)
     let culprits = CulpritRanker(threshold: settings.culpritThreshold)
@@ -205,11 +206,39 @@ public actor Sampler {
 
   /// Writes what is remembered to the store now, as before the app quits.
   public func flush() {
-    try? store?.save(memory)
+    saveMemory()
+    saveHistory()
+  }
+
+  private func saveMemory() {
+    guard let last else { return }
+    try? store?.save(memory, now: last.takenAt)
+  }
+
+  private func saveHistory() {
+    // Taken out first: without a store it would otherwise pile up for as long as the app runs.
     let buckets = history.drain()
     try? store?.record(buckets)
   }
 
   /// How many minutes of history wait to be written.
   public var historyBacklog: Int { history.count }
+}
+
+/// Tells when it is time again for something that is done now and then. Looks are 3 or 10 seconds
+/// apart, so the time the Mac was awake decides, and not how many there were.
+private struct Recurrence {
+  private let interval: Duration
+  private var last: Duration?
+
+  init(every interval: Duration) {
+    self.interval = interval
+  }
+
+  /// True the first time, and then whenever the interval has passed since it last was.
+  mutating func now(at awake: Duration) -> Bool {
+    if let last, awake - last < interval { return false }
+    last = awake
+    return true
+  }
 }

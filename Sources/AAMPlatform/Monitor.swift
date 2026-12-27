@@ -7,6 +7,14 @@ public struct Look: Sendable {
   public let memory: Memory
   /// What was used since the look before, when there was one.
   public let usage: Usage?
+  /// The thresholds for Stale a person chose in the app, or the defaults.
+  public let thresholds: StaleThresholds
+
+  /// What is Stale by these thresholds. The app finds the same.
+  public var findings: [StaleFinding] {
+    StalenessRules(thresholds: thresholds).findings(
+      in: observation.inventory, memory: memory, now: observation.snapshot.takenAt)
+  }
 }
 
 /// Looks at the machine with what the store remembers, and remembers what it saw.
@@ -43,12 +51,14 @@ public struct Monitor: Sendable {
     memory.absorb(observation)
     memory.forget(sessionsEndedBefore: snapshot.takenAt.addingTimeInterval(-Self.retention))
     // The app watches all the time, so what it saved about activity is worth more than a look.
-    try? store?.save(memory, includingActivity: false)
+    try? store?.save(memory, includingActivity: false, now: snapshot.takenAt)
     memory.catchUp(with: snapshot)
     if let usage {
       memory.absorb(usage, in: snapshot, ownUser: ownUser)
     }
-    return Look(observation: observation, memory: memory, usage: usage)
+    return Look(
+      observation: observation, memory: memory, usage: usage,
+      thresholds: (try? store?.staleThresholds()) ?? StaleThresholds())
   }
 
   /// The induced load among the processes of an observation.

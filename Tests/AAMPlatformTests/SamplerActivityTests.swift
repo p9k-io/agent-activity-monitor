@@ -31,7 +31,7 @@ struct SamplerActivityTests {
       takenAt: at(seconds), processes: processes, awake: .seconds(awake ?? seconds))
   }
 
-  /// What the app remembers after each look.
+  /// What the app remembers after each look, from its start until it quits.
   func memories(_ looks: [Snapshot], store: Store? = nil) async -> [Memory] {
     let source = ScriptedSource(looks)
     let sampler = Sampler(
@@ -41,6 +41,7 @@ struct SamplerActivityTests {
     for _ in looks {
       memories.append(await sampler.tick().memory)
     }
+    await sampler.flush()
     return memories
   }
 
@@ -135,22 +136,6 @@ struct SamplerActivityTests {
     #expect(memories.map { Set($0.activity.keys) } == [[Self.process().key], [Self.process().key]])
   }
 
-  @Test func `an earlier run of the app that left no totals is no help, and all start anew`()
-    async throws
-  {
-    let store = try Store(url: scratch.url.appendingPathComponent("aam.sqlite"))
-    let worked = Self.process(cpu: 5)
-    let first = await memories(
-      [look(0, Self.process()), look(10, worked), look(20, worked)], store: store)
-    #expect(first[2].idleTime(of: worked.key, now: at(600)) == .idle(since: at(10), exactly: true))
-
-    let second = await memories([look(600, worked), look(610, worked)], store: store)
-
-    #expect(
-      second.map { $0.idleTime(of: worked.key, now: at(610)) }
-        == Array(repeating: .idle(since: at(600), exactly: false), count: 2))
-  }
-
   @Test func `the memory of a server that keeps growing is told from what it had settled at`()
     async
   {
@@ -168,5 +153,47 @@ struct SamplerActivityTests {
       memories.map { $0.growth(of: server(gigabytes: 17)) }
         == [nil, nil]
         + Array(repeating: MemoryGrowth(from: 3 << 30, to: 17 << 30, since: at(600)), count: 2))
+  }
+
+  // MARK: From one start of the app to the next
+
+  /// The store in the scratch directory, opened anew.
+  func store() throws -> Store {
+    try Store(url: scratch.url.appendingPathComponent("aam.sqlite"))
+  }
+
+  @Test func `what a process did while the app was off is told when it starts again`() async throws
+  {
+    let (worked, other) = (Self.process(cpu: 5), Self.process(20))
+    _ = await memories(
+      [look(0, Self.process(), other), look(10, worked, other), look(20, worked, other)],
+      store: try store())
+
+    let computed = Self.process(20, cpu: 300)
+    let next = await memories(
+      [look(4000, worked, computed), look(4010, worked, computed)], store: try store())
+
+    #expect(
+      next.map { $0.idleTime(of: worked.key, now: at(4010)) }
+        == Array(repeating: .idle(since: at(10), exactly: true), count: 2))
+    #expect(
+      next.map { $0.idleTime(of: computed.key, now: at(4010)) }
+        == Array(repeating: .idle(since: at(4000), exactly: false), count: 2))
+  }
+
+  @Test func `growth is told from what a server had settled at, though the app started anew`()
+    async throws
+  {
+    func server(gigabytes: UInt64) -> ProcessRecord {
+      .make(10, path: "/opt/bin/node", footprint: gigabytes << 30)
+    }
+    _ = await memories(
+      [look(300, server(gigabytes: 1)), look(600, server(gigabytes: 3))], store: try store())
+
+    let next = await memories([look(9000, server(gigabytes: 17))], store: try store())
+
+    #expect(
+      next.first?.growth(of: server(gigabytes: 17))
+        == MemoryGrowth(from: 3 << 30, to: 17 << 30, since: at(600)))
   }
 }

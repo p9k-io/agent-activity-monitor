@@ -28,12 +28,12 @@ struct SamplerTests {
 
   func sampler(
     _ snapshots: [Snapshot], adapter: ClaudeLike = ClaudeLike(), store: Store? = nil,
-    refreshOthersEvery: Int = 6, saveEvery: Int = 6
+    refreshOthersEvery: Int = 6
   ) -> (Sampler, ScriptedSource) {
     let source = ScriptedSource(snapshots)
     let sampler = Sampler(
       source: source, observer: Observer(source: source, adapters: [adapter]), store: store,
-      ownUser: 501, refreshOthersEvery: refreshOthersEvery, saveEvery: saveEvery)
+      ownUser: 501, refreshOthersEvery: refreshOthersEvery)
     return (sampler, source)
   }
 
@@ -121,10 +121,11 @@ struct SamplerTests {
       [
         snapshot(after: 0, process(100, path: "/opt/bin/claude", cpu: 0)),
         snapshot(after: 10, process(100, path: "/opt/bin/claude", cpu: 4)),
-      ], store: try Store(url: url), saveEvery: 1)
+      ], store: try Store(url: url))
 
     _ = await sampler.tick()
     _ = await sampler.tick()
+    await sampler.flush()
 
     let totals = try Store(url: url).usageTotals(since: epoch)
     #expect(totals.map(\.kind) == [.harness])
@@ -143,10 +144,11 @@ struct SamplerTests {
         Snapshot(
           takenAt: epoch.addingTimeInterval(night + 10),
           processes: [process(100, path: "/opt/bin/claude", cpu: 4)], awake: .seconds(510)),
-      ], store: try Store(url: url), saveEvery: 1)
+      ], store: try Store(url: url))
 
     _ = await sampler.tick()
     let morning = await sampler.tick()
+    await sampler.flush()
 
     #expect(morning.culprits.map(\.culprit.cpuPercent) == [40])
     #expect(try Store(url: url).usageTotals(since: epoch).map(\.cpuSeconds) == [4])
@@ -176,12 +178,11 @@ struct SamplerTests {
   }
 
   @Test func `without a store, history does not pile up in memory`() async {
-    let (sampler, _) = sampler(
-      [
-        snapshot(after: 0, process(100, path: "/opt/bin/claude", cpu: 0)),
-        snapshot(after: 10, process(100, path: "/opt/bin/claude", cpu: 4)),
-        snapshot(after: 80, process(100, path: "/opt/bin/claude", cpu: 30)),
-      ], saveEvery: 1)
+    let (sampler, _) = sampler([
+      snapshot(after: 0, process(100, path: "/opt/bin/claude", cpu: 0)),
+      snapshot(after: 10, process(100, path: "/opt/bin/claude", cpu: 4)),
+      snapshot(after: 80, process(100, path: "/opt/bin/claude", cpu: 30)),
+    ])
 
     for _ in 0..<3 {
       _ = await sampler.tick()

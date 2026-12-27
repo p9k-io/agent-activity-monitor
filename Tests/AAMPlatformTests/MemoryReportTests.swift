@@ -96,6 +96,29 @@ struct MemoryReportTests {
     #expect(report["reclaimableBytes"] == held)
   }
 
+  /// What `aam report` is made of: one Session that held 300 MB at most, with 800 MB resident.
+  var usage: UsageRows {
+    let (alpha, session) = (Project(root: "/work/alpha"), SessionID(harness: .codex, value: "s"))
+    return UsageRows(
+      UsageReport(
+        totals: [
+          UsageTotal(project: alpha, session: session, kind: .testRunner, cpuSeconds: 90)
+        ],
+        peaks: [
+          UsagePeak(
+            project: alpha, session: session, residentBytes: 800 * Self.megabyte,
+            memoryBytes: 300 * Self.megabyte)
+        ], titles: [:]),
+      days: 1, since: epoch)
+  }
+
+  @Test func `a report tells the most a Session held beside the most that was resident`() throws {
+    let row = try #require(try json(usage)["sessions"]?.array?.first)
+
+    #expect(row["peakMemoryBytes"] == .integer(300 << 20))
+    #expect(row["peakResidentBytes"] == .integer(800 << 20))
+  }
+
   @Test func `the tables show what is held and leave the resident memory out`() throws {
     let reading = reading
     let group = try #require(reading.inventory.session(owning: 100))
@@ -115,6 +138,7 @@ struct MemoryReportTests {
     check(
       StaleReport(reading, findings: findings, memory: .empty).text(now: epoch),
       shows: [680, 1500], not: [1630, 2000])
+    check(usage.text, shows: [300], not: [800])
   }
 
   /// Looks for amounts of memory, given in megabytes, among what a person reads.

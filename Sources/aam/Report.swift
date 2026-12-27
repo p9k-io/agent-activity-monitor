@@ -60,6 +60,8 @@ struct UsageRows: Encodable {
     let session: String?
     let title: String
     let cpuSeconds: Double
+    /// The most it held in one minute.
+    let peakMemoryBytes: UInt64
     let peakResidentBytes: UInt64
     let byKind: [KindRow]
   }
@@ -81,7 +83,7 @@ struct UsageRows: Encodable {
       SessionRow(
         project: row.project.name, projectRoot: row.project.root,
         session: row.session?.description, title: row.title, cpuSeconds: row.cpuSeconds,
-        peakResidentBytes: row.peakResidentBytes,
+        peakMemoryBytes: row.peakMemoryBytes, peakResidentBytes: row.peakResidentBytes,
         byKind: row.byKind.map { KindRow(kind: $0.kind.rawValue, cpuSeconds: $0.cpuSeconds) })
     }
   }
@@ -95,7 +97,7 @@ struct UsageRows: Encodable {
       ["CPU TIME", "PEAK MEMORY", "PROJECT", "SESSION", "MOSTLY"],
       sessions.map { row in
         [
-          Format.cpuTime(row.cpuSeconds), memory(row.peakResidentBytes), row.project, row.title,
+          Format.cpuTime(row.cpuSeconds), memory(row.peakMemoryBytes), row.project, row.title,
           row.byKind.first.flatMap { ProcessKind(rawValue: $0.kind)?.label } ?? "-",
         ]
       })

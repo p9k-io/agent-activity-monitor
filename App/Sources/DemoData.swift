@@ -210,6 +210,12 @@
       {
         UsageTotal(project: project, session: session, kind: kind, cpuSeconds: hours * 3600)
       }
+      // As with the processes above, twice as much is resident.
+      func peak(_ project: Project, _ session: SessionID?, megabytes: UInt64) -> UsagePeak {
+        let held = megabytes * 1_048_576
+        return UsagePeak(
+          project: project, session: session, residentBytes: 2 * held, memoryBytes: held)
+      }
       return UsageReport(
         totals: [
           total(storefront, checkout, .testRunner, hours: 9.4),
@@ -222,10 +228,8 @@
           total(api, nil, .devServer, hours: 0.7),
         ],
         peaks: [
-          UsagePeak(project: storefront, session: checkout, residentBytes: 1_900 * 1_048_576),
-          UsagePeak(project: storefront, session: flaky, residentBytes: 620 * 1_048_576),
-          UsagePeak(project: api, session: limiter, residentBytes: 540 * 1_048_576),
-          UsagePeak(project: api, session: nil, residentBytes: 210 * 1_048_576),
+          peak(storefront, checkout, megabytes: 1_900), peak(storefront, flaky, megabytes: 620),
+          peak(api, limiter, megabytes: 540), peak(api, nil, megabytes: 210),
         ],
         titles: [checkout: "Checkout redesign", flaky: "Fix flaky tests", limiter: "Rate limiter"])
     }()

@@ -35,7 +35,7 @@ struct CommandLineTests {
   /// Starts the helper from a path that looks like Claude Code's, with the record Claude Code
   /// would keep for it. Whether a process belongs to a Session then does not depend on where
   /// the tests happen to run.
-  func startSession() throws -> StartedSession {
+  func startSession(idleSince: Date = Date()) throws -> StartedSession {
     let program = try scratch.directory("claude/versions").appendingPathComponent("9.9.9")
     try FileManager.default.copyItem(at: Helper.url, to: program)
     let root = Process()
@@ -46,7 +46,8 @@ struct CommandLineTests {
       "home/.claude/sessions/\(root.processIdentifier).json",
       """
       {"pid": \(root.processIdentifier), "sessionId": "\(StartedSession.identifier)",
-       "cwd": "\(scratch.url.path)", "status": "idle"}
+       "cwd": "\(scratch.url.path)", "status": "idle",
+       "statusUpdatedAt": \(Int(idleSince.timeIntervalSince1970 * 1000))}
       """)
     let source = SystemProcessSource(markerNames: [])
     for _ in 0..<40 {
@@ -131,6 +132,29 @@ struct CommandLineTests {
     #expect(report["findings"] is [Any])
     #expect(report["reclaimableBytes"] is Int)
     #expect(report["activityObserved"] is Bool)
+  }
+
+  @Test func `what is Stale goes by the thresholds that were chosen in the app`() throws {
+    let session = try startSession(idleSince: Date() - 7200)
+    defer { stop(session) }
+    let call =
+      #"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_stale","arguments":{}}}"#
+    /// Whether the command and the tool for agents each list the Session as idle.
+    func isListed() throws -> [Bool] {
+      let rows = try #require(try json("stale", "--json")["findings"] as? [[String: Any]])
+      let tool = try toolResult(try #require(converse([call]).first))["findings"]?.array ?? []
+      let expected = "claude-code:\(StartedSession.identifier)"
+      return [
+        rows.contains { $0["session"] as? String == expected },
+        tool.contains { $0["session"] == .string(expected) },
+      ]
+    }
+
+    // Nobody has chosen anything, and a day is what a Session has by default.
+    #expect(try isListed() == [false, false])
+    try Store(url: store).save(StaleThresholds(idleSession: .seconds(3600)))
+
+    #expect(try isListed() == [true, true])
   }
 
   @Test func `the human-readable Session list starts with its header`() throws {
@@ -241,6 +265,7 @@ struct CommandLineTests {
     #expect(rows.map { $0["title"] as? String } == ["Fix login"])
     #expect(rows.first?["project"] as? String == "alpha")
     #expect(rows.first?["peakResidentBytes"] as? Int == 2_097_152)
+    #expect(rows.first?["peakMemoryBytes"] as? Int == 1_048_576)
     #expect(table.contains("CPU TIME"))
     #expect(table.contains("Fix login"))
     #expect(table.contains("2m"))

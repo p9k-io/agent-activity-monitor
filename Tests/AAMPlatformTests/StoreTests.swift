@@ -154,12 +154,13 @@ struct StoreTests {
   let first = SessionID(harness: .claudeCode, value: "s1")
 
   func bucket(
-    at seconds: TimeInterval, cpu: Double, peak: UInt64 = 0, kind: ProcessKind = .testRunner,
+    at seconds: TimeInterval, cpu: Double, peak: UInt64 = 0, held: UInt64? = nil,
+    kind: ProcessKind = .testRunner,
     session: SessionID? = SessionID(harness: .claudeCode, value: "s1")
   ) -> HistoryBucket {
     HistoryBucket(
       minute: epoch.addingTimeInterval(seconds), project: alpha, session: session, kind: kind,
-      cpuSeconds: cpu, peakResidentBytes: peak, peakMemoryBytes: peak)
+      cpuSeconds: cpu, peakResidentBytes: peak, peakMemoryBytes: held ?? peak)
   }
 
   @Test func `CPU time recorded for the same minute is added up and the larger peak is kept`()
@@ -175,7 +176,7 @@ struct StoreTests {
         == [UsageTotal(project: alpha, session: first, kind: .testRunner, cpuSeconds: 15)])
     #expect(
       try store.usagePeaks(since: epoch)
-        == [UsagePeak(project: alpha, session: first, residentBytes: 500)])
+        == [UsagePeak(project: alpha, session: first, residentBytes: 500, memoryBytes: 500)])
   }
 
   @Test func `a period leaves out what happened before it`() throws {
@@ -195,6 +196,22 @@ struct StoreTests {
     ])
 
     #expect(try store.usagePeaks(since: epoch).map(\.residentBytes) == [800])
+  }
+
+  @Test func `what was held has a peak of its own, not always at the same time`() throws {
+    let store = try Store(url: url)
+
+    try store.record([
+      bucket(at: 0, cpu: 1, peak: 900, held: 200),
+      bucket(at: 0, cpu: 1, peak: 100, held: 90, kind: .harness),
+      bucket(at: 60, cpu: 1, peak: 300, held: 250),
+    ])
+    try store.record([bucket(at: 0, cpu: 1, peak: 700, held: 400)])
+
+    // In the first minute 900 + 100 were resident, and 400 + 90 held.
+    #expect(
+      try store.usagePeaks(since: epoch)
+        == [UsagePeak(project: alpha, session: first, residentBytes: 1000, memoryBytes: 490)])
   }
 
   @Test func `what belongs to no Session is kept apart from the Sessions`() throws {

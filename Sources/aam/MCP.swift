@@ -75,10 +75,8 @@ enum MCPTools {
         + "ended, older copies of servers, idle dev servers, forgotten induced load."
     ) { _ in
       let look = Monitor.system().look()
-      let now = look.observation.snapshot.takenAt
-      let findings = StalenessRules().findings(
-        in: look.observation.inventory, memory: look.memory, now: now)
-      return try json(StaleReport(look.observation, findings: findings, memory: look.memory))
+      return try json(
+        StaleReport(look.observation, findings: look.findings, memory: look.memory))
     },
     MCPTool(
       name: "request_cleanup",
