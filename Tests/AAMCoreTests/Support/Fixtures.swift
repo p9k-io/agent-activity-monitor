@@ -48,6 +48,22 @@ extension ProcessRecord {
   }
 }
 
+extension Reading {
+  /// What a look at these processes finds when an adapter found these Sessions and engines.
+  static func of(
+    _ processes: [ProcessRecord], at now: Date = epoch, sessions: [Session] = [],
+    engines: [Engine] = [], memory: Memory = .empty, unknownMarkers: [String: Set<String>] = [:]
+  ) -> Reading {
+    let snapshot = Snapshot(takenAt: now, processes: processes)
+    return Reading(
+      snapshot: snapshot, sessions: sessions,
+      inventory: Attributor().inventory(
+        of: snapshot, sessions: sessions, engines: engines, memory: memory,
+        unknownMarkers: unknownMarkers),
+      unknownMarkers: unknownMarkers)
+  }
+}
+
 extension Session {
   /// A synthetic Session rooted at `root`.
   static func make(
@@ -60,7 +76,10 @@ extension Session {
     lastActivity: Date? = nil,
     resume: String? = nil,
     markers: [String: Set<String>] = [:],
+    ownsRoot: Bool = true,
     otherWindows: [ProcessRecord] = [],
+    branches: [ProcessRecord] = [],
+    engines: [ProcessRecord] = [],
     mayShow: OtherConversation? = nil
   ) -> Session {
     Session(
@@ -73,7 +92,10 @@ extension Session {
       lastActivityAt: lastActivity,
       resumeCommand: resume,
       markers: markers,
+      ownsRoot: ownsRoot,
       otherWindows: otherWindows.map(\.key),
+      branches: branches.map(\.key),
+      engines: engines.map(\.key),
       mayShow: mayShow
     )
   }

@@ -51,15 +51,12 @@ extension ProcessesReport {
       for detail in project.sessions {
         let session = detail.session
         lines.append("  \(session.harness)  \(session.state)  \(session.title ?? session.id)")
-        let rows = detail.processes.map { process in
-          [
-            "    \(process.pid)", process.evidence ?? "-",
-            process.isZombie ? "\(process.name) (zombie)" : process.name,
-            memory(process.memoryBytes),
-          ]
-        }
-        lines.append(columns(["    PID", "EVIDENCE", "NAME", "MEMORY"], rows))
+        lines.append(Self.table(detail.processes))
       }
+    }
+    for engine in engines {
+      lines.append(engine.title)
+      lines.append(Self.table(engine.processes))
     }
     if let unattributed {
       lines.append("unattributed")
@@ -69,6 +66,17 @@ extension ProcessesReport {
       lines.append("\(unattributedCount) processes belong to no Session (--all lists them)")
     }
     return lines.joined(separator: "\n")
+  }
+
+  private static func table(_ processes: [ProcessRow]) -> String {
+    let rows = processes.map { process in
+      [
+        "    \(process.pid)", process.evidence ?? "-",
+        process.isZombie ? "\(process.name) (zombie)" : process.name,
+        memory(process.memoryBytes),
+      ]
+    }
+    return columns(["    PID", "EVIDENCE", "NAME", "MEMORY"], rows)
   }
 }
 

@@ -140,7 +140,7 @@ struct CleanupResultTests {
     let me = try #require(source.record(for: getpid()))
 
     let plan = Terminator(source: source).planner
-      .plan(for: [me.key], in: Snapshot(takenAt: Date(), processes: [me]))
+      .plan(for: [me.key], in: ProcessTree([me]))
 
     #expect(plan.refused == [CleanupPlan.Refusal(process: me.key, reason: .protected)])
   }

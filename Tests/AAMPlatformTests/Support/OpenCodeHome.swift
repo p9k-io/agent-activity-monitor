@@ -94,9 +94,58 @@ final class OpenCodeHome {
   }
 
   /// The database and whatever is beside it, by name.
-  func files() throws -> [String: Data] {
-    try FileManager.default.contentsOfDirectory(atPath: folder.path).reduce(into: [:]) {
+  func files(in folder: URL? = nil) throws -> [String: Data] {
+    let folder = folder ?? self.folder
+    return try FileManager.default.contentsOfDirectory(atPath: folder.path).reduce(into: [:]) {
       $0[$1] = try Data(contentsOf: folder.appendingPathComponent($1))
     }
+  }
+}
+
+// MARK: The desktop application
+
+extension OpenCodeHome {
+  static let desktopSchema = "CREATE TABLE state (name text, key text, value text);"
+
+  /// Where the desktop application keeps what is open in it.
+  var desktopFolder: URL {
+    url.appendingPathComponent("Library/Application Support/ai.opencode.desktop")
+  }
+  var desktopFile: URL { desktopFolder.appendingPathComponent("drafts.sqlite") }
+
+  /// Opens these conversations in tabs of the only window the desktop application has.
+  func openInApp(_ conversations: String...) throws {
+    try setTabs(["w1": conversations.map(Self.tab).joined(separator: ",")])
+  }
+
+  /// Notes the windows of the desktop application and the tabs of each, as text between brackets.
+  func setTabs(_ windows: [String: String], schema: String = desktopSchema) throws {
+    try setWindows(
+      #"{"windowIds":[\#(windows.keys.sorted().map { "\"\($0)\"" }.joined(separator: ","))]}"#)
+    if !FileManager.default.fileExists(atPath: desktopFile.path) {
+      try Database(url: desktopFile).execute("PRAGMA journal_mode = WAL; \(schema)")
+    }
+    for (window, tabs) in windows {
+      try setRow("opencode.window.\(window).dat", "tabs", "[\(tabs)]")
+    }
+  }
+
+  /// Writes the settings of the desktop application.
+  func setWindows(_ settings: String) throws {
+    try FileManager.default.createDirectory(at: desktopFolder, withIntermediateDirectories: true)
+    try Data(settings.utf8).write(to: desktopFolder.appendingPathComponent("opencode.settings"))
+  }
+
+  func setRow(_ name: String, _ key: String, _ value: String) throws {
+    let database = try Database(url: desktopFile)
+    try database.run("DELETE FROM state WHERE name = ? AND key = ?", .text(name), .text(key))
+    try database.run(
+      "INSERT INTO state (name, key, value) VALUES (?, ?, ?)", .text(name), .text(key),
+      .text(value))
+  }
+
+  /// A tab as the desktop application writes it.
+  static func tab(_ conversation: String) -> String {
+    #"{"type":"session","server":"sidecar","sessionId":"\#(conversation)"}"#
   }
 }

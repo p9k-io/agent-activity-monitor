@@ -1,11 +1,14 @@
 import Foundation
 
-/// Sorts the processes of a snapshot into Projects and Sessions.
+/// Sorts the processes of a snapshot into Projects, Sessions and engines.
 ///
 /// Evidence is tried from the strongest: the Session tree, the Session's marker, what Memory
 /// holds, and last the working directory of a daemon. A process without Evidence stays
 /// unattributed. The Attributor never guesses: a process that may belong to a Session that lives
 /// is not called one that was left behind.
+///
+/// An application a person installed goes by the tree alone. A Session may have opened it, and
+/// then it carries the Session's marker for as long as it runs, but it is there for everybody.
 public struct Attributor: Sendable {
   private let classifier: ProcessClassifier
   private let projects: any ProjectResolver
@@ -26,22 +29,28 @@ public struct Attributor: Sendable {
   }
 
   /// - Parameters:
+  ///   - tree: That of the snapshot, with the engines cut off, from whoever has built it. Without
+  ///     it, one is built.
   ///   - memory: What earlier looks found.
   ///   - index: The index of `memory`, from whoever keeps one. Without it, one is built.
   ///   - unknownMarkers: Those of which nobody can tell whose they are.
   public func inventory(
     of snapshot: Snapshot,
+    in tree: ProcessTree? = nil,
     sessions: [Session],
+    engines: [Engine] = [],
     memory: Memory = .empty,
     index: AttributionIndex? = nil,
     unknownMarkers: [String: Set<String>] = [:]
   ) -> Inventory {
-    let tree = ProcessTree(snapshot.processes)
+    let tree =
+      tree ?? ProcessTree(snapshot.processes, engines: Set(engines.map(\.root.pid)))
     // A Session whose root is gone, or whose identifier now belongs to another process, is over.
     let live = sessions.filter { tree.process($0.root.pid)?.key == $0.root }
     var sorter = Sorter(
-      live: live, memory: memory, index: index ?? AttributionIndex(memory: memory),
-      unknown: unknownMarkers, tree: tree, classifier: classifier, home: home)
+      live: live, engines: engines, memory: memory,
+      index: index ?? AttributionIndex(memory: memory), unknown: unknownMarkers, tree: tree,
+      classifier: classifier, home: home)
 
     var pending: [ProcessRecord] = []
     for process in snapshot.processes where !sorter.attribute(process, projects: projects) {
@@ -53,6 +62,7 @@ public struct Attributor: Sendable {
     return Inventory(
       takenAt: snapshot.takenAt,
       projects: sorter.projectInventories(),
+      engines: sorter.engineInventories(),
       unattributed: unattributed
     )
   }
@@ -69,14 +79,24 @@ public struct DirectoryAsProject: ProjectResolver {
 
 /// The working state of one attribution pass.
 private struct Sorter {
+  /// What everything below a process belongs to, as far as no other one is nearer.
+  private enum Root {
+    case window(SessionID)
+    /// Something an engine runs for a Session.
+    case branch(SessionID)
+    case engine(ProcessRecord.Key)
+  }
+
   let live: [Session]
+  let engines: [Engine]
   let memory: Memory
   let tree: ProcessTree
   let classifier: ProcessClassifier
   let home: String?
 
   private let liveByID: [SessionID: Session]
-  private let ownerByRoot: [Int32: SessionID]
+  private let roots: [Int32: Root]
+  private let engineRoots: [ProcessRecord]
   private let liveByMarker: [Marker: SessionID]
   /// The same by the value alone, which is how a Session is found by its identifier.
   private let liveByValue: [String: SessionID]
@@ -89,18 +109,21 @@ private struct Sorter {
   private let index: AttributionIndex
 
   private var owned: [SessionID: [AttributedProcess]] = [:]
+  private var shared: [ProcessRecord.Key: [AttributedProcess]] = [:]
   private var loose: [Project: [AttributedProcess]] = [:]
   private var looseByPID: [Int32: (project: Project, attributed: AttributedProcess)] = [:]
-  /// The tree owner of each process looked at so far; nil inside means none.
-  private var treeOwners: [Int32: SessionID?] = [:]
+  /// The root above each process looked at so far, or the process itself; nil inside means none.
+  private var rootAbove: [Int32: Root?] = [:]
   /// Whether what a past Session is remembered for may be somebody else's, once that was asked.
   private var doubts: [SessionID: Bool] = [:]
 
   init(
-    live: [Session], memory: Memory, index: AttributionIndex, unknown: [String: Set<String>],
-    tree: ProcessTree, classifier: ProcessClassifier, home: String?
+    live: [Session], engines: [Engine], memory: Memory, index: AttributionIndex,
+    unknown: [String: Set<String>], tree: ProcessTree, classifier: ProcessClassifier, home: String?
   ) {
     self.live = live
+    self.engines = engines
+    engineRoots = engines.compactMap { tree.process($0.root.pid) }
     self.memory = memory
     self.unknown = unknown
     self.tree = tree
@@ -108,8 +131,11 @@ private struct Sorter {
     self.home = home
     let liveByID = Dictionary(live.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
     self.liveByID = liveByID
-    ownerByRoot = Dictionary(
-      live.flatMap { session in session.windows.map { ($0.pid, session.id) } },
+    // What an engine runs for a Session may be a Session itself, so windows come first.
+    roots = Dictionary(
+      live.flatMap { session in session.windows.map { ($0.pid, Root.window(session.id)) } }
+        + live.flatMap { session in session.branches.map { ($0.pid, Root.branch(session.id)) } }
+        + engines.map { ($0.root.pid, Root.engine($0.root)) },
       uniquingKeysWith: { first, _ in first })
 
     var renamed: [SessionID: SessionID] = [:]
@@ -141,14 +167,36 @@ private struct Sorter {
 
   /// Attributes `process` when there is Evidence for it. Returns whether it was attributed.
   mutating func attribute(_ process: ProcessRecord, projects: any ProjectResolver) -> Bool {
+    switch root(above: process) {
+    case .window(let owner): own(process, by: owner, evidence: .tree)
+    case .branch(let owner): own(process, by: owner, evidence: .tagged)
+    case .engine(let engine):
+      shared[engine, default: []].append(
+        AttributedProcess(process: process, evidence: .tree, kind: kind(of: process)))
+    case nil: return attributeLoose(process, projects: projects)
+    }
+    return true
+  }
+
+  /// Attributes a process that hangs below no Session and no engine.
+  private mutating func attributeLoose(
+    _ process: ProcessRecord, projects: any ProjectResolver
+  ) -> Bool {
     let lineage = memory.lineage[process.key]
+    guard lineage != nil || !process.markers.isEmpty else {
+      guard let project = inferredProject(of: process), !isInApplication(process)
+      else { return false }
+      place(
+        AttributedProcess(process: process, evidence: .inferred, kind: kind(of: process)),
+        in: project)
+      return true
+    }
+    guard !isInApplication(process) else { return false }
     /// Where the process runs, whether a Session is known to have worked there or not.
     func surroundings() -> Project? {
       process.workingDirectory.map { knownProject(containing: $0) ?? projects.project(for: $0) }
     }
-    if let owner = treeOwner(of: process) {
-      own(process, by: owner, evidence: .tree)
-    } else if let owner = liveOwner(marking: process) {
+    if let owner = liveOwner(marking: process) {
       own(process, by: owner, evidence: .tagged)
     } else if let lineage, let owner = successor(of: lineage.session) {
       own(process, by: owner, evidence: .remembered)
@@ -166,10 +214,6 @@ private struct Sorter {
     } else if !process.markers.isEmpty, let project = surroundings() {
       // Marked by a Session that ended before anyone looked.
       orphan(process, in: project, evidence: .tagged, from: nil)
-    } else if let project = inferredProject(of: process) {
-      place(
-        AttributedProcess(process: process, evidence: .inferred, kind: kind(of: process)),
-        in: project)
     } else {
       return false
     }
@@ -180,6 +224,7 @@ private struct Sorter {
   mutating func inherit(_ process: ProcessRecord) -> Bool {
     for ancestor in tree.ancestors(of: process.pid) {
       guard let found = looseByPID[ancestor.pid] else { continue }
+      guard !isInApplication(process) else { return false }
       // An inference reaches only as far as its reasons do: what runs on a terminal or in
       // another directory may be a person's own work, whatever started it.
       if found.attributed.evidence == .inferred {
@@ -224,47 +269,59 @@ private struct Sorter {
       }
   }
 
+  func engineInventories() -> [EngineInventory] {
+    engines.filter { shared[$0.root] != nil }.map { engine in
+      EngineInventory(
+        engine: engine, processes: ordered(shared[engine.root] ?? [], first: engine.root.pid))
+    }
+  }
+
   // MARK: Evidence
 
-  /// The Session whose root is the process itself or its nearest ancestor.
+  /// The root that is the process itself or its nearest ancestor.
   ///
   /// The answer for every process on the way up is kept, so each link of the tree is walked
   /// once per pass however many processes hang below it.
-  private mutating func treeOwner(of process: ProcessRecord) -> SessionID? {
+  private mutating func root(above process: ProcessRecord) -> Root? {
     var chain: [Int32] = []
-    var owner: SessionID?
-    var next: Int32? = process.pid
-    while let pid = next {
-      if let known = treeOwners[pid] {
-        owner = known
-        break
-      }
-      if let root = ownerByRoot[pid] {
-        owner = root
-        treeOwners[pid] = .some(root)
+    var found: Root?
+    var next: ProcessRecord? = process
+    while let pid = next?.pid {
+      if let known = rootAbove[pid] {
+        found = known
         break
       }
       // A process that is its own ancestor would loop forever.
       guard !chain.contains(pid) else { break }
       chain.append(pid)
-      next = tree.process(pid).map(\.parentPID)
+      if let root = roots[pid] {
+        found = root
+        break
+      }
+      next = tree.parent(of: pid)
     }
     for pid in chain {
-      treeOwners[pid] = .some(owner)
+      rootAbove[pid] = .some(found)
     }
-    return owner
+    return found
+  }
+
+  /// Whether the process is part of an application a person installed, or runs because of one.
+  private func isInApplication(_ process: ProcessRecord) -> Bool {
+    ([process] + tree.ancestors(of: process.pid)).contains {
+      SystemPlaces.isInstalledApplication($0.executablePath, home: home)
+    }
   }
 
   /// The live Session whose marker the process carries.
   private func liveOwner(marking process: ProcessRecord) -> SessionID? {
-    for marker in Marker.all(of: process) {
+    for marker in Marker.all(of: process, besides: engineRoots) {
       if let owner = liveByMarker[marker] { return owner }
-      let owners = index.sessions(with: marker)
       // What an earlier identifier marked belongs to the Session that carries on.
-      if let before = owners.last(where: { renamed[$0] != nil }) { return renamed[before] }
-      // A Session no longer names every agent it started. The marker is still its own, unless
-      // another Session had it later and ended with it.
-      if owners.allSatisfy({ liveByID[$0] != nil }), let owner = owners.last { return owner }
+      if let before = index.sessions(with: marker).last(where: { renamed[$0] != nil }) {
+        return renamed[before]
+      }
+      if let owner = index.owner(of: marker, among: { liveByID[$0] != nil }) { return owner }
     }
     return nil
   }
@@ -302,7 +359,7 @@ private struct Sorter {
     func end(_ id: SessionID) -> (Date, String) {
       (memory.sessions[id]?.endedAt ?? .distantPast, id.value)
     }
-    for marker in Marker.all(of: process) {
+    for marker in Marker.all(of: process, besides: engineRoots) {
       let owners = index.sessions(with: marker).filter { liveByID[$0] == nil }
       if let former = owners.max(by: { end($0) < end($1) }),
         let project = memory.sessions[former]?.project
@@ -340,7 +397,10 @@ private struct Sorter {
   // MARK: Placement
 
   private func kind(of process: ProcessRecord) -> ProcessKind {
-    ownerByRoot[process.pid] != nil ? .harness : classifier.kind(of: process)
+    switch roots[process.pid] {
+    case .window, .engine: .harness
+    case .branch, nil: classifier.kind(of: process)
+    }
   }
 
   private mutating func own(_ process: ProcessRecord, by session: SessionID, evidence: Evidence) {

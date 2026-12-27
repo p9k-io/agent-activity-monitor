@@ -51,13 +51,15 @@ public struct CleanupPlanner: Sendable {
     self.protected = protected
   }
 
-  /// - Parameter includingDescendants: Whether what a target started is ended with it.
+  /// - Parameters:
+  ///   - tree: What runs, with every engine cut off from what started it. Without that, ending a
+  ///     window would end the engine all the others use.
+  ///   - includingDescendants: Whether what a target started is ended with it.
   public func plan(
     for keys: [ProcessRecord.Key],
-    in snapshot: Snapshot,
+    in tree: ProcessTree,
     includingDescendants: Bool = true
   ) -> CleanupPlan {
-    let tree = ProcessTree(snapshot.processes)
     var refused: [CleanupPlan.Refusal] = []
     var chosen: [Int32: ProcessRecord] = [:]
 
@@ -91,9 +93,10 @@ public struct CleanupPlanner: Sendable {
   /// What a process started, without what may not be ended and without anything below that.
   private func descendants(of process: ProcessRecord, in tree: ProcessTree) -> [ProcessRecord] {
     var result: [ProcessRecord] = []
+    var visited: Set<Int32> = [process.pid]
     var pending = tree.children(of: process.pid)
     while let next = pending.popLast() {
-      guard refusal(of: next) == nil else { continue }
+      guard visited.insert(next.pid).inserted, refusal(of: next) == nil else { continue }
       result.append(next)
       pending.append(contentsOf: tree.children(of: next.pid))
     }

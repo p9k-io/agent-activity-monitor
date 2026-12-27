@@ -53,6 +53,15 @@ struct OpenCodeWindowTests {
     #expect(reading.engines == [Engine(root: service.key, harness: .openCode, comesBack: true)])
   }
 
+  @Test func `a window that was not told which server to use is on none started by hand`() throws {
+    try home.add("ses_a", busy: 100, idle: 200)
+    let window = Scene.window(10, ["-s", "ses_a"])
+    let (service, byHand) = (Scene.service(20), Scene.window(30, ["serve"]))
+
+    #expect(scene.read([window, byHand]).session("ses_a")?.engines == [])
+    #expect(scene.read([window, byHand, service]).session("ses_a")?.engines == [service.key])
+  }
+
   @Test func `a server started by hand is an engine that does not come back`() {
     let server = Scene.window(20, ["serve", "--port", "4096"])
 
@@ -189,6 +198,20 @@ struct OpenCodeWindowTests {
     #expect(early.sessions.map(\.id.value).sorted() == ["pid-20", "ses_outer"])
   }
 
+  @Test func `what a window opened from another one runs says nothing about that one`() throws {
+    try home.add("ses_outer", busy: 100, idle: 200)
+    try home.add("ses_inner", busy: 800, idle: 900)
+
+    let reading = scene.read([
+      Scene.window(10, ["-s", "ses_outer"]), Scene.server(11, of: 10),
+      Scene.window(20, ["run", "Fix the login"], below: 11), Scene.server(21, of: 20),
+      Scene.tool(22, below: 21, for: "ses_inner"),
+    ])
+
+    #expect(reading.session("ses_outer")?.root.pid == 10)
+    #expect(reading.session("ses_inner")?.root.pid == 20)
+  }
+
   @Test func `two windows on one conversation are one Session, rooted in the newer one`() throws {
     try home.add("ses_a", busy: 100, idle: 200)
     let older = Scene.window(30, ["--session", "ses_a", "--auto"], at: 10)
@@ -306,10 +329,14 @@ struct OpenCodeWindowTests {
     #expect(named?.resumeCommand == nil)
   }
 
-  @Test func `an address of this Mac behind which no server runs leads elsewhere`() {
-    let window = Scene.window(10, ["--server", "http://localhost:4096"])
+  @Test func `an address of this Mac behind which no server runs leads elsewhere`() throws {
+    try home.add("ses_a", busy: 100, idle: 200)
+    let words = ["--server", "http://localhost:4096", "--session", "ses_a"]
 
-    #expect(scene.read([window]).sessions.first?.state == .unknown)
-    #expect(scene.read([window]).sessions.first?.engines == [])
+    let session = try #require(scene.read([Scene.window(10, words)]).session("ses_a"))
+
+    #expect(session.state == .unknown)
+    #expect(session.engines == [])
+    #expect(session.resumeCommand == nil)
   }
 }

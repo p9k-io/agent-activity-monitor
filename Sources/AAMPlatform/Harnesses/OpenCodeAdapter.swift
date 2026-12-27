@@ -2,7 +2,7 @@ import AAMCore
 import Foundation
 import Synchronization
 
-/// Finds the Sessions of OpenCode.
+/// Finds the Sessions of OpenCode and the engines they run in.
 ///
 /// OpenCode keeps what it knows about its conversations in one database, and nowhere which of
 /// them a window shows. That is told from what the window was started with, from the markers of
@@ -18,10 +18,12 @@ public final class OpenCodeAdapter: HarnessAdapter {
   /// A conversation can go on in Claude Code. What that starts has only the marker of it.
   static let claudeMarker = "CLAUDE_CODE_SESSION_ID"
 
+  private let home: String
   private let database: OpenCodeDatabase
+  private let desktop: OpenCodeDesktop
   private let projects: any ProjectResolver
   private let wokeAt: @Sendable () -> Date?
-  private let owners = Mutex(ClaudeSessionOwners())
+  private let claudeOwners = Mutex(ClaudeSessionOwners())
 
   /// - Parameter wokeAt: When the Mac last woke up, if it has slept since it was started.
   public init(
@@ -29,8 +31,10 @@ public final class OpenCodeAdapter: HarnessAdapter {
     projects: any ProjectResolver,
     wokeAt: @escaping @Sendable () -> Date?
   ) {
+    self.home = home.path
     database = OpenCodeDatabase(
       url: home.appendingPathComponent(".local/share/opencode/opencode.db"))
+    desktop = OpenCodeDesktop(home: home)
     self.projects = projects
     self.wokeAt = wokeAt
   }
@@ -41,26 +45,28 @@ public final class OpenCodeAdapter: HarnessAdapter {
 
   public func read(_ snapshot: Snapshot, remembering memory: Memory) -> HarnessReading {
     let processes = OpenCodeProcesses(snapshot)
-    let traces = OpenCodeTraces(snapshot, remembering: memory)
+    let traces = OpenCodeTraces(
+      snapshot, running: processes.claudeSessions, remembering: memory)
     // Most Macs have nothing of OpenCode.
-    guard processes.isServing || !processes.windows.isEmpty || !traces.conversations.isEmpty
-    else { return HarnessReading() }
-    let found = owners.withLock { owners in
+    guard processes.isRunning || !traces.conversations.isEmpty else { return HarnessReading() }
+    let surroundings = OpenCodePass.Surroundings(
+      snapshot: snapshot, processes: processes, traces: traces, memory: memory,
+      tabs: processes.hasApplication ? desktop.conversations() : [], wokeAt: wokeAt(), home: home)
+    let found = claudeOwners.withLock { owners in
       database.look { look in
-        let pass = try OpenCodePass(
-          processes, traces, at: snapshot.takenAt, wokeAt: wokeAt(), memory: memory,
-          owners: &owners, look: look)
+        let pass = try OpenCodePass(surroundings, claudeOwners: &owners, look: look)
         let sessions = try pass.sessions()
         return (sessions, try pass.unknownMarkers(besides: sessions))
       }
     }
     let (sessions, unknown) =
       found ?? (
-        OpenCodeSession.unread(processes, memory: memory),
+        OpenCodeSession.unread(surroundings),
         traces.markers(whileServing: processes.isServing)
       )
     return HarnessReading(
-      sessions: sessions.map { $0.session(in: processes, projects) }, engines: processes.engines,
+      sessions: sessions.compactMap { $0.session(in: processes, projects) },
+      engines: processes.engines, tools: processes.claudeCode, parents: processes.parents,
       unknownMarkers: unknown)
   }
 }

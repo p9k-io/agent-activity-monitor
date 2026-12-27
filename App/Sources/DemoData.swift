@@ -173,27 +173,28 @@
         Dictionary(uniqueKeysWithValues: zip(processes, rows).map { ($0.key, $1.cpu) }))
       let culprits = CulpritRanker().culprits(in: inventory, usage: usage, inducedLoad: load)
       let recent = loads(until: now)
-      return Sample(
-        observation: Reading(
-          snapshot: snapshot, sessions: sessions, inventory: inventory,
-          places: Dictionary(
-            uniqueKeysWithValues: zip(
-              sessions, ["Shop › checkout", "Shop › tests", "API › limiter"]
+      let observation = Reading(
+        snapshot: snapshot, sessions: sessions, inventory: inventory,
+        places: Dictionary(
+          uniqueKeysWithValues: zip(
+            sessions, ["Shop › checkout", "Shop › tests", "API › limiter"]
+          )
+          .map { session, location in
+            (
+              session.id,
+              HostPlace(
+                host: "Example Terminal", hostPID: 100_900, location: location, reference: [:])
             )
-            .map { session, location in
-              (
-                session.id,
-                HostPlace(
-                  host: "Example Terminal", hostPID: 100_900, location: location, reference: [:])
-              )
-            })),
+          }))
+      return Sample(
+        observation: observation,
         usage: usage,
         memory: memory,
         culprits: culprits.enumerated().map { index, culprit in
           TrackedCulprit(culprit: culprit, hotSince: now - TimeInterval(index + 1) * 1500)
         },
         inducedLoad: load,
-        findings: StalenessRules().findings(in: inventory, memory: memory, now: now),
+        findings: StalenessRules().findings(in: observation, memory: memory, now: now),
         machine: recent.last,
         recent: recent)
     }

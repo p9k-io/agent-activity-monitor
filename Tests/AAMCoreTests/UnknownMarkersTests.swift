@@ -165,7 +165,8 @@ struct UnknownMarkersTests {
       lastBusyAt: now.addingTimeInterval(-24 * 3600), isExact: true)
     func found(unknown: Set<String>) -> [StaleFinding.Kind] {
       StalenessRules().findings(
-        in: inventory([process], memory: memory, unknown: unknown), memory: memory, now: now
+        in: .of([process], at: now, memory: memory, unknownMarkers: ["ID": unknown]),
+        memory: memory, now: now
       ).map(\.kind)
     }
 
@@ -185,7 +186,8 @@ struct UnknownMarkersTests {
     }
 
     let findings = StalenessRules().findings(
-      in: inventory([left, below], memory: memory, unknown: ["a"]), memory: memory, now: now)
+      in: .of([left, below], at: now, memory: memory, unknownMarkers: ["ID": ["a"]]),
+      memory: memory, now: now)
 
     #expect(findings.map { $0.processes.map(\.pid) } == [[300]])
   }

@@ -1,4 +1,3 @@
-import Darwin
 import Foundation
 
 /// The database OpenCode keeps its conversations in.
@@ -19,6 +18,8 @@ final class OpenCodeDatabase: @unchecked Sendable {
 
   /// When something happened in a conversation or in one below it.
   struct Activity: Equatable {
+    /// When a run last began.
+    let lastBegunAt: Date?
     /// When a run last began or ended.
     let lastWorkedAt: Date?
     /// When anything was last written, by a person as well.
@@ -98,18 +99,6 @@ final class OpenCodeDatabase: @unchecked Sendable {
     connection = opened
     tops = [:]
     return opened
-  }
-}
-
-/// Tells a file from another one that was put in its place.
-private struct FileIdentity: Equatable {
-  let device: dev_t
-  let number: ino_t
-
-  init?(path: String) {
-    var info = stat()
-    guard stat(path, &info) == 0 else { return nil }
-    (device, number) = (info.st_dev, info.st_ino)
   }
 }
 
@@ -197,6 +186,7 @@ extension OpenCodeDatabase {
         """, .text(id)
       ) { row in (0..<3).map { Date(milliseconds: row.double($0)) } }.first
       let activity = Activity(
+        lastBegunAt: times?[0],
         lastWorkedAt: times.flatMap { [$0[0], $0[1]].compactMap(\.self).max() },
         lastWrittenAt: times?[2])
       found.activities[id] = activity

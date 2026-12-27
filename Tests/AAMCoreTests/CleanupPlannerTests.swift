@@ -9,7 +9,7 @@ struct CleanupPlannerTests {
   let bystander = ProcessRecord.make(200, path: "/opt/bin/other")
 
   func plan(_ keys: [ProcessRecord.Key], _ processes: [ProcessRecord]) -> CleanupPlan {
-    planner.plan(for: keys, in: Snapshot(takenAt: epoch, processes: processes))
+    planner.plan(for: keys, in: ProcessTree(processes))
   }
 
   @Test func `a Cleanup ends the target and everything it started, the target first`() {
@@ -77,10 +77,37 @@ struct CleanupPlannerTests {
     #expect(plan.refused == [CleanupPlan.Refusal(process: zombie.key, reason: .zombie)])
   }
 
+  // MARK: Engines
+
+  /// The window that needed an engine first started it, and the engine works for others too.
+  static let window = ProcessRecord.make(400, path: "/opt/bin/opencode")
+  static let engine = ProcessRecord.make(410, parent: 400, path: "/opt/bin/opencode")
+  static let ofOthers = ProcessRecord.make(411, parent: 410, path: "/opt/bin/node")
+  let served = ProcessTree([window, engine, ofOthers], engines: [410])
+
+  @Test func `ending a window leaves the engine it started and all that runs in there`() {
+    #expect(planner.plan(for: [Self.window.key], in: served).targets.map(\.pid) == [400])
+  }
+
+  @Test func `ending an engine ends everything it runs, and not the window that started it`() {
+    #expect(planner.plan(for: [Self.engine.key], in: served).targets.map(\.pid) == [410, 411])
+  }
+
+  @Test func `whoever asks for both gets both, the engine with what it runs`() {
+    let plan = planner.plan(for: [Self.window.key, Self.engine.key], in: served)
+
+    #expect(plan.targets.map(\.pid) == [400, 410, 411])
+  }
+
+  @Test func `processes that were given to each other are ended once`() {
+    let tree = ProcessTree([root, child, grandchild], parents: [100: 102])
+
+    #expect(planner.plan(for: [root.key], in: tree).targets.map(\.pid).sorted() == [100, 101, 102])
+  }
+
   @Test func `a target without its descendants ends that process alone`() {
     let plan = planner.plan(
-      for: [root.key], in: Snapshot(takenAt: epoch, processes: [root, child]),
-      includingDescendants: false)
+      for: [root.key], in: ProcessTree([root, child]), includingDescendants: false)
 
     #expect(plan.targets.map(\.pid) == [100])
   }

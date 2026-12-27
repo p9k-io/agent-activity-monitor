@@ -56,8 +56,8 @@ public struct Terminator: Sendable {
   /// list, and that list is all that may be ended. What has gone, changed hands or may not be
   /// ended any more is left out.
   public func end(_ keys: [ProcessRecord.Key]) async -> CleanupResult {
-    let plan = planner.plan(
-      for: keys, in: source.snapshot(refreshingOtherUsers: false), includingDescendants: false)
+    let running = ProcessTree(source.snapshot(refreshingOtherUsers: false).processes)
+    let plan = planner.plan(for: keys, in: running, includingDescendants: false)
     var result = CleanupResult()
     result.refused = plan.refused
 

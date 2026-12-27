@@ -133,6 +133,7 @@ public struct Session: Sendable, Equatable, Identifiable {
   }
 
   /// The root process and those of the further windows. What they started is the Session's, and
-  /// it is the same Session for as long as one of them runs, whatever its identifier is.
-  var windows: [ProcessRecord.Key] { [root] + otherWindows }
+  /// it is the same Session for as long as one of them runs, whatever its identifier is. The root
+  /// of an engine is not among them: it is the same for every Session without a window in there.
+  var windows: [ProcessRecord.Key] { (ownsRoot ? [root] : []) + otherWindows }
 }

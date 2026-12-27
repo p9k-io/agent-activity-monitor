@@ -1,79 +1,112 @@
 import AAMCore
 import Foundation
 
-/// One look at the windows of OpenCode with its database open.
+/// One look at the conversations of OpenCode with its database open.
 struct OpenCodePass {
   typealias Window = OpenCodeProcesses.Window
+
+  /// All there is to know without the database.
+  struct Surroundings {
+    let snapshot: Snapshot
+    let processes: OpenCodeProcesses
+    let traces: OpenCodeTraces
+    let memory: Memory
+    /// The conversations open in the desktop application. Nil when it runs and nobody can tell
+    /// which they are.
+    let tabs: Set<String>?
+    /// When the Mac woke up last, if it has slept since it was started.
+    let wokeAt: Date?
+    /// The person's home directory.
+    let home: String?
+  }
 
   /// What a conversation is doing.
   struct Standing {
     let state: SessionState
     let lastActivityAt: Date?
+
+    /// Whether it has a run that shows a sign of life, or one that waits for the person.
+    var isAtWork: Bool { [.working, .waiting, .background].contains(state) }
   }
 
   /// A run that is not over.
-  private struct Run {
+  struct Run {
     /// Whether it is of the conversation at the top and not of one of its agents.
     let isMain: Bool
     let began: Date
   }
 
   /// How long a run may show no sign of life, in seconds. Conversations have waited for a model
-  /// for more than an hour.
+  /// for more than an hour. For as long, what a conversation left running is not left behind.
   private static let longestSilence: TimeInterval = 7200
 
   let processes: OpenCodeProcesses
-  let traces: OpenCodeTraces
   let look: OpenCodeDatabase.Look
-  /// The conversation at the top of each one that something points to.
-  let tops: [String: String]
-  /// The same for the sessions of Claude Code that go on for one.
-  let claudeTops: [String: String]
+  let owners: OpenCodeOwners
+  /// What runs outside the windows.
+  let branches: OpenCodeBranches
   private let now: Date
   private let wokeAt: Date?
-  private let memory: Memory
   /// By the conversation at the top.
-  private let runs: [String: [Run]]
+  let runs: [String: [Run]]
+  private let tabs: Set<String>?
 
-  /// - Parameter owners: What was found out about sessions of Claude Code, for the next look.
+  /// - Parameter claudeOwners: What was found out about sessions of Claude Code, for the next
+  ///   look.
   init(
-    _ processes: OpenCodeProcesses, _ traces: OpenCodeTraces, at now: Date, wokeAt: Date?,
-    memory: Memory, owners: inout ClaudeSessionOwners, look: OpenCodeDatabase.Look
+    _ surroundings: Surroundings, claudeOwners: inout ClaudeSessionOwners,
+    look: OpenCodeDatabase.Look
   ) throws {
+    let (processes, traces) = (surroundings.processes, surroundings.traces)
     self.processes = processes
-    self.traces = traces
-    self.now = now
-    self.wokeAt = wokeAt
-    self.memory = memory
     self.look = look
+    now = surroundings.snapshot.takenAt
+    wokeAt = surroundings.wokeAt
     let running = try look.runs()
     let told = processes.windows.flatMap { window in
-      [window.command.conversation, memory.conversation(of: window)].compactMap(\.self)
+      [window.command.conversation, surroundings.memory.conversation(of: window.process)]
+        .compactMap(\.self)
     }
     var tops = try look.tops(
       of: traces.conversations.union(running.keys).union(told)
-        .union(traces.claimants.values.joined()))
-    let owners = try owners.owners(
-      of: traces.claudeSessions.union(processes.windows.flatMap(\.claudeSessions)),
-      and: Set(tops.keys).union(tops.values), at: now, in: look)
-    tops.merge(try look.tops(of: Set(owners.values))) { _, new in new }
-    self.tops = tops
-    claudeTops = owners.compactMapValues { tops[$0] }
+        .union(traces.claimants.values.joined()).union(surroundings.tabs ?? []))
+    let claudeSessions = traces.claudeSessions.union(processes.claudeSessions)
+    let continued = try claudeOwners.owners(
+      of: claudeSessions, and: Set(tops.keys).union(tops.values), at: now, in: look)
+    tops.merge(try look.tops(of: Set(continued.values))) { _, new in new }
+    var claudeTops = continued.compactMapValues { tops[$0] }
+    // The database forgets what a conversation has gone on in before, and memory does not.
+    for session in claudeSessions where claudeTops[session] == nil {
+      let known = Set((traces.claimants[session] ?? []).compactMap { tops[$0] })
+      if known.count == 1 { claudeTops[session] = known.first }
+    }
+    owners = OpenCodeOwners(
+      processes: processes, traces: traces, memory: surroundings.memory, tops: tops,
+      claudeTops: claudeTops)
+    branches = OpenCodeBranches(
+      in: surroundings.snapshot, processes, by: owners, home: surroundings.home)
     var runs: [String: [Run]] = [:]
     for (id, began) in running {
       guard let top = tops[id] else { continue }
       runs[top, default: []].append(Run(isMain: id == top, began: began))
     }
     self.runs = runs
+    tabs = surroundings.tabs.map { Set($0.compactMap { tops[$0] }) }
   }
 
-  /// The windows by what they show, with everything they claim. The one with the newest window
-  /// comes first.
+  /// Every Session with all it claims: first those with a window, the newest first, and then the
+  /// conversations that go on without one.
   func sessions() throws -> [OpenCodeSession] {
+    let shown = try shownInWindows()
+    return try claimed(by: shown, besides: withoutWindow(besides: shown))
+  }
+
+  /// The windows by what they show. The one with the newest window comes first.
+  private func shownInWindows() throws -> [OpenCodeSession] {
     let groups = try OpenCodeSession.grouped(processes.windows, by: shown)
     let shown = try look.conversations(Set(groups.compactMap(\.conversation)))
     let others = try others(than: shown)
-    var sessions = try groups.map { id, windows in
+    return try groups.map { id, windows in
       var session = OpenCodeSession(windows: windows, conversation: id)
       if let id {
         let standing = try standing(of: id, in: windows)
@@ -81,6 +114,8 @@ struct OpenCodePass {
         session.directory = shown[id]?.directory
         session.state = standing.state
         session.lastActivityAt = standing.lastActivityAt
+        session.branches = branches.branches[id] ?? []
+        session.isOpenInApp = isOpenInApp(id) ?? false
       }
       if let (other, standing) = try successor(of: session, among: others) {
         session.mayShow = other
@@ -89,8 +124,6 @@ struct OpenCodePass {
       }
       return session
     }
-    try claim(for: &sessions)
-    return sessions
   }
 
   // MARK: Which conversation
@@ -107,8 +140,8 @@ struct OpenCodePass {
   /// The conversations a window has something to do with: those its server runs something for,
   /// the one it was started with, and the one it showed at the last look.
   func pointers(of window: Window) -> Set<String> {
-    let told = [window.command.conversation, memory.conversation(of: window)].compactMap(\.self)
-    return served(in: window).union(told.compactMap { tops[$0] })
+    let told = [window.command.conversation, owners.memory.conversation(of: window.process)]
+    return served(in: window).union(told.compactMap { $0.flatMap { owners.tops[$0] } })
   }
 
   /// The conversations something runs for below the server of a window.
@@ -121,8 +154,8 @@ struct OpenCodePass {
     }
     let claude = carried(OpenCodeAdapter.claudeMarker) + window.claudeSessions
     return Set(
-      carried(OpenCodeAdapter.sessionMarker).compactMap { tops[$0] }
-        + claude.compactMap { claudeTops[$0] })
+      carried(OpenCodeAdapter.sessionMarker).compactMap { owners.tops[$0] }
+        + claude.compactMap { owners.claudeTops[$0] })
   }
 
   /// The conversations no window is known to show, as far as one of them may show it: something
@@ -155,16 +188,27 @@ struct OpenCodePass {
     for other in others where folders.contains(other.directory) {
       // Asking for everything below a conversation takes longer, so only for those that count.
       guard runs[other.id] != nil || other.changedAt.map({ $0 > before }) == true else { continue }
-      let neighbours = processes.windows.filter {
-        !$0.isElsewhere && $0.process.workingDirectory == other.directory
-      }
-      let standing = try standing(of: other.id, in: windows + neighbours)
+      let standing = try standing(of: other.id, in: windows + neighbours(of: other))
       guard let at = standing.lastActivityAt, at > before,
         last.map({ ($0.at, $0.conversation.id) < (at, other.id) }) != false
       else { continue }
       last = (other, standing, at)
     }
     return last.map { ($0.conversation, $0.standing) }
+  }
+
+  /// The windows that may have had a conversation open: those in its folder, and those whose folder
+  /// is hidden. The server of any of them may lead its run, whatever the window shows by now.
+  func neighbours(of conversation: OpenCodeDatabase.Conversation) -> [Window] {
+    processes.windows.filter { window in
+      let folder = window.process.workingDirectory
+      return !window.isElsewhere && (folder == nil || folder == conversation.directory)
+    }
+  }
+
+  /// Whether the desktop application has a conversation open. Nil when nobody can tell.
+  func isOpenInApp(_ conversation: String) -> Bool? {
+    tabs?.contains(conversation)
   }
 
   // MARK: What it is doing
@@ -191,11 +235,16 @@ struct OpenCodePass {
     return Standing(state: isMain ? .working : .background, lastActivityAt: now)
   }
 
-  /// Whether a run shows a sign of life: something runs for it, or something was written not long
-  /// ago. While the Mac slept nobody could write.
+  /// Whether a run shows a sign of life: a server runs something for it, or something was written
+  /// not long ago.
   private func isAlive(_ id: String, writtenAt written: Date?, in windows: [Window]) -> Bool {
-    let latest = max(written ?? .distantPast, wokeAt ?? .distantPast)
-    return now.timeIntervalSince(latest) < Self.longestSilence
+    isRecent(written) || branches.branches[id] != nil
       || windows.contains { served(in: $0).contains(id) }
+  }
+
+  /// Whether something happened not long ago. While the Mac slept nothing could.
+  func isRecent(_ date: Date?) -> Bool {
+    let latest = max(date ?? .distantPast, wokeAt ?? .distantPast)
+    return now.timeIntervalSince(latest) < Self.longestSilence
   }
 }

@@ -23,9 +23,8 @@ struct StalenessRulesTests {
   func findings(
     _ processes: [ProcessRecord], sessions: [Session] = [], memory: Memory = .empty
   ) -> [StaleFinding] {
-    let inventory = Attributor().inventory(
-      of: Snapshot(takenAt: now, processes: processes), sessions: sessions, memory: memory)
-    return StalenessRules().findings(in: inventory, memory: memory, now: now)
+    StalenessRules().findings(
+      in: .of(processes, at: now, sessions: sessions, memory: memory), memory: memory, now: now)
   }
 
   /// Memory of a Session in Project alpha that ended at `endedAt`.

@@ -116,6 +116,7 @@ struct CommandLineTests {
     let report = try json("ps", "--json")
 
     #expect(report["projects"] is [Any])
+    #expect(report["engines"] is [Any])
     #expect(report["unattributedCount"] is Int)
   }
 

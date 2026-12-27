@@ -13,7 +13,7 @@ public struct Look: Sendable {
   /// What is Stale by these thresholds. The app finds the same.
   public var findings: [StaleFinding] {
     StalenessRules(thresholds: thresholds).findings(
-      in: observation.inventory, memory: memory, now: observation.snapshot.takenAt)
+      in: observation, memory: memory, now: observation.snapshot.takenAt)
   }
 }
 

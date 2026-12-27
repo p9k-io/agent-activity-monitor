@@ -189,7 +189,7 @@ public actor Sampler {
       culprits: tracker.track(culprits, at: now),
       inducedLoad: inducedLoad,
       findings: StalenessRules(thresholds: settings.thresholds)
-        .findings(in: observation.inventory, memory: memory, now: now),
+        .findings(in: observation, memory: memory, now: now),
       machine: load,
       recent: recent)
   }

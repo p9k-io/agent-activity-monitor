@@ -18,17 +18,21 @@ public struct HarnessReading: Sendable, Equatable {
   public var engines: [Engine]
   /// Processes that look like the root of another Harness's Session and are tools of this one.
   public var tools: Set<ProcessRecord.Key>
+  /// Processes that work for another one than the one that started them, each with the one it
+  /// works for. They hang below that one from then on.
+  public var parents: [Int32: Int32]
   /// Markers of which nobody can tell whose they are. A process with one may belong to a Session
   /// that lives, so it is never taken for something a Session left behind.
   public var unknownMarkers: [String: Set<String>]
 
   public init(
     sessions: [Session] = [], engines: [Engine] = [], tools: Set<ProcessRecord.Key> = [],
-    unknownMarkers: [String: Set<String>] = [:]
+    parents: [Int32: Int32] = [:], unknownMarkers: [String: Set<String>] = [:]
   ) {
     self.sessions = sessions
     self.engines = engines
     self.tools = tools
+    self.parents = parents
     self.unknownMarkers = unknownMarkers
   }
 }

@@ -32,9 +32,10 @@ public struct CleanupProposer: Sendable {
     self.places = places
   }
 
-  /// Ending a Session: everything attributed to it, with the command that reopens it.
+  /// Ending a Session: everything attributed to it, with the command that reopens it. Nil for a
+  /// Session without a window: it runs in an engine that others need, and has nothing to close.
   public func ending(_ id: SessionID) -> CleanupProposal? {
-    guard let group = group(id) else { return nil }
+    guard let group = group(id), group.session.ownsRoot else { return nil }
     let session = group.session
     var message = "\(session.id.harness.label) in \(session.project.name)."
     if session.state != .working, let last = session.lastActivityAt {
@@ -70,8 +71,9 @@ public struct CleanupProposer: Sendable {
       resume: ended.compactMap(resume))
   }
 
-  /// Ending what a Culprit is made of. Nil for a Culprit that can only be shown: a virtual
-  /// machine, a simulator whose device is not known, or processes outside every Session.
+  /// Ending what a Culprit is made of. Nil for a Culprit that can only be shown: a Session
+  /// without a window, a virtual machine, a simulator whose device is not known, or processes
+  /// outside every Session.
   public func ending(_ culprit: Culprit) -> CleanupProposal? {
     if case .session(let id, _) = culprit.owner { return ending(id) }
     switch culprit.load {
@@ -99,7 +101,7 @@ public struct CleanupProposer: Sendable {
 
   /// Approving a Cleanup request: its targets and what they started.
   public func answering(_ request: CleanupRequest) -> CleanupProposal {
-    let plan = planner.plan(for: request.targets, in: reading.snapshot)
+    let plan = planner.plan(for: request.targets, in: reading.tree)
     var cautions: [String] = []
     var ended: [Session] = []
     var seen: Set<SessionID> = []
@@ -192,7 +194,7 @@ public struct CleanupProposer: Sendable {
     let asked = keys.filter { seen.insert($0).inserted }
     return make(
       id: id, title: title, message: message, cautions: cautions, means: means, asked: asked,
-      plan: planner.plan(for: asked, in: reading.snapshot), resume: resume)
+      plan: planner.plan(for: asked, in: reading.tree), resume: resume)
   }
 
   private func make(
@@ -217,7 +219,7 @@ extension Culprit {
   /// The command that proposes a Cleanup of this Culprit, or nil when it can only be shown.
   /// It agrees with `CleanupProposer.ending(_:)`.
   public var cleanupCommand: String? {
-    if case .session = owner { return "End Session…" }
+    if case .session = owner { return isWindowless ? nil : "End Session…" }
     return switch load {
     case .webContent: "End…"
     case .simulator(.some): "Shut Down…"

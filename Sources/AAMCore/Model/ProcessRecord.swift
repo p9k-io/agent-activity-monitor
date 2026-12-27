@@ -116,6 +116,14 @@ public struct ProcessRecord: Sendable, Equatable, Identifiable {
 
   /// The last component of the executable path.
   public var name: String { executablePath.lastComponent }
+
+  /// The markers that say something about this process. What an engine was started with, everything
+  /// it runs has as well, and that only says who started the engine.
+  ///
+  /// - Parameter engines: The root of each engine, and whatever else hands on what it has.
+  public func ownMarkers(besides engines: [ProcessRecord]) -> [String: String] {
+    markers.filter { name, value in !engines.contains { $0.markers[name] == value } }
+  }
 }
 
 /// Every process visible at one moment.

@@ -1,6 +1,6 @@
 import Foundation
 
-/// Decides what in an Inventory is Stale.
+/// Decides what in a Reading is Stale.
 ///
 /// A rule fires only on facts: a state the Harness reported, a time something was observed. What
 /// is not known is not judged.
@@ -11,9 +11,10 @@ public struct StalenessRules: Sendable {
     self.thresholds = thresholds
   }
 
-  public func findings(in inventory: Inventory, memory: Memory, now: Date) -> [StaleFinding] {
+  public func findings(in reading: Reading, memory: Memory, now: Date) -> [StaleFinding] {
+    let inventory = reading.inventory
     var pass = Pass(
-      thresholds: thresholds, inventory: inventory, memory: memory, now: now, tree: inventory.tree)
+      thresholds: thresholds, inventory: inventory, memory: memory, now: now, tree: reading.tree)
     var findings: [StaleFinding] = []
     for project in inventory.projects {
       for group in project.sessions {
@@ -32,18 +33,6 @@ public struct StalenessRules: Sendable {
       ($1.memoryBytes, $0.processes.first?.pid ?? 0)
         < ($0.memoryBytes, $1.processes.first?.pid ?? 0)
     }
-  }
-}
-
-extension Inventory {
-  /// The parent and child links between every process of the Inventory.
-  var tree: ProcessTree {
-    var processes = unattributed
-    for project in projects {
-      processes += project.loose.map(\.process)
-      processes += project.sessions.flatMap { $0.processes.map(\.process) }
-    }
-    return ProcessTree(processes)
   }
 }
 
@@ -76,9 +65,11 @@ private struct Pass {
 
   // MARK: Sessions
 
+  /// Nil as well for a Session without a window: there is nothing to end as a whole.
   func idleSession(_ group: SessionInventory) -> StaleFinding? {
     let session = group.session
-    guard let since = restsSince(group), hasPassed(thresholds.idleSession, since: since)
+    guard session.ownsRoot, let since = restsSince(group),
+      hasPassed(thresholds.idleSession, since: since)
     else { return nil }
     return finding(
       .idleSession, .sessionIdle(since: since),
@@ -142,6 +133,8 @@ private struct Pass {
     // What may belong to a Session that lives is neither found nor ended with what is.
     let loose = project.loose.filter { !$0.isOwnerUnknown }
     let members = Set(loose.map(\.process.pid))
+    /// Whether a Session may be there that uses what others have started.
+    let mayHaveSessions = !project.sessions.isEmpty || loose.count < project.loose.count
     let servers = devServerRoots(among: loose)
     let serverTrees = Set(servers.flatMap { subtree(of: $0, within: members).map(\.pid) })
 
@@ -149,8 +142,7 @@ private struct Pass {
     // A dev server is judged by whether anything still uses it, Orphan or not.
     for server in servers {
       let attributed = loose.first { $0.process.pid == server.pid }
-      guard
-        attributed?.isOrphan == true || project.sessions.isEmpty || quietSince(project) != nil
+      guard attributed?.isOrphan == true || !mayHaveSessions || quietSince(project) != nil
       else { continue }
       if let idle = idleDevServer(server, within: members, project: project.project, session: nil) {
         findings.append(idle)
@@ -170,7 +162,8 @@ private struct Pass {
     }
 
     let induced = loose.filter {
-      !$0.isOrphan && Self.isInduced($0) && !members.contains($0.process.parentPID)
+      !$0.isOrphan && Self.isInduced($0)
+        && tree.parent(of: $0.process.pid).map { members.contains($0.pid) } != true
     }
     if !induced.isEmpty, let since = quietSince(project) {
       for root in induced {
@@ -197,8 +190,10 @@ private struct Pass {
   }
 
   /// Since when nothing in the Project has worked, once that is long enough to call it quiet. Nil
-  /// as well when something works now or the time is not known.
+  /// as well when something works now, when the time is not known, and when a process there may be
+  /// of a Session nobody can tell anything about.
   private mutating func quietSince(_ project: ProjectInventory) -> Date? {
+    guard !project.loose.contains(where: \.isOwnerUnknown) else { return nil }
     var rests: [Date] = []
     for session in project.sessions {
       guard let active = restsSince(session), hasPassed(thresholds.quietProject, since: active)

@@ -1,19 +1,45 @@
 /// Parent and child links between the processes of one snapshot.
-public struct ProcessTree: Sendable {
+///
+/// They are the links the system has, with two exceptions. An engine works for many Sessions,
+/// although a window of one of them may have started it, so it hangs below nothing: whoever asks
+/// what a window started never gets to the engine, and whoever asks about the engine gets
+/// everything it runs. And what the system starts for a process can be given to that process.
+public struct ProcessTree: Sendable, Equatable {
   private let byPID: [Int32: ProcessRecord]
   private let childrenByParent: [Int32: [Int32]]
+  private let engines: Set<Int32>
+  private let parents: [Int32: Int32]
 
-  public init(_ processes: [ProcessRecord]) {
+  /// - Parameters:
+  ///   - engines: The root of each engine.
+  ///   - parents: The process to hang another one below, instead of the one that started it.
+  public init(
+    _ processes: [ProcessRecord], engines: Set<Int32> = [], parents: [Int32: Int32] = [:]
+  ) {
     byPID = Dictionary(processes.map { ($0.pid, $0) }, uniquingKeysWith: { first, _ in first })
     var children: [Int32: [Int32]] = [:]
-    for process in processes where process.parentPID != process.pid {
-      children[process.parentPID, default: []].append(process.pid)
+    for process in processes where !engines.contains(process.pid) {
+      let parent = parents[process.pid] ?? process.parentPID
+      if parent != process.pid { children[parent, default: []].append(process.pid) }
     }
     childrenByParent = children
+    self.engines = engines
+    self.parents = parents
   }
 
   public func process(_ pid: Int32) -> ProcessRecord? {
     byPID[pid]
+  }
+
+  /// The process this one hangs below. Nil for an engine, and where the snapshot ends.
+  public func parent(of pid: Int32) -> ProcessRecord? {
+    byPID[pid].flatMap(parent)
+  }
+
+  private func parent(of process: ProcessRecord) -> ProcessRecord? {
+    guard !engines.contains(process.pid) else { return nil }
+    let parent = parents[process.pid] ?? process.parentPID
+    return parent == process.pid ? nil : byPID[parent]
   }
 
   public func children(of pid: Int32) -> [ProcessRecord] {
@@ -37,10 +63,10 @@ public struct ProcessTree: Sendable {
   public func ancestors(of pid: Int32) -> [ProcessRecord] {
     var result: [ProcessRecord] = []
     var visited: Set<Int32> = [pid]
-    var next = byPID[pid]?.parentPID
-    while let parent = next, visited.insert(parent).inserted, let record = byPID[parent] {
+    var next = byPID[pid].flatMap(parent)
+    while let record = next, visited.insert(record.pid).inserted {
       result.append(record)
-      next = record.parentPID
+      next = parent(of: record)
     }
     return result
   }

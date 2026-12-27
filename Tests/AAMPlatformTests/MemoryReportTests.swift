@@ -84,7 +84,7 @@ struct MemoryReportTests {
   }
 
   @Test func `a finding tells what it holds beside its resident memory`() throws {
-    let findings = StalenessRules().findings(in: reading.inventory, memory: .empty, now: epoch)
+    let findings = StalenessRules().findings(in: reading, memory: .empty, now: epoch)
 
     let report = try json(StaleReport(reading, findings: findings, memory: .empty))
 
@@ -123,7 +123,7 @@ struct MemoryReportTests {
     let reading = reading
     let group = try #require(reading.inventory.session(owning: 100))
     let culprits = CulpritRanker().culprits(in: reading.inventory, usage: Usage([root.key: 60]))
-    let findings = StalenessRules().findings(in: reading.inventory, memory: .empty, now: epoch)
+    let findings = StalenessRules().findings(in: reading, memory: .empty, now: epoch)
 
     check(SessionsReport(reading).table(now: epoch), shows: [680], not: [1630])
     check(

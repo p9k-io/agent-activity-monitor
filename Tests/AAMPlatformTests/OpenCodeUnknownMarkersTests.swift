@@ -104,25 +104,50 @@ struct OpenCodeUnknownMarkersTests {
     }
   }
 
-  @Test func `one that may go on in an engine is in doubt, wherever it is from`() {
-    #expect(unknown(tool, Scene.service(20))[Scene.marker] == ["ses_agent"])
-    #expect(unknown(tool, Scene.window(20, ["serve"]))[Scene.marker] == ["ses_agent"])
+  @Test func `one that may go on in the server of a window is in doubt, whatever that shows`()
+    throws
+  {
+    // Both work, so nothing says that the window has gone back to `ses_c`.
+    for id in ["ses_b", "ses_c"] { try home.add(id, busy: 400, written: 900, claimed: 400) }
+    let left = Scene.tool(51, for: "ses_c")
+    let window = Scene.window(10, ["--session", "ses_b"])
+
+    #expect(unknown(left, window, Scene.server(11, of: 10)) == [Scene.marker: ["ses_c"]])
+    // No server that was there when its run began is left.
+    #expect(unknown(left, window, Scene.server(11, of: 10, at: 500)) == [:])
+    #expect(unknown(left, elsewhere[0], elsewhere[1]) == [:])
   }
 
-  @Test func `what memory ties to such a conversation is in doubt as well`() {
+  @Test func `where an engine runs, one is a Session or it is over`() throws {
+    try home.setClaudeSession(Self.first, of: "ses_agent")
+    let lost = Scene.window(10, [], in: "/work/beta", at: 100)
+    for engine in [Scene.service(20), Scene.window(20, ["serve"])] {
+      let soon = scene.read([tool, engine, lost], at: 1000)
+      #expect(soon.sessions.map(\.id.value) == ["pid-10", "ses_a"])
+      #expect(soon.unknownMarkers == [:])
+      let later = scene.read([tool, engine, lost], at: 300 + 7200)
+      #expect(later.sessions.map(\.id.value) == ["pid-10"])
+      #expect(later.unknownMarkers == [:])
+    }
+  }
+
+  @Test func `what memory ties to a conversation is in doubt as long as that is`() {
+    // It was opened before the conversation was last worked in.
+    let lost = Scene.window(10, [], at: 100)
     let hidden = ProcessRecord.make(51, path: "/bin/zsh", terminal: false)
     var seen = memory(of: .openCode, "ses_a", markers: [:])
     seen.lineage[hidden.key] = Memory.Lineage(
       session: SessionID(harness: .openCode, value: "ses_a"), project: Project(root: "/work/alpha"))
     #expect(unknown(hidden, remembering: seen) == [:])
-    #expect(unknown(hidden, Scene.service(20), remembering: seen) == [Scene.marker: ["ses_a"]])
+    #expect(unknown(hidden, lost, remembering: seen) == [Scene.marker: ["ses_a"]])
+    #expect(unknown(hidden, Scene.service(20), remembering: seen) == [:])
 
     // It once went on in this session of Claude Code, and only memory knows.
     let old = Scene.tool(52, claude: Self.second)
     let claimed = memory(of: .openCode, "ses_a", markers: [Scene.claudeMarker: [Self.second]])
-    #expect(
-      unknown(old, Scene.service(20), remembering: claimed) == [Scene.claudeMarker: [Self.second]])
+    #expect(unknown(old, lost, remembering: claimed) == [Scene.claudeMarker: [Self.second]])
     #expect(unknown(old, elsewhere[0], elsewhere[1], remembering: claimed) == [:])
+    #expect(unknown(old, Scene.service(20), remembering: claimed) == [:])
     // While a window shows the conversation there is no doubt.
     #expect(
       unknown(old, Scene.service(20), Scene.window(10, ["-s", "ses_a"]), remembering: claimed)
@@ -220,5 +245,94 @@ struct OpenCodeUnknownMarkersTests {
     let reading = scene.read(window + [Scene.tool(50, claude: Self.first)], at: 1010)
 
     #expect(reading.session("ses_a")?.markers[Scene.claudeMarker] == [Self.first])
+  }
+
+  // MARK: What only memory knows
+
+  /// Memory of Sessions that are over. Each claimed these conversations and one they went on in.
+  func memory(of claims: (id: String, conversations: Set<String>)...) -> Memory {
+    claims.reduce(into: Memory.empty) { memory, claim in
+      let markers = [Scene.marker: claim.conversations, Scene.claudeMarker: [Self.first]]
+      memory.sessions[SessionID(harness: .openCode, value: claim.id)] =
+        self.memory(of: .openCode, claim.id, markers: markers).sessions.values.first
+    }
+  }
+
+  @Test func `what a conversation has forgotten is still its own`() throws {
+    // It went on in the first one, and goes on in the second one now.
+    try home.add("ses_b", busy: 400, idle: 500)
+    try home.setClaudeSession(Self.second, of: "ses_b")
+    let left = Scene.tool(50, claude: Self.first)
+    let memory = memory(of: ("ses_b", ["ses_b"]))
+    func claims(_ session: String, _ processes: ProcessRecord...) -> Set<String>? {
+      let reading = scene.read(processes, remembering: memory)
+      #expect(reading.unknownMarkers == [:])
+      return reading.session(session)?.markers[Scene.claudeMarker]
+    }
+
+    // Without a window, in one that may show it, and in one that shows it.
+    #expect(claims("ses_b", left, Scene.service(20)) == [Self.first, Self.second])
+    #expect(claims("ses_a", left, Scene.window(10, ["-s", "ses_a"])) == [Self.first, Self.second])
+    #expect(claims("ses_b", left, Scene.window(10, ["-s", "ses_b"])) == [Self.first, Self.second])
+  }
+
+  @Test func `a window that still runs it for another conversation does not claim it`() throws {
+    // `ses_b` went on in the first one, and somebody has opened it in another window since.
+    try home.add("ses_b", busy: 100, idle: 150)
+    try home.setClaudeSession(Self.second, of: "ses_b")
+    let processes = [
+      Scene.window(10, ["-s", "ses_a"]), Scene.server(11, of: 10),
+      Scene.claude(12, "--resume", Self.first, below: 11), Scene.window(30, ["-s", "ses_b"]),
+    ]
+
+    // Whether something else carries it or not.
+    for left in [[], [Scene.tool(50, claude: Self.first)]] {
+      let reading = scene.read(processes + left, remembering: memory(of: ("ses_b", ["ses_b"])))
+      #expect(reading.session("ses_a")?.markers == [Scene.marker: ["ses_a"]])
+      #expect(
+        reading.session("ses_b")?.markers == [
+          Scene.marker: ["ses_b"], Scene.claudeMarker: [Self.first, Self.second],
+        ])
+    }
+  }
+
+  @Test func `what the database says now counts more than memory`() throws {
+    // The window on `ses_a` had it before the database could tell that it is of `ses_b`.
+    try home.add("ses_b", busy: 400, idle: 500)
+    try home.setClaudeSession(Self.first, of: "ses_b")
+
+    let reading = scene.read(
+      [Scene.tool(50, claude: Self.first), Scene.service(20)],
+      remembering: memory(of: ("ses_a", ["ses_a"])))
+
+    #expect(reading.sessions.map(\.id.value) == ["ses_b"])
+  }
+
+  @Test func `what one of two conversations has forgotten is in doubt while either lives`() throws {
+    try home.add("ses_b", busy: 400, idle: 500)
+    let left = Scene.tool(50, claude: Self.first)
+    let hours = 7200.0
+    func isInDoubt(_ memory: Memory, at now: Double) -> Bool {
+      let reading = scene.read([left, Scene.service(20)], at: now, remembering: memory)
+      return reading.unknownMarkers == [Scene.claudeMarker: [Self.first]]
+    }
+
+    // A window showed `ses_a` and may have shown `ses_b`, or each of them claimed it.
+    for memory in [
+      memory(of: ("ses_a", ["ses_a", "ses_b"])),
+      memory(of: ("ses_a", ["ses_a"]), ("ses_b", ["ses_b"])),
+    ] {
+      #expect(isInDoubt(memory, at: 1000))
+      // The one was over at 300, the other one at 500.
+      #expect(isInDoubt(memory, at: 499 + hours))
+      #expect(!isInDoubt(memory, at: 500 + hours))
+    }
+
+    // Both claimed it, and only `ses_b` can have been meant each time.
+    let known = memory(of: ("ses_a", ["ses_a", "ses_b"]), ("ses_b", ["ses_b"]))
+    let reading = scene.read([left, Scene.service(20)], remembering: known)
+    #expect(reading.sessions.map(\.id.value) == ["ses_b"])
+    #expect(reading.session("ses_b")?.markers[Scene.claudeMarker] == [Self.first])
+    #expect(reading.unknownMarkers == [:])
   }
 }

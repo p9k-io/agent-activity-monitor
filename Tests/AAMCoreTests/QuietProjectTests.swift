@@ -49,18 +49,11 @@ struct QuietProjectTests {
     return memory
   }
 
-  func inventory(
-    _ processes: [ProcessRecord], sessions: [Session], memory: Memory
-  ) -> Inventory {
-    Attributor().inventory(
-      of: Snapshot(takenAt: now, processes: processes), sessions: sessions, memory: memory)
-  }
-
   func findings(
     _ processes: [ProcessRecord], sessions: [Session] = [], memory: Memory
   ) -> [StaleFinding] {
     StalenessRules().findings(
-      in: inventory(processes, sessions: sessions, memory: memory), memory: memory, now: now)
+      in: .of(processes, at: now, sessions: sessions, memory: memory), memory: memory, now: now)
   }
 
   @Test func `each Project is quiet since the last of its own Sessions ended`() {
@@ -145,6 +138,26 @@ struct QuietProjectTests {
     #expect(result.map(\.kind) == [.idleDevServer])
   }
 
+  @Test func `a Project is not quiet while somebody may work there whom nobody can place`() {
+    let server = devServer(800, in: alpha)
+    let stranger = ProcessRecord.make(
+      810, path: "/opt/bin/node", cwd: alpha.root, markers: ["ID": "a"])
+    var memory = memory(ended: [(alpha, 48)])
+    memory.activity[server.key] = Memory.Activity(lastBusyAt: ago(hours: 9), isExact: true)
+    func found(unknown: Set<String>) -> [StaleFinding.Kind] {
+      StalenessRules().findings(
+        in: .of(
+          [simulator(700, in: alpha), server, stranger], at: now, memory: memory,
+          unknownMarkers: ["ID": unknown]),
+        memory: memory, now: now
+      ).map(\.kind)
+    }
+
+    #expect(Set(found(unknown: [])) == [.forgottenInducedLoad, .idleDevServer, .ownerlessLeftover])
+    // It may be of a Session that lives, and that one may use the simulator and the server.
+    #expect(found(unknown: ["a"]) == [])
+  }
+
   @Test func `the past is gone through only when a Project has to be judged by it`() {
     let memory = memory(ended: (0..<12_000).map { (Project(root: "/work/project-\($0)"), 5) })
     let former = Project(root: "/work/project-0")
@@ -157,10 +170,10 @@ struct QuietProjectTests {
     ]
     /// Beta has a Session that works, and the third Project has none. So only alpha can ask for
     /// the past, and only when its Session has rested for long.
-    func look(active: Double) -> Inventory {
+    func look(active: Double) -> Reading {
       let working = Session.make("s2", root: other, project: beta.root, state: .working)
-      return inventory(
-        processes, sessions: [resting(active: active), working], memory: memory)
+      return .of(
+        processes, at: now, sessions: [resting(active: active), working], memory: memory)
     }
     let (inUse, atRest) = (look(active: 1), look(active: 3))
 

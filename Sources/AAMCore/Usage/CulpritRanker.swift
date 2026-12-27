@@ -18,6 +18,8 @@ public struct Culprit: Sendable, Equatable, Identifiable {
   public let processes: [ProcessRecord.Key]
   /// The kind of induced load the Culprit is, when it is induced load.
   public let load: InducedLoad.Kind?
+  /// Whether it is a Session without a window, which nobody can end as a whole.
+  public let isWindowless: Bool
 
   public init(
     id: String,
@@ -26,7 +28,8 @@ public struct Culprit: Sendable, Equatable, Identifiable {
     cpuPercent: Double,
     memoryBytes: UInt64,
     processes: [ProcessRecord.Key],
-    load: InducedLoad.Kind? = nil
+    load: InducedLoad.Kind? = nil,
+    isWindowless: Bool = false
   ) {
     self.id = id
     self.title = title
@@ -35,6 +38,7 @@ public struct Culprit: Sendable, Equatable, Identifiable {
     self.memoryBytes = memoryBytes
     self.processes = processes
     self.load = load
+    self.isWindowless = isWindowless
   }
 }
 
@@ -98,12 +102,21 @@ public struct CulpritRanker: Sendable {
             title: group.session.title ?? project.project.name,
             owner: .session(group.session.id, project.project),
             processes: group.processes.map(\.process),
-            usage: usage
+            usage: usage,
+            isWindowless: !group.session.ownsRoot
           ))
       }
       candidates += grouped(
         project.loose.map(\.process), owner: .project(project.project),
         scope: "project:\(project.project.root)", loadOf: loadOf, usage: usage)
+    }
+    for group in inventory.engines {
+      let root = group.engine.root
+      candidates.append(
+        culprit(
+          id: "engine:\(root.pid):\(root.startedAt.timeIntervalSince1970)",
+          title: group.engine.title, owner: .none, processes: group.processes.map(\.process),
+          usage: usage))
     }
     candidates += grouped(
       inventory.unattributed, owner: .none, scope: "machine", loadOf: loadOf, usage: usage)
@@ -144,7 +157,8 @@ public struct CulpritRanker: Sendable {
     owner: Culprit.Owner,
     processes: [ProcessRecord],
     usage: Usage,
-    load: InducedLoad.Kind? = nil
+    load: InducedLoad.Kind? = nil,
+    isWindowless: Bool = false
   ) -> Culprit {
     Culprit(
       id: id,
@@ -153,7 +167,8 @@ public struct CulpritRanker: Sendable {
       cpuPercent: processes.reduce(0) { $0 + usage.cpuPercent(of: $1.key) },
       memoryBytes: processes.reduce(0) { $0 + $1.memoryBytes },
       processes: processes.map(\.key),
-      load: load
+      load: load,
+      isWindowless: isWindowless
     )
   }
 }

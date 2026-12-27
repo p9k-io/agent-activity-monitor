@@ -94,6 +94,28 @@ struct CleanupRequestFilerTests {
     #expect(filed.request.requester == nil)
   }
 
+  @Test func `a shared server cannot be asked for, and whoever asks in there names no Session`()
+    throws
+  {
+    // Only a marker tells which conversation the server runs something for.
+    let scene = try OpenCodeScene()
+    try scene.home.add("ses_a", busy: 200, idle: 300)
+    var memory = Memory.empty
+    let reading = scene.look(
+      [
+        OpenCodeScene.service(20), OpenCodeScene.shell(30, below: 20),
+        OpenCodeScene.tool(31, below: 30, for: "ses_a"),
+      ], remembering: &memory)
+
+    let filed = try filer().file(pids: [30, 20], reason: "", in: reading, caller: 31)
+
+    #expect(reading.inventory.session(owning: 31)?.id.value == "ses_a")
+    #expect(filed.request.requester == nil)
+    #expect(filed.request.targets.map(\.pid) == [30])
+    #expect(filed.refused.map(\.process.pid) == [20])
+    #expect(filed.refused.map(\.reason) == [.unattributed])
+  }
+
   @Test func `a request with nothing left to ask for is refused and not stored`() throws {
     // Seen by a user who owns none of the processes.
     let foreign = CleanupRequestFiler(store: store, ownUser: 0)

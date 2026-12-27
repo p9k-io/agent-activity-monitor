@@ -74,7 +74,7 @@ public struct CleanupRequestFiler: Sendable {
     // What a target started is added when the Cleanup is proposed, from what runs then.
     let plan = CleanupPlanner(ownUser: ownUser, protected: [])
       .plan(
-        for: keys.filter { !outside.contains($0) }, in: reading.snapshot,
+        for: keys.filter { !outside.contains($0) }, in: reading.tree,
         includingDescendants: false)
     refused += plan.refused
     guard !plan.targets.isEmpty else {

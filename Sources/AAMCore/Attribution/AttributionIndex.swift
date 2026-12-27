@@ -32,6 +32,14 @@ public struct AttributionIndex: Sendable {
     sessions[marker] ?? []
   }
 
+  /// The live Session that has claimed this marker before. It no longer names every agent it
+  /// started, and the marker is still its own, unless another Session had it later and ended with
+  /// it.
+  func owner(of marker: Marker, among isLive: (SessionID) -> Bool) -> SessionID? {
+    let owners = sessions(with: marker)
+    return owners.allSatisfy(isLive) ? owners.last : nil
+  }
+
   /// The innermost Project a directory is in.
   ///
   /// Asks for the directory, then for the one it is in, and so on. That takes as long as the path
@@ -59,8 +67,14 @@ struct Marker: Hashable, Sendable {
   }
 
   /// What a process carries, always in the same order. One Harness can run inside another, and
-  /// a process with the markers of both must not change hands from look to look.
-  static func all(of process: ProcessRecord) -> [Marker] {
-    process.markers.map { Marker(name: $0.key, value: $0.value) }.sorted { $0.name < $1.name }
+  /// a process with the markers of both must not change hands from look to look. What it may only
+  /// have from an engine comes last.
+  ///
+  /// - Parameter engines: The root of each engine.
+  static func all(of process: ProcessRecord, besides engines: [ProcessRecord]) -> [Marker] {
+    let own = process.ownMarkers(besides: engines)
+    return process.markers.map { Marker(name: $0.key, value: $0.value) }.sorted {
+      (own[$0.name] == nil ? 1 : 0, $0.name) < (own[$1.name] == nil ? 1 : 0, $1.name)
+    }
   }
 }

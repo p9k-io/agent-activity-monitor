@@ -140,6 +140,11 @@ extension HarnessID {
   }
 }
 
+extension Engine {
+  /// What it is called where it stands for everything it runs.
+  public var title: String { "\(harness.label) \(comesBack ? "service" : "server")" }
+}
+
 extension Session {
   /// The Session's title, or its Project's name when it has none. A window of OpenCode that
   /// nobody can place has neither a title nor a command, and is called what it is.

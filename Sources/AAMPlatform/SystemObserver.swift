@@ -12,9 +12,10 @@ struct SystemParts {
   init(home: URL = FileManager.default.homeDirectoryForCurrentUser) {
     let projects = GitProjectResolver()
     let adapters: [any HarnessAdapter] = [
+      // It runs Claude Code as a tool, so it is asked first.
+      OpenCodeAdapter(home: home, projects: projects, wokeAt: SystemMachineSource.wokeAt),
       ClaudeCodeAdapter(home: home, projects: projects),
       CodexAdapter(home: home, projects: projects),
-      OpenCodeAdapter(home: home, projects: projects, wokeAt: SystemMachineSource.wokeAt),
     ]
     let markers = adapters.reduce(into: Set<String>()) { $0.formUnion($1.markerNames) }
     source = SystemProcessSource(markerNames: markers)

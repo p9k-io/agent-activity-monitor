@@ -6,7 +6,7 @@ import Foundation
 struct OpenCodeSession {
   typealias Window = OpenCodeProcesses.Window
 
-  /// The newest first. There is at least one.
+  /// The newest first. Without any, the conversation goes on in an engine alone.
   var windows: [Window]
   /// The conversation at the top. Nil when nobody can tell which one the window shows.
   let conversation: String?
@@ -18,22 +18,35 @@ struct OpenCodeSession {
   var lastActivityAt: Date?
   /// The conversation the window may have gone on to.
   var mayShow: OpenCodeDatabase.Conversation?
+  /// Whether the desktop application has the conversation open.
+  var isOpenInApp = false
   /// What marks a process as one of this Session.
   var markers: [String: Set<String>] = [:]
+  /// What engines run for it.
+  var branches: [OpenCodeBranches.Branch] = []
+  /// The engines it goes on in without a window.
+  var engines: Set<ProcessRecord.Key> = []
+  /// Whether it works, waits, or has something running in an engine, as opposed to having only
+  /// left something behind. Nobody asks this about one with a window.
+  var isAtWork = false
 
   /// What is left to say when the database cannot be read: the conversation a window showed at an
   /// earlier look, or was started with, and what was remembered of it.
-  static func unread(_ processes: OpenCodeProcesses, memory: Memory) -> [OpenCodeSession] {
-    grouped(processes.windows) { memory.conversation(of: $0) ?? $0.command.conversation }
-      .map { conversation, windows in
-        let known = conversation.flatMap {
-          memory.sessions[SessionID(harness: .openCode, value: $0)]
-        }
-        return OpenCodeSession(
-          windows: windows, conversation: conversation, title: known?.title,
-          project: known?.project,
-          markers: conversation.map { [OpenCodeAdapter.sessionMarker: [$0]] } ?? [:])
+  static func unread(_ surroundings: OpenCodePass.Surroundings) -> [OpenCodeSession] {
+    let memory = surroundings.memory
+    return grouped(surroundings.processes.windows) {
+      memory.conversation(of: $0.process) ?? $0.command.conversation
+    }
+    .map { conversation, windows in
+      let known = conversation.flatMap {
+        memory.sessions[SessionID(harness: .openCode, value: $0)]
       }
+      return OpenCodeSession(
+        windows: windows, conversation: conversation, title: known?.title,
+        project: known?.project,
+        isOpenInApp: conversation.map { surroundings.tabs?.contains($0) == true } ?? false,
+        markers: conversation.map { [OpenCodeAdapter.sessionMarker: [$0]] } ?? [:])
+    }
   }
 
   /// Windows on one conversation belong together. One whose conversation is not known stays alone.
@@ -54,14 +67,16 @@ struct OpenCodeSession {
     return groups
   }
 
-  func session(in processes: OpenCodeProcesses, _ projects: any ProjectResolver) -> Session {
-    let root = windows[0]
+  /// Nil when nothing is left it could run in.
+  func session(in processes: OpenCodeProcesses, _ projects: any ProjectResolver) -> Session? {
+    let window = windows.first?.process
+    let engines = engines(in: processes)
+    guard let root = window?.key ?? engines.first else { return nil }
     let isElsewhere = windows.contains(where: \.isElsewhere)
-    let directory = directory ?? root.process.workingDirectory ?? "/"
+    let directory = directory ?? window?.workingDirectory ?? "/"
     return Session(
-      id: SessionID(
-        harness: .openCode, value: conversation ?? "pid-\(root.process.pid)"),
-      root: root.process.key,
+      id: SessionID(harness: .openCode, value: conversation ?? "pid-\(root.pid)"),
+      root: root,
       project: project ?? projects.project(for: directory),
       workingDirectory: directory,
       title: title,
@@ -70,20 +85,24 @@ struct OpenCodeSession {
       lastActivityAt: lastActivityAt,
       resumeCommand: isElsewhere ? nil : resumeCommand,
       markers: markers,
+      ownsRoot: window != nil,
       otherWindows: windows.dropFirst().map(\.process.key),
-      engines: engines(in: processes),
+      branches: branches.map(\.top),
+      engines: engines,
+      isOpenInApp: isOpenInApp,
       mayShow: mayShow.map {
         OtherConversation(id: SessionID(harness: .openCode, value: $0.id), title: $0.title)
       })
   }
 
-  /// The engines the conversation can work in. A window that was not told which one uses the one
-  /// that comes back.
+  /// The engines the conversation can work in, and those that run something for it. A window that
+  /// was not told which one uses the one that comes back.
   private func engines(in processes: OpenCodeProcesses) -> [ProcessRecord.Key] {
     let connected = windows.filter { $0.server == nil && !$0.isElsewhere }
     let wasToldWhich = connected.contains { $0.command.server != nil }
+    let used = engines.union(branches.map(\.engine))
     return processes.engines
-      .filter { wasToldWhich || !connected.isEmpty && $0.comesBack }
+      .filter { wasToldWhich || !connected.isEmpty && $0.comesBack || used.contains($0.root) }
       .map(\.root)
   }
 
@@ -93,7 +112,7 @@ struct OpenCodeSession {
     guard let conversation,
       conversation.allSatisfy({ $0 == "_" || $0.isASCII && ($0.isLetter || $0.isNumber) })
     else { return nil }
-    return (["opencode", "--session", conversation] + windows[0].command.kept)
+    return (["opencode", "--session", conversation] + (windows.first?.command.kept ?? []))
       .joined(separator: " ")
   }
 }

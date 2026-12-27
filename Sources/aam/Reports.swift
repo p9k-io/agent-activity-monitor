@@ -16,7 +16,11 @@ struct SessionRow: Encodable {
   let title: String?
   let state: String
   let lastActivityAt: Date?
-  let rootPID: Int32
+  /// Left out for a Session without a window. Its root is that of an engine, and whoever asked to
+  /// end that would ask to end every Session in there.
+  let rootPID: Int32?
+  /// The root of the engine the Session runs in, when it runs in one.
+  let enginePID: Int32?
   let processCount: Int
   let memoryBytes: UInt64
   let residentBytes: UInt64
@@ -36,7 +40,8 @@ struct SessionRow: Encodable {
     title = session.title
     state = session.state.rawValue
     lastActivityAt = session.lastActivityAt
-    rootPID = session.root.pid
+    rootPID = session.ownsRoot ? session.root.pid : nil
+    enginePID = session.engines.first?.pid
     processCount = group.processes.count
     memoryBytes = group.memoryBytes
     residentBytes = group.processes.reduce(0) { $0 + $1.process.residentBytes }
@@ -96,9 +101,30 @@ struct ProjectRow: Encodable {
   let sessions: [SessionDetail]
 }
 
+/// An engine and what it runs, without what it runs for a Session that is known.
+struct EngineRow: Encodable {
+  let harness: String
+  let rootPID: Int32
+  let processes: [ProcessRow]
+  /// What a person reads instead of the two above, so the JSON leaves it out.
+  let title: String
+
+  private enum CodingKeys: CodingKey {
+    case harness, rootPID, processes
+  }
+
+  init(_ group: EngineInventory) {
+    harness = group.engine.harness.rawValue
+    rootPID = group.engine.root.pid
+    processes = group.processes.map { ProcessRow($0.process, evidence: $0.evidence) }
+    title = group.engine.title
+  }
+}
+
 struct ProcessesReport: Encodable {
   let takenAt: Date
   let projects: [ProjectRow]
+  let engines: [EngineRow]
   let unattributedCount: Int
   let unattributed: [ProcessRow]?
 
@@ -110,6 +136,7 @@ struct ProcessesReport: Encodable {
         root: project.project.root,
         sessions: project.sessions.map(SessionDetail.init))
     }
+    engines = observation.engines.map(EngineRow.init)
     unattributedCount = observation.inventory.unattributed.count
     unattributed =
       includeUnattributed

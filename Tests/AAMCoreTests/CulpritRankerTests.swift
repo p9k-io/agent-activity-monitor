@@ -113,7 +113,8 @@ struct CulpritRankerTests {
   /// Builds two snapshots ten seconds apart in which each process spent `seconds` of CPU time.
   func measure(
     _ spent: [(ProcessRecord, seconds: Int64)],
-    sessions: [Session] = []
+    sessions: [Session] = [],
+    engines: [Engine] = []
   ) -> (Inventory, Usage) {
     let before = Snapshot(takenAt: epoch, processes: spent.map(\.0))
     let after = Snapshot(
@@ -138,7 +139,7 @@ struct CulpritRankerTests {
       }
     )
     return (
-      Attributor().inventory(of: after, sessions: sessions),
+      Attributor().inventory(of: after, sessions: sessions, engines: engines),
       Usage(previous: before, current: after)
     )
   }
@@ -247,6 +248,37 @@ struct CulpritRankerTests {
 
     #expect(culprit.title == "watcher")
     #expect(culprit.owner == .project(Project(root: "/work/alpha")))
+  }
+
+  @Test func `an engine is one Culprit of its own, without what it runs for a Session`() throws {
+    let window = ProcessRecord.make(100, path: "/opt/bin/opencode", terminal: true)
+    let service = ProcessRecord.make(200, parent: 100, path: "/opt/bin/opencode")
+    let search = ProcessRecord.make(201, parent: 200, path: "/opt/bin/search-mcp")
+    let tool = ProcessRecord.make(210, parent: 200, path: "/opt/bin/node")
+    let byHand = ProcessRecord.make(300, path: "/opt/bin/opencode")
+    let (inventory, usage) = measure(
+      [(window, 1), (service, 3), (search, 3), (tool, 8), (byHand, 4)],
+      sessions: [
+        .make("ses_a", root: window, harness: .openCode, title: "Fix login"),
+        .make(
+          "ses_b", root: service, harness: .openCode, title: "Write tests", ownsRoot: false,
+          branches: [tool], engines: [service]),
+      ],
+      engines: [
+        Engine(root: service.key, harness: .openCode, comesBack: true),
+        Engine(root: byHand.key, harness: .openCode, comesBack: false),
+      ])
+
+    let culprits = CulpritRanker(threshold: 5).culprits(in: inventory, usage: usage)
+
+    #expect(
+      culprits.map(\.title) == ["Write tests", "OpenCode service", "OpenCode server", "Fix login"])
+    #expect(culprits.map(\.cpuPercent) == [80, 60, 40, 10])
+    #expect(culprits[1].owner == .none)
+    #expect(culprits[1].processes == [service.key, search.key])
+    #expect(Set(culprits.map(\.id)).count == 4)
+    // A Session can be ended as long as it has a window.
+    #expect(culprits.map(\.cleanupCommand) == [nil, nil, nil, "End Session…"])
   }
 
   @Test func `Culprits are listed from the heaviest`() {

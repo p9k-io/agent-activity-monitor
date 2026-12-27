@@ -40,9 +40,8 @@ struct UncertainWindowTests {
   func findings(
     _ processes: [ProcessRecord], _ session: Session, _ memory: Memory
   ) -> [StaleFinding] {
-    let inventory = Attributor().inventory(
-      of: Snapshot(takenAt: now, processes: processes), sessions: [session], memory: memory)
-    return StalenessRules().findings(in: inventory, memory: memory, now: now)
+    StalenessRules().findings(
+      in: .of(processes, at: now, sessions: [session], memory: memory), memory: memory, now: now)
   }
 
   /// For how many hours the conversation has rested, the window and its server, and since when

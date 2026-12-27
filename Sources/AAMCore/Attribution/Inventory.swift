@@ -44,7 +44,8 @@ public struct AttributedProcess: Sendable, Equatable, Identifiable {
   public var id: ProcessRecord.Key { process.key }
 }
 
-/// A Session and the processes attributed to it. The root process comes first.
+/// A Session and the processes attributed to it. Its root process comes first, unless that is the
+/// root of an engine.
 public struct SessionInventory: Sendable, Equatable, Identifiable {
   public let session: Session
   public let processes: [AttributedProcess]
@@ -72,15 +73,34 @@ public struct ProjectInventory: Sendable, Equatable, Identifiable {
   public var id: String { project.id }
 }
 
-/// Every process of one snapshot, sorted into Projects and Sessions.
+/// An engine and what it runs, without what it runs for a Session that is known. The root process
+/// comes first.
+public struct EngineInventory: Sendable, Equatable, Identifiable {
+  public let engine: Engine
+  public let processes: [AttributedProcess]
+
+  public init(engine: Engine, processes: [AttributedProcess]) {
+    self.engine = engine
+    self.processes = processes
+  }
+
+  public var id: ProcessRecord.Key { engine.root }
+}
+
+/// Every process of one snapshot, sorted into Projects, Sessions and engines.
 public struct Inventory: Sendable, Equatable {
   public let takenAt: Date
   public let projects: [ProjectInventory]
+  public let engines: [EngineInventory]
   public let unattributed: [ProcessRecord]
 
-  public init(takenAt: Date, projects: [ProjectInventory], unattributed: [ProcessRecord]) {
+  public init(
+    takenAt: Date, projects: [ProjectInventory], engines: [EngineInventory] = [],
+    unattributed: [ProcessRecord]
+  ) {
     self.takenAt = takenAt
     self.projects = projects
+    self.engines = engines
     self.unattributed = unattributed
   }
 }

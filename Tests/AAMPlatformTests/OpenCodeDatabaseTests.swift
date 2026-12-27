@@ -57,14 +57,15 @@ struct OpenCodeDatabaseTests {
   @Test func `activity is that of a conversation with everything below it`() throws {
     try home.add("ses_top", busy: 10, idle: 20, written: 25)
     try home.add("ses_agent", parent: "ses_top", busy: 40, idle: 30)
-    try home.add("ses_below", parent: "ses_agent", idle: 35, written: 90)
+    try home.add("ses_below", parent: "ses_agent", idle: 50, written: 90)
     try home.add("ses_other", busy: 500, idle: 600)
     try home.add("ses_new", written: 7)
 
     let found = database.look { try $0.activity(of: "ses_top") }
-    #expect(found == .init(lastWorkedAt: after(40), lastWrittenAt: after(90)))
+    #expect(
+      found == .init(lastBegunAt: after(40), lastWorkedAt: after(50), lastWrittenAt: after(90)))
     let new = database.look { try $0.activity(of: "ses_new") }
-    #expect(new == .init(lastWorkedAt: nil, lastWrittenAt: after(7)))
+    #expect(new == .init(lastBegunAt: nil, lastWorkedAt: nil, lastWrittenAt: after(7)))
   }
 
   @Test func `a run that is not over is found with its beginning`() throws {

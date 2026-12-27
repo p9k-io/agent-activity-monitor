@@ -9,35 +9,43 @@ struct OpenCodeTraces {
   /// Sessions of Claude Code that a conversation may have gone on in. One that is known as a
   /// Session itself is not among them.
   private(set) var claudeSessions: Set<String> = []
-  /// The conversations whose Session is remembered for having claimed one of all these.
+  /// The conversations each of all these may be of, going by the Sessions that are remembered for
+  /// having claimed it.
   private(set) var claimants: [String: Set<String>] = [:]
 
-  init(_ snapshot: Snapshot, remembering memory: Memory) {
+  /// - Parameter running: The sessions of Claude Code that servers run, whether anything carries
+  ///   them or not. There are claimants of these as well.
+  init(_ snapshot: Snapshot, running: Set<String>, remembering memory: Memory) {
     for process in snapshot.processes {
       if let id = process.markers[OpenCodeAdapter.sessionMarker] { conversations.insert(id) }
       if let id = process.markers[OpenCodeAdapter.claudeMarker] { claudeSessions.insert(id) }
     }
+    var claims: [String: [Set<String>]] = [:]
     for session in Set(memory.lineage.values.map(\.session)) {
       if session.harness == .openCode {
         conversations.insert(session.value)
-        claimants[session.value] = [session.value]
+        claims[session.value] = [[session.value]]
       } else if session.harness == .claudeCode, memory.sessions[session].map(memory.isDated) == true
       {
         claudeSessions.insert(session.value)
       }
     }
-    guard !conversations.isEmpty || !claudeSessions.isEmpty else { return }
+    let all = conversations.union(claudeSessions).union(running)
+    guard !all.isEmpty else { return }
     for (id, session) in memory.sessions.byID {
       if id.harness == .openCode {
-        for claimed in session.markers.values {
-          for value in claimed where conversations.contains(value) || claudeSessions.contains(value)
-          {
-            claimants[value, default: []].insert(id.value)
-          }
+        // A Session may claim several conversations, each with what that has gone on in.
+        let together = (session.markers[OpenCodeAdapter.sessionMarker] ?? []).union([id.value])
+        for value in session.markers.values.joined() where all.contains(value) {
+          claims[value, default: []].append(together)
         }
       } else if id.harness == .claudeCode, !memory.isDated(session) {
         claudeSessions.subtract(session.markers[OpenCodeAdapter.claudeMarker] ?? [])
       }
+    }
+    claimants = claims.mapValues { claims in
+      let common = claims.dropFirst().reduce(claims[0]) { $0.intersection($1) }
+      return common.isEmpty ? claims.reduce([]) { $0.union($1) } : common
     }
   }
 
@@ -53,6 +61,56 @@ struct OpenCodeTraces {
   }
 }
 
+/// Tells which conversation a process runs for.
+struct OpenCodeOwners {
+  let processes: OpenCodeProcesses
+  let traces: OpenCodeTraces
+  let memory: Memory
+  /// The conversation at the top of each one that something points to.
+  let tops: [String: String]
+  /// The same for the sessions of Claude Code that go on for one.
+  let claudeTops: [String: String]
+
+  /// The conversations at the top that a marker may be of. Nil when neither the database nor
+  /// memory has any.
+  func conversations(marked marker: String) -> Set<String>? {
+    if let top = tops[marker] ?? claudeTops[marker] { return [top] }
+    return traces.claimants[marker].map { Set($0.compactMap { tops[$0] }) }
+  }
+
+  /// The conversations a process may run for, wherever it is.
+  ///
+  /// - Parameter engines: The root of each engine.
+  func conversations(of process: ProcessRecord, besides engines: [ProcessRecord]) -> Set<String> {
+    let own = process.ownMarkers(besides: engines)
+    let carried = own.isEmpty ? process.markers : own
+    let marked = [OpenCodeAdapter.sessionMarker, OpenCodeAdapter.claudeMarker]
+      .compactMap { carried[$0].flatMap(conversations(marked:)) }
+      .reduce(into: Set<String>()) { $0.formUnion($1) }
+    guard marked.isEmpty, let remembered = remembered(for: process) else { return marked }
+    return [remembered]
+  }
+
+  /// The conversation an engine runs a process for. Nil when the engine runs it for everybody, or
+  /// when nobody can tell.
+  ///
+  /// - Parameter engine: Its root, and what runs the shells in it.
+  func conversation(of process: ProcessRecord, besides engine: [ProcessRecord]) -> String? {
+    let own = process.ownMarkers(besides: engine)
+    // Claude Code has no marker itself. It was told which session to begin or to go on with.
+    let claude = processes.claudeSession(of: process) ?? own[OpenCodeAdapter.claudeMarker]
+    return own[OpenCodeAdapter.sessionMarker].flatMap { tops[$0] }
+      ?? claude.flatMap { claudeTops[$0] } ?? remembered(for: process)
+  }
+
+  /// The conversation a process was seen to run for. A window is remembered for the one it showed,
+  /// and that may have been opened for another one.
+  private func remembered(for process: ProcessRecord) -> String? {
+    guard !processes.isWindow(process) else { return nil }
+    return memory.conversation(of: process).flatMap { tops[$0] }
+  }
+}
+
 extension Memory {
   /// Whether only version 0.1.1 has seen this Session. To that version every `claude` was one,
   /// also the one a conversation of OpenCode goes on in.
@@ -60,10 +118,11 @@ extension Memory {
     migratedAt.map { session.lastSeenAt < $0 } ?? false
   }
 
-  /// The conversation this window showed at an earlier look.
-  func conversation(of window: OpenCodeProcesses.Window) -> String? {
-    guard let before = lineage[window.process.key]?.session, before.harness == .openCode,
-      before.value != "pid-\(window.process.pid)"
+  /// The conversation this process showed at an earlier look, or was seen to run for.
+  func conversation(of process: ProcessRecord) -> String? {
+    guard let before = lineage[process.key]?.session, before.harness == .openCode,
+      // That is a window nobody could place.
+      !before.value.hasPrefix("pid-")
     else { return nil }
     return before.value
   }

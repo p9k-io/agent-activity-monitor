@@ -4,6 +4,9 @@
 /// every client that imports this one.
 public struct Reading: Sendable, Equatable {
   public let snapshot: Snapshot
+  /// What hangs below what. Every engine is cut off from the Session whose window started it, so
+  /// whoever asks what a Session holds or what ends with it has to ask here.
+  public let tree: ProcessTree
   public let sessions: [Session]
   public let inventory: Inventory
   /// Where each Session's terminal lives, for the Sessions whose Host could be told.
@@ -11,20 +14,28 @@ public struct Reading: Sendable, Equatable {
   /// Markers of which no adapter can tell whose they are, and which no live Session claims.
   public let unknownMarkers: [String: Set<String>]
 
+  /// - Parameter tree: That of the snapshot, with the engines cut off, from whoever has built it.
+  ///   Without it, one is built.
   public init(
-    snapshot: Snapshot, sessions: [Session], inventory: Inventory,
+    snapshot: Snapshot, tree: ProcessTree? = nil, sessions: [Session], inventory: Inventory,
     places: [SessionID: HostPlace] = [:], unknownMarkers: [String: Set<String>] = [:]
   ) {
     self.snapshot = snapshot
+    self.tree =
+      tree
+      ?? ProcessTree(
+        snapshot.processes, engines: Set(inventory.engines.map(\.engine.root.pid)))
     self.sessions = sessions
     self.inventory = inventory
     self.places = places
     self.unknownMarkers = unknownMarkers
   }
+
+  public var engines: [EngineInventory] { inventory.engines }
 }
 
 /// Looks at the machine once: takes a snapshot, asks every Harness adapter for its Sessions and
-/// sorts the processes into Projects and Sessions.
+/// engines, and sorts the processes into Projects, Sessions and engines.
 public struct Observer: Sendable {
   private let source: any ProcessSource
   private let adapters: [any HarnessAdapter]
@@ -32,6 +43,8 @@ public struct Observer: Sendable {
   private let hosts: [any HostAdapter]
   private let attributor: Attributor
 
+  /// - Parameter adapters: In the order they are asked. What one of them knows for a tool of its
+  ///   own Sessions, those after it are not shown.
   public init(
     source: any ProcessSource,
     adapters: [any HarnessAdapter],
@@ -59,26 +72,52 @@ public struct Observer: Sendable {
   public func observe(
     _ snapshot: Snapshot, remembering memory: Memory, index: AttributionIndex
   ) -> Reading {
-    let readings = adapters.map { $0.read(snapshot, remembering: memory) }
+    let readings = readings(of: snapshot, remembering: memory)
     let sessions = readings.flatMap(\.sessions)
+    let engines = readings.flatMap(\.engines)
+    let tree = ProcessTree(
+      snapshot.processes, engines: Set(engines.map(\.root.pid)),
+      parents: readings.reduce(into: [:]) { $0.merge($1.parents) { first, _ in first } })
+    // What a live Session claims is its own, and so is what it has claimed before.
     var unknown = readings.reduce([:]) { $0.union($1.unknownMarkers) }
-    for session in sessions {
-      // What a live Session claims, or has claimed since it started, is its own.
-      unknown = unknown.subtracting(session.markers)
-        .subtracting(memory.sessions[session.id]?.markers ?? [:])
+      .subtracting(sessions.reduce([:]) { $0.union($1.markers) })
+    let live = Set(sessions.map(\.id))
+    for marker in Marker.all(in: unknown) where index.owner(of: marker, among: live.contains) != nil
+    {
+      unknown = unknown.subtracting([marker.name: [marker.value]])
     }
-    var places = HostFinder.places(of: sessions, in: ProcessTree(snapshot.processes))
+    // Without a window there is no terminal, and the root is that of the engine.
+    let shown = sessions.filter(\.ownsRoot)
+    var places = HostFinder.places(of: shown, in: tree)
     for host in hosts {
-      places = host.refine(places, sessions: sessions)
+      places = host.refine(places, sessions: shown)
     }
     return Reading(
       snapshot: snapshot,
+      tree: tree,
       sessions: sessions,
       inventory: attributor.inventory(
-        of: snapshot, sessions: sessions, memory: memory, index: index, unknownMarkers: unknown),
+        of: snapshot, in: tree, sessions: sessions, engines: engines, memory: memory, index: index,
+        unknownMarkers: unknown),
       places: places,
       unknownMarkers: unknown
     )
+  }
+
+  /// What every adapter found.
+  private func readings(
+    of snapshot: Snapshot, remembering memory: Memory
+  ) -> [HarnessReading] {
+    var rest = snapshot
+    return adapters.map { adapter in
+      let reading = adapter.read(rest, remembering: memory)
+      if !reading.tools.isEmpty {
+        rest = Snapshot(
+          takenAt: rest.takenAt,
+          processes: rest.processes.filter { !reading.tools.contains($0.key) }, awake: rest.awake)
+      }
+      return reading
+    }
   }
 
   /// The induced load among the processes of a snapshot. Finding it costs more than a look, so

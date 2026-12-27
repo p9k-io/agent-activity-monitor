@@ -12,6 +12,9 @@ public final class ClaudeCodeAdapter: HarnessAdapter {
   public let markerNames: Set<String> = [ClaudeCodeAdapter.sessionMarker]
 
   private static let sessionMarker = "CLAUDE_CODE_SESSION_ID"
+  /// What the identifier of a Session begins with that has not told which one it is. It is over
+  /// for certain once its process is gone.
+  private static let unidentified = "pid-"
 
   /// What this adapter reads from a record.
   private struct Record: Sendable {
@@ -36,18 +39,55 @@ public final class ClaudeCodeAdapter: HarnessAdapter {
   }
 
   public func sessions(in snapshot: Snapshot) -> [Session] {
-    snapshot.processes.filter(\.isClaudeCode).compactMap(session)
+    read(snapshot, remembering: .empty).sessions
   }
 
-  private func session(for process: ProcessRecord) -> Session? {
-    let record = record(of: process.pid)
+  public func read(_ snapshot: Snapshot, remembering memory: Memory) -> HarnessReading {
+    var reading = HarnessReading()
+    var untold: Set<ClaimedSession> = []
+    for process in snapshot.processes where process.isClaudeCode {
+      let record = record(of: process.pid)
+      if let session = session(for: process, record) { reading.sessions.append(session) }
+      if record?.session == nil, process.mayBeSession(at: snapshot.takenAt) {
+        untold.insert(process.claimedSession(at: snapshot.takenAt))
+      }
+    }
+    if !untold.isEmpty {
+      reading.unknownMarkers = markers(in: snapshot, remembering: memory, of: untold)
+    }
+    return reading
+  }
+
+  /// The markers of Claude Code that may be of one of these Sessions, as far as there is something
+  /// of them: a process that carries one, or one that was seen in the Session. The system hides
+  /// what its own programs carry.
+  private func markers(
+    in snapshot: Snapshot, remembering memory: Memory, of untold: Set<ClaimedSession>
+  ) -> [String: Set<String>] {
+    var values = Set(snapshot.processes.compactMap { $0.markers[Self.sessionMarker] })
+    for session in memory.lineage.values.map(\.session)
+    where session.harness == harness && !session.value.hasPrefix(Self.unidentified) {
+      values.insert(session.value)
+    }
+    if !untold.contains(.any) {
+      values = values.filter { value in
+        // A Session that has ended is back only when somebody goes on with it.
+        untold.contains(.one(value))
+          || memory.sessions[SessionID(harness: harness, value: value)]?.endedAt == nil
+      }
+    }
+    return values.isEmpty ? [:] : [Self.sessionMarker: values]
+  }
+
+  private func session(for process: ProcessRecord, _ record: Record?) -> Session? {
     // Without a record, only a process on a terminal can be a person's Session. Anything else
     // is one of Claude Code's helper modes.
     guard record != nil || process.hasTerminal else { return nil }
 
     let directory = record?.directory ?? process.workingDirectory ?? "/"
     return Session(
-      id: SessionID(harness: harness, value: record?.session ?? "pid-\(process.pid)"),
+      id: SessionID(
+        harness: harness, value: record?.session ?? "\(Self.unidentified)\(process.pid)"),
       root: process.key,
       project: projects.project(for: directory),
       workingDirectory: directory,
@@ -101,6 +141,14 @@ public final class ClaudeCodeAdapter: HarnessAdapter {
   }
 }
 
+/// The Session a Claude Code may hold that has not told which one it is.
+private enum ClaimedSession: Hashable {
+  case any
+  case one(String)
+  /// One that nobody has seen before.
+  case new
+}
+
 extension ProcessRecord {
   /// Whether this is Claude Code, whoever started it and for whatever.
   var isClaudeCode: Bool {
@@ -108,6 +156,52 @@ extension ProcessRecord {
     // The native install runs a file named after its version, started through a `claude` link.
     return executablePath.hasSuffix("/claude") || executablePath.contains("/claude/versions/")
       || arguments.first.map { $0 == "claude" || $0.hasSuffix("/claude") } == true
+  }
+
+  /// The commands of Claude Code that hold no Session.
+  private static let helperCommands: Set<String> = [
+    "agents", "auth", "doctor", "gateway", "import", "install", "logs", "mcp", "plugin", "purge",
+    "setup-token", "update",
+  ]
+  private static let scriptOptions: Set<String> = [
+    "-p", "--print", "--input-format", "--output-format",
+  ]
+
+  /// The options that make it go on with an earlier conversation.
+  private static let resumingOptions: Set<String> = [
+    "--cloud", "--continue", "--from-pr", "--resume", "--teleport",
+  ]
+
+  /// Whether this Claude Code may hold a Session, going by how it was started alone.
+  fileprivate func mayBeSession(at now: Date) -> Bool {
+    guard arguments.dropFirst().first.map(Self.helperCommands.contains) != true
+    else { return false }
+    return hasTerminal || mayStillTell(at: now) || hasOption(among: Self.scriptOptions)
+  }
+
+  /// The Session it may hold, as long as it has not told. Scripts start many of them, and each
+  /// begins one of its own. That must not put in doubt what Sessions left behind that have ended.
+  fileprivate func claimedSession(at now: Date) -> ClaimedSession {
+    // By now a person may have gone on with any of them, whatever it was started with.
+    guard mayStillTell(at: now) else { return .any }
+    if let claudeSession { return .one(claudeSession) }
+    // Short options can be written as one word.
+    let isResuming =
+      hasOption(among: Self.resumingOptions)
+      || arguments.dropFirst().contains { word in
+        word.hasPrefix("-") && !word.hasPrefix("--") && word.contains { "cr".contains($0) }
+      }
+    return isResuming ? .any : .new
+  }
+
+  /// Whether it is so young that its record may be on the way. That takes seconds, or a little
+  /// longer right after the Mac was started.
+  private func mayStillTell(at now: Date) -> Bool { now.timeIntervalSince(startedAt) < 60 }
+
+  private func hasOption(among options: Set<String>) -> Bool {
+    arguments.dropFirst().contains { word in
+      options.contains { word == $0 || word.hasPrefix($0 + "=") }
+    }
   }
 
   /// The session Claude Code was told to begin or to go on with. What it starts has it as its

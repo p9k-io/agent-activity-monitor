@@ -43,8 +43,8 @@ jobs:
       - run: swift build --build-tests
       - run: swift test --enable-code-coverage
       - run: scripts/check-coverage.sh
-      # Beside all the other tests the tools of macOS may run out of time, and the tests that ask
-      # them allow for that. Here they are alone and have to answer.
+      # Beside all the other tests the tools of macOS may run out of time, so the tests that ask
+      # them are left out above. Here they are alone and have to answer.
       - run: swift test --skip-build --filter "NettopRunnerTests|LaunchdItemsTests"
         env:
           AAM_TOOLS_MUST_ANSWER: "1"
