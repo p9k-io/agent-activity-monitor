@@ -151,7 +151,7 @@
         lastSeenAt: now - 3 * hour, endedAt: now - 3 * hour)
       for key in keys(100_400, 100_401) {
         memory.lineage[key] = Memory.Lineage(session: ended, project: Project(root: api))
-        memory.lastBusyAt[key] = now - 5 * hour
+        memory.activity[key] = Memory.Activity(lastBusyAt: now - 5 * hour, isExact: true)
       }
       memory.activityAsOf = now
 

@@ -75,8 +75,10 @@ public final class Store: @unchecked Sendable {
           session: SessionID(harness: HarnessID(rawValue: row.text(2)), value: row.text(3)),
           project: Project(root: row.text(4)))
       }
+      // What a process had used by then is not kept, and neither is how long the Mac had been
+      // awake. So nobody can tell what it did since, and it is watched anew.
       try rows("SELECT pid, started_at, last_busy_at FROM activity") { row in
-        memory.lastBusyAt[row.key(0, 1)] = row.date(2)
+        memory.activity[row.key(0, 1)] = Memory.Activity(lastBusyAt: row.date(2), isExact: false)
       }
       try rows("SELECT value FROM meta WHERE key = 'activity_as_of'") { row in
         memory.activityAsOf = Double(row.text(0)).map(Date.init(timeIntervalSinceReferenceDate:))
@@ -86,11 +88,14 @@ public final class Store: @unchecked Sendable {
   }
 
   /// Replaces what was remembered with `memory`, in one transaction.
-  public func save(_ memory: Memory) throws {
+  ///
+  /// - Parameter includingActivity: False for whoever only takes a look now and then. The app,
+  ///   which watches all the time, knows more about activity.
+  public func save(_ memory: Memory, includingActivity: Bool = true) throws {
     try locked {
       try execute("BEGIN IMMEDIATE")
       do {
-        try execute("DELETE FROM sessions; DELETE FROM lineage; DELETE FROM activity")
+        try execute("DELETE FROM sessions; DELETE FROM lineage")
         for (id, session) in memory.sessions {
           let markers = String(
             decoding: (try? JSONEncoder().encode(session.markers)) ?? Data("{}".utf8),
@@ -108,22 +113,28 @@ public final class Store: @unchecked Sendable {
             .text(lineage.session.harness.rawValue), .text(lineage.session.value),
             .text(lineage.project.root))
         }
-        for (key, date) in memory.lastBusyAt {
-          try run(
-            "INSERT INTO activity VALUES (?, ?, ?)",
-            .integer(Int64(key.pid)), .date(key.startedAt), .date(date))
-        }
-        try run("DELETE FROM meta WHERE key = 'activity_as_of'")
-        if let measured = memory.activityAsOf {
-          try run(
-            "INSERT INTO meta VALUES ('activity_as_of', ?)",
-            .text(String(measured.timeIntervalSinceReferenceDate)))
+        if includingActivity {
+          try replaceActivity(with: memory)
         }
         try execute("COMMIT")
       } catch {
         try? execute("ROLLBACK")
         throw error
       }
+    }
+  }
+
+  private func replaceActivity(with memory: Memory) throws {
+    try execute("DELETE FROM activity; DELETE FROM meta WHERE key = 'activity_as_of'")
+    for (key, activity) in memory.activity {
+      try run(
+        "INSERT INTO activity VALUES (?, ?, ?)",
+        .integer(Int64(key.pid)), .date(key.startedAt), .date(activity.lastBusyAt))
+    }
+    if let judged = memory.activityAsOf {
+      try run(
+        "INSERT INTO meta VALUES ('activity_as_of', ?)",
+        .text(String(judged.timeIntervalSinceReferenceDate)))
     }
   }
 

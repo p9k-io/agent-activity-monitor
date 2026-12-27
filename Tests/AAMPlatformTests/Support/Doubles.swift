@@ -62,9 +62,12 @@ extension ProcessRecord {
     path: String,
     arguments: [String] = [],
     cwd: String? = "/work/alpha",
+    cpu: Duration = .zero,
     rss: UInt64 = 0,
     footprint: UInt64? = nil,
+    disk: DiskBytes? = nil,
     user: UInt32 = 501,
+    startedAfter seconds: TimeInterval = 0,
     terminal: Bool = true
   ) -> ProcessRecord {
     ProcessRecord(
@@ -72,16 +75,17 @@ extension ProcessRecord {
       parentPID: parent,
       groupID: pid,
       userID: user,
-      startedAt: epoch,
+      startedAt: epoch.addingTimeInterval(seconds),
       executablePath: path,
       arguments: arguments,
       workingDirectory: cwd,
-      cpuTime: .zero,
+      cpuTime: cpu,
       residentBytes: rss,
       isZombie: false,
       hasTerminal: terminal,
       markers: [:],
-      footprintBytes: footprint
+      footprintBytes: footprint,
+      disk: disk
     )
   }
 }

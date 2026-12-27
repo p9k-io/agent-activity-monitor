@@ -5,10 +5,13 @@ import Testing
 
 private struct ListedSource: ProcessSource {
   let processes: [ProcessRecord]
-  var after: TimeInterval = 0
+  let after: TimeInterval
+  /// What somebody else does while the processes are listed.
+  let meanwhile: @Sendable () -> Void
 
   func snapshot() -> Snapshot {
-    Snapshot(takenAt: epoch.addingTimeInterval(after), processes: processes)
+    meanwhile()
+    return Snapshot(takenAt: epoch.addingTimeInterval(after), processes: processes)
   }
 }
 
@@ -23,11 +26,15 @@ struct MonitorTests {
     url = scratch.url.appendingPathComponent("aam.sqlite")
   }
 
-  func monitor(_ processes: [ProcessRecord], after: TimeInterval = 0, store: Store?) -> Monitor {
+  func monitor(
+    _ processes: [ProcessRecord], after: TimeInterval = 0, store: Store?,
+    meanwhile: @escaping @Sendable () -> Void = {}
+  ) -> Monitor {
     Monitor(
       observer: Observer(
-        source: ListedSource(processes: processes, after: after), adapters: [ClaudeLike()]),
-      store: store)
+        source: ListedSource(processes: processes, after: after, meanwhile: meanwhile),
+        adapters: [ClaudeLike()]),
+      store: store, ownUser: 501)
   }
 
   @Test func `a process that outlives its Session is an Orphan on a later look`() throws {
@@ -52,16 +59,66 @@ struct MonitorTests {
     #expect(later.memory.sessions[session]?.endedAt == epoch.addingTimeInterval(300))
   }
 
-  @Test func `activity is recorded only by a look that follows another`() throws {
-    let store = try Store(url: url)
-    let first = monitor([root, child], store: store).look()
-    #expect(first.memory.activityAsOf == nil)
+  @Test func `usage is measured only by a look that follows another`() {
+    let first = monitor([root, child], store: nil).look()
+    let second = monitor([root, child], after: 5, store: nil).look(after: first.observation)
+
     #expect(first.usage == nil)
-
-    let second = monitor([root, child], after: 5, store: store).look(after: first.observation)
-
-    #expect(second.memory.activityAsOf == epoch.addingTimeInterval(5))
     #expect(second.usage != nil)
+  }
+
+  /// The child after it computed for a tenth of a second.
+  let working = ProcessRecord.make(
+    101, parent: 100, path: "/opt/bin/node", cpu: .milliseconds(100))
+
+  @Test func `what works from one look to the next is working, and of the rest nothing is known`() {
+    let first = monitor([root, child], store: nil).look()
+
+    let second = monitor([root, working], after: 1, store: nil).look(after: first.observation)
+
+    let now = second.observation.snapshot.takenAt
+    #expect(first.memory.idleTime(of: child.key, now: epoch) == .notWatched)
+    #expect(second.memory.idleTime(of: child.key, now: now) == .busy(since: nil))
+    #expect(second.memory.idleTime(of: root.key, now: now) == .notWatched)
+  }
+
+  /// What the app saved about the child at the epoch: it had done nothing for three hours.
+  var saved: Memory {
+    var memory = Memory.empty
+    memory.activity[child.key] = Memory.Activity(
+      lastBusyAt: epoch.addingTimeInterval(-3 * 3600), isExact: false)
+    memory.activityAsOf = epoch
+    return memory
+  }
+
+  @Test func `what the app saves about activity while somebody looks is not overwritten`() throws {
+    let (store, app) = (try Store(url: url), try Store(url: url))
+    try app.save(saved)
+    let first = monitor([root, child], after: 60, store: store).look()
+    var changed = saved
+    changed.activity[child.key]?.lastBusyAt = epoch.addingTimeInterval(55)
+    changed.activityAsOf = epoch.addingTimeInterval(55)
+
+    let newer = changed
+    _ = monitor([root, working], after: 61, store: store, meanwhile: { try? app.save(newer) })
+      .look(after: first.observation)
+
+    let kept = try store.loadMemory()
+    #expect(kept.activity == newer.activity)
+    #expect(kept.activityAsOf == newer.activityAsOf)
+    #expect(kept.sessions.count == 1)
+  }
+
+  @Test func `a process is not taken for idle when nobody can tell what it did since the save`()
+    throws
+  {
+    let store = try Store(url: url)
+    try store.save(saved)
+
+    let look = monitor([root, child], after: 60, store: store).look()
+
+    #expect(
+      look.memory.idleTime(of: child.key, now: epoch.addingTimeInterval(60)) == .notWatched)
   }
 
   @Test func `without a store a look still sorts what it sees`() {

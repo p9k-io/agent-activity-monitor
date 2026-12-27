@@ -189,17 +189,25 @@ private struct Pass {
   private func idleDevServer(
     _ server: ProcessRecord, within members: Set<Int32>, project: Project, session: SessionID?
   ) -> StaleFinding? {
-    // A server whose activity was never observed, or is no longer being observed, is not judged.
-    guard memory.lastBusyAt[server.key] != nil, let measured = memory.activityAsOf,
-      now.timeIntervalSince(measured) <= Memory.longestActivityGap
-    else { return nil }
     let processes = subtree(of: server, within: members)
-    guard let since = processes.compactMap({ memory.lastBusyAt[$0.key] }).max(),
-      hasPassed(thresholds.idleDevServer, since: since)
+    guard let since = idleSince(processes), hasPassed(thresholds.idleDevServer, since: since)
     else { return nil }
     return finding(
       .idleDevServer, .serverIdle(since: since),
       title: server.name, project: project, session: session, processes)
+  }
+
+  /// Since when none of the processes has done anything. Nil when one of them works, or when
+  /// nobody watches it and so nobody can tell.
+  private func idleSince(_ processes: [ProcessRecord]) -> Date? {
+    var latest: Date?
+    for process in processes {
+      guard case .idle(let since, _) = memory.idleTime(of: process.key, now: now) else {
+        return nil
+      }
+      latest = max(latest ?? since, since)
+    }
+    return latest
   }
 
   // MARK: Helpers

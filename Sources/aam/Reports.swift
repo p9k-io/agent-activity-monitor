@@ -230,17 +230,15 @@ struct StaleReport: Encodable {
   let takenAt: Date
   /// The memory a Cleanup of everything that can be cleaned up would free.
   let reclaimableBytes: UInt64
-  /// Whether CPU use is being watched over time, which judging dev servers needs.
+  /// Whether the app has watched at least one process that runs now, which judging dev servers
+  /// needs.
   let activityObserved: Bool
   let findings: [FindingRow]
 
   init(_ observation: Reading, findings: [StaleFinding], memory: Memory) {
-    let takenAt = observation.snapshot.takenAt
-    self.takenAt = takenAt
+    takenAt = observation.snapshot.takenAt
     reclaimableBytes = findings.filter(\.canCleanUp).reduce(0) { $0 + $1.memoryBytes }
-    activityObserved =
-      memory.activityAsOf.map { takenAt.timeIntervalSince($0) <= Memory.longestActivityGap }
-      ?? false
+    activityObserved = observation.snapshot.processes.contains { memory.activity[$0.key] != nil }
     self.findings = findings.map { FindingRow($0, in: observation.snapshot) }
   }
 }

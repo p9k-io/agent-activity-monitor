@@ -78,11 +78,12 @@ public actor Sampler {
   private var settings: Settings
   private var memory: Memory
   private var meter = UsageMeter(cores: ProcessInfo.processInfo.processorCount)
+  private var activityWatch = ActivityWatch()
   private var tracker = CulpritTracker()
   private var history = HistoryRecorder()
   private var ticks = 0
-  /// How long the Mac had been awake at the look before.
-  private var lastAwake: Duration?
+  /// The look before.
+  private var last: Snapshot?
   /// The latest figures of the whole Mac.
   private var lastCounters: MachineCounters?
   private var recent: [MachineLoad] = []
@@ -138,15 +139,16 @@ public actor Sampler {
     let load = measureMachine(at: now)
     let observation = observer.observe(snapshot, remembering: memory)
     // Between two refreshes nothing new is known about everyone else's processes.
-    let measured = meter.measure(snapshot) { refreshing || $0.userID == ownUser }
-    let usage = measured ?? Usage([:])
+    let usage =
+      meter.measure(snapshot) { refreshing || $0.userID == ownUser } ?? Usage([:])
 
-    memory.absorb(observation, usage: measured)
+    memory.absorb(observation)
     memory.forget(sessionsEndedBefore: now.addingTimeInterval(-Self.retention))
-    if let lastAwake {
+    followActivity(in: snapshot, usage: usage)
+    if let last {
       history.record(
         observation.inventory, usage: usage,
-        elapsed: (snapshot.awake - lastAwake) / .seconds(1), at: now)
+        elapsed: (snapshot.awake - last.awake) / .seconds(1), at: now)
     }
     if saving {
       try? store?.save(memory)
@@ -159,7 +161,7 @@ public actor Sampler {
         try? store?.prune(before: now.addingTimeInterval(-Self.retention))
       }
     }
-    lastAwake = snapshot.awake
+    last = snapshot
 
     let inducedLoad = observer.inducedLoad(in: snapshot)
     let culprits = CulpritRanker(threshold: settings.culpritThreshold)
@@ -174,6 +176,18 @@ public actor Sampler {
         .findings(in: observation.inventory, memory: memory, now: now),
       machine: load,
       recent: recent)
+  }
+
+  /// Remembers which processes of the user worked. The time in which the app did not run is
+  /// judged at the first look, before anything is watched anew.
+  private func followActivity(in snapshot: Snapshot, usage: Usage) {
+    if last == nil {
+      memory.catchUp(with: snapshot)
+    }
+    memory.watch(snapshot, after: last?.takenAt, ownUser: ownUser)
+    if let last, let window = activityWatch.add(usage, from: last, to: snapshot) {
+      memory.absorb(window, in: snapshot, ownUser: ownUser)
+    }
   }
 
   /// Measures what the whole Mac did since its figures were read the last time, and lets go of

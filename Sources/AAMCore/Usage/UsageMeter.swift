@@ -8,7 +8,7 @@ import Foundation
 public struct UsageMeter: Sendable {
   /// The system lists a process only a moment after it started, so a new one can seem a little
   /// older than the last look. On a busy Mac that moment took up to 31 ms.
-  private static let listingDelay: TimeInterval = 0.5
+  static let listingDelay: TimeInterval = 0.5
 
   private let cores: Int
   private var last: Snapshot?

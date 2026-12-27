@@ -77,6 +77,31 @@ extension StaleFinding.Reason {
   }
 }
 
+extension IdleTime {
+  /// How long a process has worked or done nothing, as a sentence without its full stop. Nil
+  /// when nobody can tell.
+  public func text(now: Date) -> String? {
+    switch self {
+    case .notWatched: nil
+    case .busy(since: nil): "Working"
+    case .busy(let since?): "Working for \(Format.span(from: since, to: now))"
+    case .idle(let since, exactly: true): "Idle for \(Format.span(from: since, to: now))"
+    case .idle(let since, exactly: false):
+      "Idle for at least \(Format.span(from: since, to: now))"
+    }
+  }
+
+  /// The same for the column of a table.
+  public func shortText(now: Date) -> String {
+    switch self {
+    case .notWatched: "–"
+    case .busy: "busy"
+    case .idle(let since, exactly: true): Format.span(from: since, to: now)
+    case .idle(let since, exactly: false): "≥ \(Format.span(from: since, to: now))"
+    }
+  }
+}
+
 extension CleanupPlan.Reason {
   /// Why a process is left alone, in words that fit after its identifier.
   public var explanation: String {

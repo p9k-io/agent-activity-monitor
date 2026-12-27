@@ -27,7 +27,8 @@ struct StoreTests {
       lastSeenAt: epoch, endedAt: epoch.addingTimeInterval(30))
     memory.lineage[process] = Memory.Lineage(
       session: running, project: Project(root: "/work/alpha"))
-    memory.lastBusyAt[process] = epoch.addingTimeInterval(45.5)
+    memory.activity[process] = Memory.Activity(
+      lastBusyAt: epoch.addingTimeInterval(45.5), isExact: false)
     memory.activityAsOf = epoch.addingTimeInterval(60)
     return memory
   }
@@ -49,12 +50,30 @@ struct StoreTests {
     try store.save(sample())
     var smaller = sample()
     smaller.lineage = [:]
-    smaller.lastBusyAt = [:]
+    smaller.activity = [:]
     smaller.sessions.removeValue(forKey: SessionID(harness: .codex, value: "ended"))
 
     try store.save(smaller)
 
     #expect(try store.loadMemory() == smaller)
+  }
+
+  @Test func `what is known about activity can be left as it is`() throws {
+    let store = try Store(url: url)
+    try store.save(sample())
+    var other = sample()
+    other.sessions = [:]
+    other.lineage = [:]
+    other.activity = [:]
+    other.activityAsOf = epoch.addingTimeInterval(90)
+
+    try store.save(other, includingActivity: false)
+
+    let kept = try store.loadMemory()
+    #expect(kept.sessions.isEmpty)
+    #expect(kept.lineage.isEmpty)
+    #expect(kept.activity == sample().activity)
+    #expect(kept.activityAsOf == sample().activityAsOf)
   }
 
   @Test func `a second connection to the same file sees what the first one saved`() throws {

@@ -61,45 +61,15 @@ struct MemoryTests {
     memory.absorb(observation([root], sessions: [session], after: 30))
 
     #expect(memory.lineage[child.key] == nil)
-    #expect(memory.lastBusyAt[child.key] == nil)
   }
 
-  @Test func `a process counts as busy when first seen and whenever it uses CPU after that`() {
-    var memory = Memory.empty
-    let first = observation([root, child], sessions: [session])
-    memory.absorb(first, usage: Usage(previous: first.snapshot, current: first.snapshot))
-    #expect(memory.lastBusyAt[child.key] == epoch)
-    #expect(memory.activityAsOf == epoch)
-
-    let working = ProcessRecord.make(101, parent: 100, path: "/opt/bin/node", cpu: .seconds(5))
-    let second = observation([root, working], sessions: [session], after: 10)
-    memory.absorb(second, usage: Usage(previous: first.snapshot, current: second.snapshot))
-    #expect(memory.lastBusyAt[child.key] == epoch.addingTimeInterval(10))
-
-    let third = observation([root, working], sessions: [session], after: 20)
-    memory.absorb(third, usage: Usage(previous: second.snapshot, current: third.snapshot))
-    #expect(memory.lastBusyAt[child.key] == epoch.addingTimeInterval(10))
-  }
-
-  @Test func `without a CPU measurement nothing is recorded about activity`() {
+  @Test func `an observation alone tells nothing about activity`() {
     var memory = Memory.empty
 
     memory.absorb(observation([root, child], sessions: [session]))
 
-    #expect(memory.lastBusyAt.isEmpty)
+    #expect(memory.activity.isEmpty)
     #expect(memory.activityAsOf == nil)
-  }
-
-  @Test func `after a gap in observation every followed process counts as busy again`() {
-    var memory = Memory.empty
-    let first = observation([root, child], sessions: [session])
-    memory.absorb(first, usage: Usage(previous: first.snapshot, current: first.snapshot))
-
-    let later = observation([root, child], sessions: [session], after: 600)
-    memory.absorb(later, usage: Usage(previous: later.snapshot, current: later.snapshot))
-
-    #expect(memory.lastBusyAt[child.key] == epoch.addingTimeInterval(600))
-    #expect(memory.activityAsOf == epoch.addingTimeInterval(600))
   }
 
   @Test func `Sessions that ended long ago are forgotten`() {

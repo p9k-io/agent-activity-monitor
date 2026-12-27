@@ -134,7 +134,7 @@ extension StaleReport {
     lines.append("")
     lines.append("A Cleanup of all of it would free \(memory(reclaimableBytes)).")
     if !activityObserved {
-      lines.append("Idle dev servers are judged only while the app is running.")
+      lines.append("Idle dev servers are judged only after the app has watched them.")
     }
     return lines.joined(separator: "\n")
   }

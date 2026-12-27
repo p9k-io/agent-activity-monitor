@@ -38,29 +38,21 @@ public struct Memory: Sendable, Equatable {
 
   public var sessions: [SessionID: PastSession] = [:]
   public var lineage: [ProcessRecord.Key: Lineage] = [:]
-  /// When each followed process last used a noticeable amount of CPU.
-  public var lastBusyAt: [ProcessRecord.Key: Date] = [:]
-  /// When CPU use was last measured. `lastBusyAt` says nothing about the time after it.
+  /// What is known about the work of each process of the current user.
+  public var activity: [ProcessRecord.Key: Activity] = [:]
+  /// When activity was last judged. `activity` says nothing about the time after it.
   public var activityAsOf: Date?
-
-  /// A pause in measuring longer than this means anything may have happened meanwhile.
-  public static let longestActivityGap: TimeInterval = 120
+  /// How long the Mac had been awake by then.
+  public var activityAwake: Duration?
 
   public static let empty = Memory()
 
   public init() {}
 
-  /// Remembers what an observation shows.
-  ///
-  /// - Parameters:
-  ///   - usage: CPU use since the previous observation, when there was one.
-  ///   - busyAbove: CPU use, in percent of one core, from which a process counts as busy.
-  public mutating func absorb(
-    _ observation: Reading, usage: Usage? = nil, busyAbove: Double = 1
-  ) {
+  /// Remembers the Sessions an observation shows, and which processes belong to them.
+  public mutating func absorb(_ observation: Reading) {
     let now = observation.snapshot.takenAt
     var live: Set<SessionID> = []
-    var followed: [ProcessRecord.Key] = []
 
     // A Session whose root process reports another identifier than before, as after starting
     // over, is the same Session. What was remembered for it goes on under the new identifier
@@ -85,29 +77,16 @@ public struct Memory: Sendable, Equatable {
           lastSeenAt: now, endedAt: nil)
         for attributed in group.processes {
           lineage[attributed.process.key] = Lineage(session: session.id, project: session.project)
-          followed.append(attributed.process.key)
         }
       }
-      followed.append(contentsOf: project.loose.map(\.process.key))
     }
 
     for (id, session) in sessions where !live.contains(id) && session.endedAt == nil {
       sessions[id]?.endedAt = now
     }
 
-    if let usage {
-      // Whoever only looks, without measuring CPU, learns nothing about activity.
-      let resumed = activityAsOf.map { now.timeIntervalSince($0) > Self.longestActivityGap } ?? true
-      for key in followed
-      where resumed || lastBusyAt[key] == nil || usage.cpuPercent(of: key) >= busyAbove {
-        lastBusyAt[key] = now
-      }
-      activityAsOf = now
-    }
-
     let alive = Set(observation.snapshot.processes.map(\.key))
     lineage = lineage.filter { alive.contains($0.key) }
-    lastBusyAt = lastBusyAt.filter { alive.contains($0.key) }
   }
 
   public mutating func forget(sessionsEndedBefore date: Date) {

@@ -6,8 +6,8 @@ struct Stale: ParsableCommand {
   static let configuration = CommandConfiguration(
     abstract: "List what is no longer needed and why.",
     discussion: """
-      Idle dev servers are judged only while the Agent Activity Monitor app is running, \
-      because that takes watching CPU use over time.
+      Idle dev servers are judged only after the Agent Activity Monitor app has watched them, \
+      because that takes knowing over time what they use.
       """
   )
 

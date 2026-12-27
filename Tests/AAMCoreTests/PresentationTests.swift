@@ -54,6 +54,25 @@ struct PresentationTests {
     #expect(StaleFinding.Reason.serverIdle(since: epoch).text(now: now) == "no CPU use for 3h 0m")
   }
 
+  /// What is told three hours and two minutes after the epoch, as a sentence and in a column.
+  static let idleTimes: [(idleTime: IdleTime, text: String?, short: String)] = [
+    (.idle(since: epoch, exactly: true), "Idle for 3h 2m", "3h 2m"),
+    (.idle(since: epoch, exactly: false), "Idle for at least 3h 2m", "≥ 3h 2m"),
+    (.busy(since: epoch.addingTimeInterval(170 * 60)), "Working for 12m", "busy"),
+    (.busy(since: nil), "Working", "busy"),
+    (.notWatched, nil, "–"),
+  ]
+
+  @Test(arguments: idleTimes)
+  func `how long something has done nothing is told no more exactly than it is known`(
+    idleTime: IdleTime, text: String?, short: String
+  ) {
+    let now = epoch.addingTimeInterval(182 * 60)
+
+    #expect(idleTime.text(now: now) == text)
+    #expect(idleTime.shortText(now: now) == short)
+  }
+
   @Test(arguments: [
     (CleanupRequest.Outcome(ended: 5, endedByForce: 0, survived: 0, refused: 0), "5 exited."),
     (

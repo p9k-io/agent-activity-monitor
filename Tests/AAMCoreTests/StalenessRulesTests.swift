@@ -249,16 +249,18 @@ struct StalenessRulesTests {
   let server = ProcessRecord.make(
     800, parent: 100, path: "/opt/bin/node", arguments: ["node", "scripts/dev.mjs"], rss: 300)
 
-  func busy(_ process: ProcessRecord, at date: Date, in memory: Memory = .empty) -> Memory {
+  let worker = ProcessRecord.make(801, parent: 800, path: "/opt/bin/esbuild", rss: 40)
+
+  func busy(
+    _ process: ProcessRecord, at date: Date, wasSeen: Bool = true, in memory: Memory = .empty
+  ) -> Memory {
     var memory = memory
-    memory.lastBusyAt[process.key] = date
-    memory.activityAsOf = now
+    memory.activity[process.key] = Memory.Activity(lastBusyAt: date, isExact: wasSeen)
     return memory
   }
 
   @Test func `a dev server that did nothing for two hours in an idle Session is stale`() throws {
-    let worker = ProcessRecord.make(801, parent: 800, path: "/opt/bin/esbuild", rss: 40)
-    let memory = busy(server, at: ago(hours: 3))
+    let memory = busy(worker, at: ago(hours: 4), in: busy(server, at: ago(hours: 3)))
 
     let finding = try #require(
       findings(
@@ -288,16 +290,38 @@ struct StalenessRulesTests {
         .isEmpty)
   }
 
-  @Test func `a dev server is not judged once its activity is no longer being observed`() {
-    var memory = busy(server, at: ago(hours: 3))
-    memory.activityAsOf = ago(minutes: 10)
+  /// When each of the two last worked. Nil for one that nobody watches.
+  static let inUse: [(server: Double?, worker: Double?)] = [(3, 1), (3, 0), (3, nil), (nil, 3)]
+
+  @Test(arguments: inUse)
+  func `a dev server is judged by everything it started, and only when all of it is watched`(
+    serverHours: Double?, workerHours: Double?
+  ) {
+    var memory = Memory.empty
+    if let serverHours { memory = busy(server, at: ago(hours: serverHours), in: memory) }
+    if let workerHours { memory = busy(worker, at: ago(hours: workerHours), in: memory) }
 
     #expect(
-      findings([root, server], sessions: [session(.idle, active: ago(hours: 5))], memory: memory)
-        .isEmpty)
+      findings(
+        [root, server, worker], sessions: [session(.idle, active: ago(hours: 5))], memory: memory
+      ).isEmpty)
   }
 
-  @Test func `a dev server whose activity was never observed is not judged`() {
+  @Test func `a dev server nobody ever saw working is stale once it was watched for two hours`()
+    throws
+  {
+    let sessions = [session(.idle, active: ago(hours: 5))]
+    func watched(hours: Double) -> [StaleFinding] {
+      findings(
+        [root, server], sessions: sessions,
+        memory: busy(server, at: ago(hours: hours), wasSeen: false))
+    }
+
+    #expect(watched(hours: 1.9).isEmpty)
+    #expect(watched(hours: 2).map(\.reason) == [.serverIdle(since: ago(hours: 2))])
+  }
+
+  @Test func `a dev server nobody watches is not judged`() {
     #expect(findings([root, server], sessions: [session(.idle, active: ago(hours: 5))]).isEmpty)
   }
 

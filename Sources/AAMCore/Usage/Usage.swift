@@ -23,6 +23,8 @@ public struct ProcessUsage: Sendable, Equatable {
   }
 
   public var cpuPercent: Double { ownPercent + collectedPercent }
+  /// Bytes read and written together.
+  public var diskPerSecond: Double { readPerSecond + writtenPerSecond }
 }
 
 /// What each process used between two looks.

@@ -19,10 +19,13 @@ public struct Monitor: Sendable {
 
   private let observer: Observer
   private let store: Store?
+  private let ownUser: UInt32
 
-  public init(observer: Observer = .system(), store: Store?) {
+  /// - Parameter ownUser: The user whose processes are watched.
+  public init(observer: Observer = .system(), store: Store?, ownUser: UInt32 = getuid()) {
     self.observer = observer
     self.store = store
+    self.ownUser = ownUser
   }
 
   /// A Monitor of this machine that uses the store in its usual place when it can be opened.
@@ -30,16 +33,21 @@ public struct Monitor: Sendable {
     Monitor(store: try? Store(url: Store.defaultURL))
   }
 
-  /// - Parameter previous: The look before this one. With it, CPU use is measured and activity
-  ///   is recorded. Without it, only what belongs where is remembered.
+  /// - Parameter previous: The look before this one. With it, usage is measured, and what works
+  ///   right now is known to.
   public func look(after previous: Reading? = nil) -> Look {
     var memory = (try? store?.loadMemory()) ?? .empty
     let observation = observer.observe(remembering: memory)
-    let usage = previous.map { Usage(previous: $0.snapshot, current: observation.snapshot) }
-    memory.absorb(observation, usage: usage)
-    memory.forget(
-      sessionsEndedBefore: observation.snapshot.takenAt.addingTimeInterval(-Self.retention))
-    try? store?.save(memory)
+    let snapshot = observation.snapshot
+    let usage = previous.map { Usage(previous: $0.snapshot, current: snapshot) }
+    memory.absorb(observation)
+    memory.forget(sessionsEndedBefore: snapshot.takenAt.addingTimeInterval(-Self.retention))
+    // The app watches all the time, so what it saved about activity is worth more than a look.
+    try? store?.save(memory, includingActivity: false)
+    memory.catchUp(with: snapshot)
+    if let usage {
+      memory.absorb(usage, in: snapshot, ownUser: ownUser)
+    }
     return Look(observation: observation, memory: memory, usage: usage)
   }
 
