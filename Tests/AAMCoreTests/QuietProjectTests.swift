@@ -43,7 +43,7 @@ struct QuietProjectTests {
       let end = ago(hours: session.hours)
       memory.sessions[SessionID(harness: .claudeCode, value: "gone-\(number)")] =
         Memory.PastSession(
-          project: session.project, title: nil, markers: ["ID": "gone-\(number)"],
+          project: session.project, title: nil, markers: ["ID": ["gone-\(number)"]],
           lastSeenAt: end, endedAt: end)
     }
     return memory

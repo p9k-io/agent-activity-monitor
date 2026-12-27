@@ -68,7 +68,9 @@ extension ProcessRecord {
     disk: DiskBytes? = nil,
     user: UInt32 = 501,
     startedAfter seconds: TimeInterval = 0,
-    terminal: Bool = true
+    zombie: Bool = false,
+    terminal: Bool = true,
+    markers: [String: String] = [:]
   ) -> ProcessRecord {
     ProcessRecord(
       pid: pid,
@@ -81,9 +83,9 @@ extension ProcessRecord {
       workingDirectory: cwd,
       cpuTime: cpu,
       residentBytes: rss,
-      isZombie: false,
+      isZombie: zombie,
       hasTerminal: terminal,
-      markers: [:],
+      markers: markers,
       footprintBytes: footprint,
       disk: disk
     )

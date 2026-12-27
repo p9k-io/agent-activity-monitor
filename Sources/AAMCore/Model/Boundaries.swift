@@ -48,6 +48,19 @@ public protocol HarnessAdapter: Sendable {
 
   /// An adapter never fails: a Session whose record it cannot read is reported as unknown.
   func sessions(in snapshot: Snapshot) -> [Session]
+
+  /// The Sessions and whatever else the adapter can tell. One that knows only its Sessions leaves
+  /// this out.
+  ///
+  /// - Parameter memory: What earlier looks found. What a Harness writes down for a moment only
+  ///   can be known from it later.
+  func read(_ snapshot: Snapshot, remembering memory: Memory) -> HarnessReading
+}
+
+extension HarnessAdapter {
+  public func read(_ snapshot: Snapshot, remembering memory: Memory) -> HarnessReading {
+    HarnessReading(sessions: sessions(in: snapshot))
+  }
 }
 
 /// Decides which Project a directory belongs to.

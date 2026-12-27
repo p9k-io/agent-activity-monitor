@@ -1,0 +1,264 @@
+import Darwin
+import Foundation
+
+/// The database OpenCode keeps its conversations in.
+///
+/// It belongs to OpenCode and is only read. What its tables look like is not documented, so the
+/// columns are checked first. No question asks for what a person or an agent wrote.
+///
+/// OpenCode calls a conversation a session. Each of its agents has one of its own, below the one
+/// that started it, so only the conversation at the top is a Session.
+final class OpenCodeDatabase: @unchecked Sendable {
+  struct Conversation: Equatable {
+    let id: String
+    let directory: String
+    let title: String?
+    /// When something last happened in it, not counting what is below it.
+    let changedAt: Date?
+  }
+
+  /// When something happened in a conversation or in one below it.
+  struct Activity: Equatable {
+    /// When a run last began or ended.
+    let lastWorkedAt: Date?
+    /// When anything was last written, by a person as well.
+    let lastWrittenAt: Date?
+  }
+
+  /// What the plugin for Claude Code puts before the identifier of a conversation.
+  static let claudeKeys =
+    "plugin:006f00700065006e0063006f00640065002e00700072006f00760069006400650072002e"
+    + "0063006c0061007500640065002d006100670065006e0074:sessions/"
+
+  /// How long to wait for somebody who holds the file. It costs a look less than an answer is
+  /// worth, and the next look asks again.
+  private static let patience = Duration.milliseconds(50)
+
+  private static let columns = [
+    "session_v2": [
+      "id", "parent_id", "directory", "title", "time_updated", "time_busy", "time_idle",
+      "time_suspended",
+    ],
+    "session_message": ["id", "session_id", "type", "seq"],
+    "session_part": ["session_id", "message_id", "type", "data"],
+  ]
+
+  fileprivate struct Connection {
+    let database: Database
+    let file: FileIdentity
+    /// Whether plugins keep anything in it.
+    let hasPlugins: Bool
+  }
+
+  private let url: URL
+  /// Guards everything below. One look at a time, whoever calls.
+  private let lock = NSLock()
+  private var connection: Connection?
+  /// The conversation at the top of each that the last look asked for. It never changes.
+  private var tops: [String: String] = [:]
+
+  init(url: URL) {
+    self.url = url
+  }
+
+  /// Answers questions, all from one moment. Nil when the database cannot be read, whatever the
+  /// reason. The next look then begins anew, because the file may be another one by then.
+  func look<T>(_ body: (Look) throws -> T) -> T? {
+    lock.withLock {
+      do {
+        let connection = try connect()
+        let look = Look(connection: connection, knownTops: tops)
+        let answer = try connection.database.transaction(.reading) { try body(look) }
+        tops = look.found.tops
+        return answer
+      } catch {
+        connection = nil
+        tops = [:]
+        return nil
+      }
+    }
+  }
+
+  private func connect() throws -> Connection {
+    let file = FileIdentity(path: url.path)
+    if let connection, connection.file == file { return connection }
+    guard let file else { throw StoreError(description: "\(url.path): there is no such file") }
+    let database = try Database(url: url, access: .readOnly, patience: Self.patience)
+    func has(_ columns: [String], in table: String) throws -> Bool {
+      let there = try database.rows("SELECT name FROM pragma_table_info(?)", .text(table)) {
+        $0.text(0)
+      }
+      return Set(columns).isSubset(of: there)
+    }
+    for (table, columns) in Self.columns where try !has(columns, in: table) {
+      throw StoreError(description: "\(url.path): \(table) has another shape")
+    }
+    let opened = Connection(
+      database: database, file: file, hasPlugins: try has(["key", "value"], in: "kv"))
+    connection = opened
+    tops = [:]
+    return opened
+  }
+}
+
+/// Tells a file from another one that was put in its place.
+private struct FileIdentity: Equatable {
+  let device: dev_t
+  let number: ino_t
+
+  init?(path: String) {
+    var info = stat()
+    guard stat(path, &info) == 0 else { return nil }
+    (device, number) = (info.st_dev, info.st_ino)
+  }
+}
+
+extension OpenCodeDatabase {
+  /// The questions that can be asked.
+  struct Look {
+    /// What one look has found out.
+    fileprivate final class Found {
+      /// For the next look as well.
+      var tops: [String: String] = [:]
+      /// For this one alone, in which nothing changes.
+      var activities: [String: Activity] = [:]
+    }
+
+    fileprivate let connection: Connection
+    fileprivate let knownTops: [String: String]
+    fileprivate let found = Found()
+
+    private var database: Database { connection.database }
+
+    /// The conversations with these identifiers. One that is not there is left out.
+    func conversations(_ ids: Set<String>) throws -> [String: Conversation] {
+      let found = try database.rows(
+        """
+        SELECT \(Self.conversation) FROM session_v2
+        WHERE id IN (SELECT value FROM json_each(?))
+        """, .json(ids), read: conversation)
+      return Dictionary(found.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    /// The conversations at the top in which something was written since a moment.
+    func conversations(changedSince date: Date) throws -> [Conversation] {
+      try database.rows(
+        """
+        SELECT \(Self.conversation) FROM session_v2
+        WHERE parent_id IS NULL AND time_updated >= ?
+        """, .integer(Int64(date.timeIntervalSince1970 * 1000)), read: conversation)
+    }
+
+    private static let conversation = "id, directory, title, time_updated, time_busy, time_idle"
+
+    private func conversation(_ row: Database.Row) -> Conversation {
+      let title = row.optionalText(2)
+      return Conversation(
+        id: row.text(0), directory: row.text(1), title: title?.isEmpty == true ? nil : title,
+        changedAt: [3, 4, 5].compactMap { Date(milliseconds: row.double($0)) }.max())
+    }
+
+    /// The conversation at the top of each of these. One that is not there, or is below one that
+    /// is not, is left out.
+    func tops(of ids: Set<String>) throws -> [String: String] {
+      let new = ids.filter { found.tops[$0] == nil && knownTops[$0] == nil }
+      if !new.isEmpty {
+        try database.rows(
+          """
+          WITH RECURSIVE up(id, above) AS (
+            SELECT value, value FROM json_each(?)
+            UNION
+            SELECT up.id, s.parent_id FROM up JOIN session_v2 s ON s.id = up.above
+            WHERE s.parent_id IS NOT NULL)
+          SELECT up.id, up.above FROM up JOIN session_v2 s ON s.id = up.above
+          WHERE s.parent_id IS NULL
+          """, .json(new)
+        ) { found.tops[$0.text(0)] = $0.text(1) }
+      }
+      return ids.reduce(into: [:]) { tops, id in
+        guard let top = found.tops[id] ?? knownTops[id] else { return }
+        tops[id] = top
+        found.tops[id] = top
+      }
+    }
+
+    /// The activity of a conversation and of everything below it. That can be hundreds of agents,
+    /// so it is found out once for each conversation.
+    func activity(of id: String) throws -> Activity {
+      if let known = found.activities[id] { return known }
+      let times = try database.rows(
+        """
+        WITH RECURSIVE family(id, busy, idle, written) AS (
+          SELECT id, time_busy, time_idle, time_updated FROM session_v2 WHERE id = ?
+          UNION
+          SELECT s.id, s.time_busy, s.time_idle, s.time_updated
+          FROM session_v2 s JOIN family ON s.parent_id = family.id)
+        SELECT max(busy), max(idle), max(written) FROM family
+        """, .text(id)
+      ) { row in (0..<3).map { Date(milliseconds: row.double($0)) } }.first
+      let activity = Activity(
+        lastWorkedAt: times.flatMap { [$0[0], $0[1]].compactMap(\.self).max() },
+        lastWrittenAt: times?[2])
+      found.activities[id] = activity
+      return activity
+    }
+
+    /// The conversations with a run that is not over, and when it began. A server that ended in
+    /// the middle of one leaves it like that, so somebody has to be there who can lead it.
+    func runs() throws -> [String: Date] {
+      let runs = try database.rows(
+        """
+        SELECT id, time_busy, time_suspended FROM session_v2 WHERE time_suspended IS NOT NULL
+        """
+      ) { row in
+        // The second time is when the run was taken on. For a moment the first one still says
+        // when the run before it began. When neither can be told, any server may lead it.
+        let times = [1, 2].compactMap { Date(milliseconds: row.double($0)) }
+        return (row.text(0), times.max() ?? .distantFuture)
+      }
+      return Dictionary(runs, uniquingKeysWith: max)
+    }
+
+    /// Whether the conversation has asked the person something and waits for the answer.
+    func isAsking(_ id: String) throws -> Bool {
+      try database.rows(
+        """
+        SELECT 1 FROM session_part
+        WHERE session_id = ?1 AND type = 'tool' AND message_id = (
+            SELECT id FROM session_message WHERE session_id = ?1 AND type = 'assistant'
+            ORDER BY seq DESC LIMIT 1)
+          AND CASE WHEN json_valid(data) THEN json_extract(data, '$.name') = 'question'
+            AND json_extract(data, '$.state.status') = 'running' END
+        LIMIT 1
+        """, .text(id)
+      ) { _ in true }.first ?? false
+    }
+
+    /// The session of Claude Code each of these conversations goes on in now. It changes, and
+    /// nothing in the database tells what it was before.
+    func claudeSessions(of ids: Set<String>) throws -> [String: String] {
+      try claudeSessions(
+        where: "key IN (SELECT ?1 || value FROM json_each(?2))", .text(claudeKeys), .json(ids))
+    }
+
+    /// The same for all conversations there are, which takes longer.
+    func claudeSessions() throws -> [String: String] {
+      try claudeSessions(
+        where: "key >= ?1 AND key < ?2", .text(claudeKeys), .text(claudeKeys + "~"))
+    }
+
+    private func claudeSessions(
+      where condition: String, _ first: Database.Value, _ second: Database.Value
+    ) throws -> [String: String] {
+      guard connection.hasPlugins else { return [:] }
+      let found = try database.rows(
+        """
+        SELECT substr(key, length(?1) + 1), json_extract(value, '$.claudeSessionID') FROM kv
+        WHERE \(condition) AND CASE WHEN json_valid(value)
+          THEN json_type(value, '$.claudeSessionID') = 'text' END
+        """, first, second
+      ) { ($0.text(0), $0.text(1)) }
+      return Dictionary(found, uniquingKeysWith: { first, _ in first })
+    }
+  }
+}

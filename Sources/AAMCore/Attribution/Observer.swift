@@ -8,15 +8,18 @@ public struct Reading: Sendable, Equatable {
   public let inventory: Inventory
   /// Where each Session's terminal lives, for the Sessions whose Host could be told.
   public let places: [SessionID: HostPlace]
+  /// Markers of which no adapter can tell whose they are, and which no live Session claims.
+  public let unknownMarkers: [String: Set<String>]
 
   public init(
     snapshot: Snapshot, sessions: [Session], inventory: Inventory,
-    places: [SessionID: HostPlace] = [:]
+    places: [SessionID: HostPlace] = [:], unknownMarkers: [String: Set<String>] = [:]
   ) {
     self.snapshot = snapshot
     self.sessions = sessions
     self.inventory = inventory
     self.places = places
+    self.unknownMarkers = unknownMarkers
   }
 }
 
@@ -56,7 +59,14 @@ public struct Observer: Sendable {
   public func observe(
     _ snapshot: Snapshot, remembering memory: Memory, index: AttributionIndex
   ) -> Reading {
-    let sessions = adapters.flatMap { $0.sessions(in: snapshot) }
+    let readings = adapters.map { $0.read(snapshot, remembering: memory) }
+    let sessions = readings.flatMap(\.sessions)
+    var unknown = readings.reduce([:]) { $0.union($1.unknownMarkers) }
+    for session in sessions {
+      // What a live Session claims, or has claimed since it started, is its own.
+      unknown = unknown.subtracting(session.markers)
+        .subtracting(memory.sessions[session.id]?.markers ?? [:])
+    }
     var places = HostFinder.places(of: sessions, in: ProcessTree(snapshot.processes))
     for host in hosts {
       places = host.refine(places, sessions: sessions)
@@ -65,8 +75,9 @@ public struct Observer: Sendable {
       snapshot: snapshot,
       sessions: sessions,
       inventory: attributor.inventory(
-        of: snapshot, sessions: sessions, memory: memory, index: index),
-      places: places
+        of: snapshot, sessions: sessions, memory: memory, index: index, unknownMarkers: unknown),
+      places: places,
+      unknownMarkers: unknown
     )
   }
 

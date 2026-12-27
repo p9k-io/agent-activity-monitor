@@ -13,7 +13,7 @@ private func memory(sessions count: Int) -> Memory {
   for number in 0..<count {
     memory.sessions[id(number)] = Memory.PastSession(
       project: Project(root: "/work/project-\(number)"), title: nil,
-      markers: ["ID": "past-\(number)"], lastSeenAt: epoch, endedAt: epoch)
+      markers: ["ID": ["past-\(number)"]], lastSeenAt: epoch, endedAt: epoch)
   }
   return memory
 }
@@ -67,7 +67,7 @@ struct AttributionIndexTests {
       let owners: [(SessionID, endedAt: Date?)] = [(session.id, nil), (id(number), epoch)]
       for (owner, endedAt) in owners {
         memory.sessions[owner] = Memory.PastSession(
-          project: session.project, title: nil, markers: ["ID": "\(number)"], lastSeenAt: epoch,
+          project: session.project, title: nil, markers: ["ID": ["\(number)"]], lastSeenAt: epoch,
           endedAt: endedAt)
       }
       running.append(session)
@@ -154,7 +154,8 @@ private struct Claude: HarnessAdapter {
   func sessions(in snapshot: Snapshot) -> [Session] {
     snapshot.processes.filter { $0.name == "claude" }.map {
       Session.make(
-        "s-\($0.pid)", root: $0, project: $0.workingDirectory ?? "/", markers: ["ID": "\($0.pid)"])
+        "s-\($0.pid)", root: $0, project: $0.workingDirectory ?? "/", markers: ["ID": ["\($0.pid)"]]
+      )
     }
   }
 }

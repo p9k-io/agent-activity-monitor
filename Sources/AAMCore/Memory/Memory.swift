@@ -9,13 +9,15 @@ public struct Memory: Sendable, Equatable {
   public struct PastSession: Sendable, Equatable, Codable {
     public var project: Project
     public var title: String?
-    public var markers: [String: String]
+    /// Everything the Session has ever claimed. What it started long ago still carries it.
+    public var markers: [String: Set<String>]
     public var lastSeenAt: Date
     /// Nil while the Session is running.
     public var endedAt: Date?
 
     public init(
-      project: Project, title: String?, markers: [String: String], lastSeenAt: Date, endedAt: Date?
+      project: Project, title: String?, markers: [String: Set<String>], lastSeenAt: Date,
+      endedAt: Date?
     ) {
       self.project = project
       self.title = title
@@ -44,6 +46,9 @@ public struct Memory: Sendable, Equatable {
   public var activityAsOf: Date?
   /// How long the Mac had been awake by then.
   public var activityAwake: Duration?
+  /// When this version took over what version 0.1.1 had remembered. Nil when there was nothing to
+  /// take over. A Session last seen before it was judged by what that version knew.
+  public var migratedAt: Date?
 
   public static let empty = Memory()
 
@@ -58,22 +63,25 @@ public struct Memory: Sendable, Equatable {
     // over, is the same Session. What was remembered for it goes on under the new identifier
     // instead of being left behind by a Session that seems to have ended.
     let reported = Set(observation.sessions.map(\.id))
+    var earlier: [SessionID: [String: Set<String>]] = [:]
     for session in observation.sessions {
-      guard let before = lineage[session.root]?.session, before != session.id,
-        !reported.contains(before)
-      else { continue }
-      for (key, entry) in lineage where entry.session == before {
-        lineage[key] = Lineage(session: session.id, project: entry.project)
+      for window in session.windows {
+        guard let before = lineage[window]?.session, !reported.contains(before) else { continue }
+        for (key, entry) in lineage where entry.session == before {
+          lineage[key] = Lineage(session: session.id, project: entry.project)
+        }
+        let markers = sessions.removeValue(forKey: before)?.markers ?? [:]
+        earlier[session.id] = markers.union(earlier[session.id] ?? [:])
       }
-      sessions[before] = nil
     }
 
     for project in observation.inventory.projects {
       for group in project.sessions {
         let session = group.session
         live.insert(session.id)
+        let known = (sessions[session.id]?.markers ?? [:]).union(earlier[session.id] ?? [:])
         sessions[session.id] = PastSession(
-          project: session.project, title: session.title, markers: session.markers,
+          project: session.project, title: session.title, markers: known.union(session.markers),
           lastSeenAt: now, endedAt: nil)
         for attributed in group.processes {
           lineage[attributed.process.key] = Lineage(session: session.id, project: session.project)

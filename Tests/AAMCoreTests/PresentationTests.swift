@@ -100,9 +100,37 @@ struct PresentationTests {
         == "it has ended already and waits to be collected by its parent")
   }
 
+  @Test func `a Session goes by its title, or by its Project`() {
+    let root = ProcessRecord.make(1)
+    let titled = Session.make("s1", root: root, title: "Fix login")
+    let untitled = Session.make("s1", root: root)
+    let conversation = Session.make(
+      "ses_a", root: root, harness: .openCode, resume: "opencode --session ses_a")
+
+    #expect(titled.displayTitle == "Fix login")
+    #expect(untitled.displayTitle == "alpha")
+    #expect(conversation.displayTitle == "alpha")
+    #expect(conversation.noResumeReason == nil)
+    #expect(conversation.mayShowText == nil)
+  }
+
+  @Test func `a window nobody can place says so, and what it may show`() {
+    func window(_ other: String?) -> Session {
+      .make(
+        "pid-1", root: .make(1), harness: .openCode, state: .unknown,
+        mayShow: OtherConversation(id: SessionID(harness: .openCode, value: "ses_a"), title: other))
+    }
+
+    #expect(window("Fix the login").displayTitle == "OpenCode window")
+    #expect(window("Fix the login").noResumeReason == "Which conversation it shows cannot be told.")
+    #expect(window("Fix the login").mayShowText == "It may show \"Fix the login\".")
+    #expect(window(nil).mayShowText == "It may show a conversation without a title.")
+  }
+
   @Test func `kinds and states have names a person reads`() {
     #expect(HarnessID.claudeCode.label == "Claude Code")
     #expect(HarnessID.codex.label == "Codex")
+    #expect(HarnessID.openCode.label == "OpenCode")
     #expect(HarnessID(rawValue: "other-tool").label == "other-tool")
     #expect(StaleFinding.Kind.ownerlessLeftover.label == "Ownerless leftover")
     #expect(StaleFinding.Kind.idleDevServer.label == "Idle dev server")

@@ -144,7 +144,7 @@ struct NettopRunnerTests {
         found.contains(ForeignListener(pid: server.pid, name: name, port: port, reach: .thisMac)))
     } else {
       // A Mac with a lot to do may not get there in time.
-      #expect(ContinuousClock.now - started >= limit)
+      #expect(!toolsMustAnswer && ContinuousClock.now - started >= limit)
     }
   }
 }

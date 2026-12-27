@@ -45,7 +45,7 @@ struct AttributorTests {
   }
 
   @Test func `a process outside the tree that carries the Session marker is Tagged`() throws {
-    let session = Session.make("s1", root: root, markers: ["SESSION_ID": "s1"])
+    let session = Session.make("s1", root: root, markers: ["SESSION_ID": ["s1"]])
     let escaped = ProcessRecord.make(
       300, parent: 1, path: "/opt/bin/node", markers: ["SESSION_ID": "s1"])
 
@@ -58,7 +58,7 @@ struct AttributorTests {
   }
 
   @Test func `a marker that matches no live Session attributes nothing`() {
-    let session = Session.make("s1", root: root, markers: ["SESSION_ID": "s1"])
+    let session = Session.make("s1", root: root, markers: ["SESSION_ID": ["s1"]])
     let stranger = ProcessRecord.make(
       300, parent: 1, path: "/opt/bin/node", markers: ["SESSION_ID": "gone"])
 

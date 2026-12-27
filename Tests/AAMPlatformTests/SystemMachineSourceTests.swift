@@ -21,6 +21,20 @@ struct SystemMachineSourceTests {
     #expect(counters.awake < .seconds(on + 1))
   }
 
+  @Test func `a Mac that has slept woke up after its start and before now`() throws {
+    let counters = try #require(source.counters())
+    let on = counters.takenAt.timeIntervalSince(counters.startedAt)
+    // What it was not awake for, it slept. Below a minute, a clock that was set explains it.
+    let slept = on - counters.awake / .seconds(1)
+
+    guard let woke = SystemMachineSource.wokeAt() else {
+      #expect(slept < 60)
+      return
+    }
+    #expect(woke > counters.startedAt)
+    #expect(woke <= Date())
+  }
+
   @Test func `memory adds up to no more than there is`() throws {
     let memory = try #require(source.counters()).memory
 

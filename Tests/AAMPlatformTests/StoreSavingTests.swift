@@ -13,7 +13,7 @@ private func id(_ number: Int) -> SessionID { SessionID(harness: .claudeCode, va
 
 private func session(title: String? = nil, seen: TimeInterval = 0) -> Memory.PastSession {
   Memory.PastSession(
-    project: alpha, title: title, markers: ["ID": "s"], lastSeenAt: at(seen), endedAt: nil)
+    project: alpha, title: title, markers: ["ID": ["s"]], lastSeenAt: at(seen), endedAt: nil)
 }
 
 /// A process that started at the epoch.
@@ -74,7 +74,7 @@ struct StoreSavingTests {
 
     let changes: [(inout Memory.PastSession) -> Void] = [
       { $0.title = "Fix login" }, { $0.project = Project(root: "/work/beta") },
-      { $0.markers["ID"] = "other" }, { $0.endedAt = epoch.addingTimeInterval(300) },
+      { $0.markers["ID"] = ["other"] }, { $0.endedAt = epoch.addingTimeInterval(300) },
     ]
     for change in changes {
       change(&memory.sessions[id(500), default: session()])

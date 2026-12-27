@@ -1,7 +1,8 @@
 import AAMCore
-import AAMPlatform
 import Foundation
 import Testing
+
+@testable import AAMPlatform
 
 struct ClaudeCodeAdapterTests {
   let home: TemporaryDirectory
@@ -39,7 +40,7 @@ struct ClaudeCodeAdapterTests {
     #expect(session.lastActivityAt == epoch.addingTimeInterval(60))
     #expect(session.resumeCommand == "claude --resume 11111111-aaaa-4bbb-8ccc-000000000001")
     #expect(
-      session.markers == ["CLAUDE_CODE_SESSION_ID": "11111111-aaaa-4bbb-8ccc-000000000001"])
+      session.markers == ["CLAUDE_CODE_SESSION_ID": ["11111111-aaaa-4bbb-8ccc-000000000001"]])
   }
 
   @Test(arguments: ["1e300", "-5", "9999999999999999"])
@@ -151,5 +152,31 @@ struct ClaudeCodeAdapterTests {
       pid: 4100, "\"sessionId\": \"s\", \"cwd\": \"/work/alpha\", \"status\": \"busy\", \"n\": 1")
 
     #expect(adapter.sessions(in: .of(claude)).first?.state == .working)
+  }
+  // MARK: What it was started with
+
+  static let first = "11111111-aaaa-4bbb-8ccc-000000000001"
+  static let second = "11111111-aaaa-4bbb-8ccc-000000000002"
+
+  @Test(arguments: [
+    (["-p", "--session-id", first], first),
+    (["--resume", first, "--verbose"], first),
+    (["-r", first], first),
+    (["--session-id=\(first)"], first),
+    (["--resume=\(first)"], first),
+    // It goes on in a copy, and what it starts is marked with that.
+    (["--resume", first, "--fork-session", "--session-id", second], second),
+    // A person is asked which one, or looks for it by a word.
+    (["--resume"], nil),
+    (["--resume", "--verbose"], nil),
+    (["--resume", "login"], nil),
+    ([], nil),
+  ])
+  func `the session it was told to begin or to go on with`(words: [String], session: String?) {
+    let claude = ProcessRecord.make(1, path: "/opt/bin/claude", arguments: ["claude"] + words)
+    let other = ProcessRecord.make(2, path: "/opt/bin/node", arguments: ["node"] + words)
+
+    #expect(claude.claudeSession == session)
+    #expect(other.claudeSession == nil)
   }
 }

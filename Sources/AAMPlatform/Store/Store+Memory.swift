@@ -61,7 +61,7 @@ extension Store {
       let id = SessionID(harness: HarnessID(rawValue: row.text(0)), value: row.text(1))
       memory.sessions[id] = Memory.PastSession(
         project: Project(root: row.text(2)), title: row.optionalText(3),
-        markers: row.json(4, as: [String: String].self) ?? [:], lastSeenAt: row.date(5),
+        markers: row.markers(4), lastSeenAt: row.date(5),
         endedAt: row.optionalDate(6))
     }
     try database.rows(
@@ -90,6 +90,8 @@ extension Store {
     memory.activityAsOf = try number("activity_as_of", in: database)
       .map(Date.init(timeIntervalSinceReferenceDate:))
     memory.activityAwake = try number("activity_awake", in: database).map(Duration.seconds)
+    memory.migratedAt = try number("migrated_at", in: database)
+      .map(Date.init(timeIntervalSinceReferenceDate:))
     return memory
   }
 
@@ -142,7 +144,8 @@ extension Store {
         ended_at = excluded.ended_at
       """,
       .text(id.harness.rawValue), .text(id.value), .text(session.project.root),
-      .optional(session.title, Database.Value.text), .json(session.markers),
+      .optional(session.title, Database.Value.text),
+      .json(session.markers.mapValues { $0.sorted() }),
       .date(session.lastSeenAt), .optional(session.endedAt, Database.Value.date))
   }
 
@@ -188,5 +191,28 @@ extension Store {
     try database.run(
       "DELETE FROM \(table) WHERE pid = ? AND started_at = ?",
       .integer(Int64(key.pid)), .date(key.startedAt))
+  }
+}
+
+extension Database.Row {
+  /// The markers of a Session: a list of values for each variable. What is not one is left out.
+  fileprivate func markers(_ column: Int32) -> [String: Set<String>] {
+    (json(column, as: [String: MarkerValues].self) ?? [:])
+      .mapValues(\.values).filter { !$0.value.isEmpty }
+  }
+}
+
+/// The values of one marker as they are in the file. Version 0.1.1 knew a single one and wrote it
+/// without a list.
+private struct MarkerValues: Decodable {
+  let values: Set<String>
+
+  init(from decoder: any Decoder) throws {
+    let stored = try decoder.singleValueContainer()
+    if let value = try? stored.decode(String.self) {
+      values = [value]
+    } else {
+      values = (try? stored.decode(Set<String>.self)) ?? []
+    }
   }
 }

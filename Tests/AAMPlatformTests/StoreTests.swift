@@ -20,7 +20,7 @@ struct StoreTests {
     let process = ProcessRecord.Key(pid: 4242, startedAt: epoch.addingTimeInterval(1.234567))
     var memory = Memory.empty
     memory.sessions[running] = Memory.PastSession(
-      project: Project(root: "/work/alpha"), title: "Fix login", markers: ["ID": "running"],
+      project: Project(root: "/work/alpha"), title: "Fix login", markers: ["ID": ["running"]],
       lastSeenAt: epoch.addingTimeInterval(60), endedAt: nil)
     memory.sessions[ended] = Memory.PastSession(
       project: Project(root: "/work/beta"), title: nil, markers: [:],

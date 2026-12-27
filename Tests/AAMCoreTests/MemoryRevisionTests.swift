@@ -8,11 +8,12 @@ struct MemoryRevisionTests {
   let other = ProcessRecord.make(200, path: "/opt/bin/claude")
   let id = SessionID(harness: .claudeCode, value: "s1")
   let running = Memory.PastSession(
-    project: Project(root: "/work/alpha"), title: nil, markers: ["ID": "s1"], lastSeenAt: epoch,
+    project: Project(root: "/work/alpha"), title: nil, markers: ["ID": ["s1"]], lastSeenAt: epoch,
     endedAt: nil)
 
   func session(
-    project: String = "/work/alpha", title: String? = nil, markers: [String: String] = ["ID": "s1"]
+    project: String = "/work/alpha", title: String? = nil,
+    markers: [String: Set<String>] = ["ID": ["s1"]]
   ) -> Session {
     .make("s1", root: root, project: project, title: title, markers: markers)
   }
@@ -38,16 +39,18 @@ struct MemoryRevisionTests {
   {
     #expect(isNoticed { look(&$0, finding: session(), .make("s2", root: other)) })
     #expect(isNoticed { look(&$0, finding: session(project: "/work/beta")) })
-    #expect(isNoticed { look(&$0, finding: session(markers: ["ID": "s1", "MORE": "s1"])) })
-    #expect(isNoticed { look(&$0, finding: session(markers: ["ID": "s1-again"])) })
-    #expect(isNoticed { look(&$0, finding: session(markers: [:])) })
+    #expect(isNoticed { look(&$0, finding: session(markers: ["ID": ["s1"], "MORE": ["s1"]])) })
+    #expect(isNoticed { look(&$0, finding: session(markers: ["ID": ["s1", "agent-1"]])) })
+    #expect(isNoticed { look(&$0, finding: session(markers: ["ID": ["s1-again"]])) })
     // The same Session under another identifier.
-    #expect(isNoticed { look(&$0, finding: .make("s2", root: root, markers: ["ID": "s1"])) })
+    #expect(isNoticed { look(&$0, finding: .make("s2", root: root, markers: ["ID": ["s1"]])) })
   }
 
   @Test func `a look that finds the same Sessions, or finds that one ended, is not noticed`() {
     #expect(!isNoticed { look(&$0, finding: session()) })
     #expect(!isNoticed { look(&$0, finding: session(title: "Fix login")) })
+    // What a Session claimed before stays its own, so there is nothing to find anew.
+    #expect(!isNoticed { look(&$0, finding: session(markers: [:])) })
     #expect(!isNoticed { look(&$0) })
     #expect(!isNoticed { $0.sessions[id]?.endedAt = epoch })
     #expect(!isNoticed { $0.sessions[id]?.lastSeenAt = epoch.addingTimeInterval(60) })

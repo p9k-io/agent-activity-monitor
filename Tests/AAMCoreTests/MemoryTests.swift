@@ -7,7 +7,7 @@ struct MemoryTests {
   let child = ProcessRecord.make(101, parent: 100, path: "/opt/bin/node")
   var session: Session {
     Session.make(
-      "s1", root: root, project: "/work/alpha", title: "Fix login", markers: ["ID": "s1"])
+      "s1", root: root, project: "/work/alpha", title: "Fix login", markers: ["ID": ["s1"]])
   }
 
   func observation(
@@ -28,7 +28,7 @@ struct MemoryTests {
 
     #expect(memory.sessions[session.id]?.project == Project(root: "/work/alpha"))
     #expect(memory.sessions[session.id]?.title == "Fix login")
-    #expect(memory.sessions[session.id]?.markers == ["ID": "s1"])
+    #expect(memory.sessions[session.id]?.markers == ["ID": ["s1"]])
     #expect(memory.sessions[session.id]?.endedAt == nil)
     #expect(memory.lineage[child.key]?.session == session.id)
     #expect(memory.lineage[child.key]?.project == Project(root: "/work/alpha"))

@@ -6,12 +6,12 @@ struct AttributorMemoryTests {
   let root = ProcessRecord.make(100, path: "/opt/bin/claude", terminal: true)
   let alpha = Project(root: "/work/alpha")
   var session: Session {
-    Session.make("s1", root: root, project: "/work/alpha", markers: ["ID": "s1"])
+    Session.make("s1", root: root, project: "/work/alpha", markers: ["ID": ["s1"]])
   }
   var ended: Memory {
     var memory = Memory.empty
     memory.sessions[session.id] = Memory.PastSession(
-      project: alpha, title: nil, markers: ["ID": "s1"], lastSeenAt: epoch,
+      project: alpha, title: nil, markers: ["ID": ["s1"]], lastSeenAt: epoch,
       endedAt: epoch.addingTimeInterval(10))
     return memory
   }

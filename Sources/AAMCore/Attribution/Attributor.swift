@@ -1,8 +1,11 @@
+import Foundation
+
 /// Sorts the processes of a snapshot into Projects and Sessions.
 ///
 /// Evidence is tried from the strongest: the Session tree, the Session's marker, what Memory
 /// holds, and last the working directory of a daemon. A process without Evidence stays
-/// unattributed. The Attributor never guesses.
+/// unattributed. The Attributor never guesses: a process that may belong to a Session that lives
+/// is not called one that was left behind.
 public struct Attributor: Sendable {
   private let classifier: ProcessClassifier
   private let projects: any ProjectResolver
@@ -25,18 +28,20 @@ public struct Attributor: Sendable {
   /// - Parameters:
   ///   - memory: What earlier looks found.
   ///   - index: The index of `memory`, from whoever keeps one. Without it, one is built.
+  ///   - unknownMarkers: Those of which nobody can tell whose they are.
   public func inventory(
     of snapshot: Snapshot,
     sessions: [Session],
     memory: Memory = .empty,
-    index: AttributionIndex? = nil
+    index: AttributionIndex? = nil,
+    unknownMarkers: [String: Set<String>] = [:]
   ) -> Inventory {
     let tree = ProcessTree(snapshot.processes)
     // A Session whose root is gone, or whose identifier now belongs to another process, is over.
     let live = sessions.filter { tree.process($0.root.pid)?.key == $0.root }
     var sorter = Sorter(
-      live: live, memory: memory, index: index ?? AttributionIndex(memory: memory), tree: tree,
-      classifier: classifier, home: home)
+      live: live, memory: memory, index: index ?? AttributionIndex(memory: memory),
+      unknown: unknownMarkers, tree: tree, classifier: classifier, home: home)
 
     var pending: [ProcessRecord] = []
     for process in snapshot.processes where !sorter.attribute(process, projects: projects) {
@@ -73,6 +78,10 @@ private struct Sorter {
   private let liveByID: [SessionID: Session]
   private let ownerByRoot: [Int32: SessionID]
   private let liveByMarker: [Marker: SessionID]
+  /// The same by the value alone, which is how a Session is found by its identifier.
+  private let liveByValue: [String: SessionID]
+  /// Markers of which nobody can tell whose they are.
+  private let unknown: [String: Set<String>]
   /// Earlier identifiers of live Sessions. A Session whose root process reports another
   /// identifier than before, as after starting over, is still the same Session.
   private let renamed: [SessionID: SessionID]
@@ -84,63 +93,78 @@ private struct Sorter {
   private var looseByPID: [Int32: (project: Project, attributed: AttributedProcess)] = [:]
   /// The tree owner of each process looked at so far; nil inside means none.
   private var treeOwners: [Int32: SessionID?] = [:]
+  /// Whether what a past Session is remembered for may be somebody else's, once that was asked.
+  private var doubts: [SessionID: Bool] = [:]
 
   init(
-    live: [Session], memory: Memory, index: AttributionIndex, tree: ProcessTree,
-    classifier: ProcessClassifier, home: String?
+    live: [Session], memory: Memory, index: AttributionIndex, unknown: [String: Set<String>],
+    tree: ProcessTree, classifier: ProcessClassifier, home: String?
   ) {
     self.live = live
     self.memory = memory
+    self.unknown = unknown
     self.tree = tree
     self.classifier = classifier
     self.home = home
     let liveByID = Dictionary(live.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
     self.liveByID = liveByID
     ownerByRoot = Dictionary(
-      live.map { ($0.root.pid, $0.id) }, uniquingKeysWith: { first, _ in first })
+      live.flatMap { session in session.windows.map { ($0.pid, session.id) } },
+      uniquingKeysWith: { first, _ in first })
 
     var renamed: [SessionID: SessionID] = [:]
     for session in live {
-      if let before = memory.lineage[session.root]?.session, before != session.id,
-        liveByID[before] == nil
-      {
+      for window in session.windows {
+        // Two windows of one Session can go on as two. As in Memory, the first takes it all.
+        guard let before = memory.lineage[window]?.session, liveByID[before] == nil,
+          renamed[before] == nil
+        else { continue }
         renamed[before] = session.id
       }
     }
     self.renamed = renamed
 
     var markers: [Marker: SessionID] = [:]
+    var values: [String: SessionID] = [:]
     var index = index
     for session in live {
-      for (name, value) in session.markers {
-        markers[Marker(name: name, value: value)] = session.id
+      for marker in Marker.all(in: session.markers) {
+        markers[marker] = session.id
+        values[marker.value] = session.id
       }
       index.add(session.project)
     }
     liveByMarker = markers
+    liveByValue = values
     self.index = index
   }
 
   /// Attributes `process` when there is Evidence for it. Returns whether it was attributed.
   mutating func attribute(_ process: ProcessRecord, projects: any ProjectResolver) -> Bool {
+    let lineage = memory.lineage[process.key]
+    /// Where the process runs, whether a Session is known to have worked there or not.
+    func surroundings() -> Project? {
+      process.workingDirectory.map { knownProject(containing: $0) ?? projects.project(for: $0) }
+    }
     if let owner = treeOwner(of: process) {
       own(process, by: owner, evidence: .tree)
     } else if let owner = liveOwner(marking: process) {
       own(process, by: owner, evidence: .tagged)
-    } else if let lineage = memory.lineage[process.key] {
-      let owner = renamed[lineage.session] ?? lineage.session
-      if liveByID[owner] != nil {
-        own(process, by: owner, evidence: .remembered)
-      } else {
-        orphan(process, in: lineage.project, evidence: .remembered, from: lineage.session)
-      }
-    } else if let former = formerOwner(marking: process),
-      let project = memory.sessions[former]?.project
-    {
-      orphan(process, in: project, evidence: .tagged, from: former)
-    } else if !process.markers.isEmpty, let directory = process.workingDirectory {
+    } else if let lineage, let owner = successor(of: lineage.session) {
+      own(process, by: owner, evidence: .remembered)
+    } else if isOwnerUnknown(process, seenIn: lineage?.session) {
+      let former = lineage?.project ?? formerOwner(marking: process)?.project
+      guard let project = surroundings() ?? former else { return false }
+      place(
+        AttributedProcess(
+          process: process, evidence: .inferred, kind: kind(of: process), isOwnerUnknown: true),
+        in: project)
+    } else if let lineage {
+      orphan(process, in: lineage.project, evidence: .remembered, from: lineage.session)
+    } else if let former = formerOwner(marking: process) {
+      orphan(process, in: former.project, evidence: .tagged, from: former.id)
+    } else if !process.markers.isEmpty, let project = surroundings() {
       // Marked by a Session that ended before anyone looked.
-      let project = knownProject(containing: directory) ?? projects.project(for: directory)
       orphan(process, in: project, evidence: .tagged, from: nil)
     } else if let project = inferredProject(of: process) {
       place(
@@ -169,7 +193,8 @@ private struct Sorter {
           evidence: found.attributed.evidence,
           kind: kind(of: process),
           isOrphan: found.attributed.isOrphan,
-          formerSession: found.attributed.formerSession),
+          formerSession: found.attributed.formerSession,
+          isOwnerUnknown: found.attributed.isOwnerUnknown),
         in: found.project)
       return true
     }
@@ -232,22 +257,58 @@ private struct Sorter {
 
   /// The live Session whose marker the process carries.
   private func liveOwner(marking process: ProcessRecord) -> SessionID? {
-    for (name, value) in process.markers {
-      let marker = Marker(name: name, value: value)
+    for marker in Marker.all(of: process) {
       if let owner = liveByMarker[marker] { return owner }
+      let owners = index.sessions(with: marker)
       // What an earlier identifier marked belongs to the Session that carries on.
-      if let before = index.sessions(with: marker).last(where: { renamed[$0] != nil }) {
-        return renamed[before]
-      }
+      if let before = owners.last(where: { renamed[$0] != nil }) { return renamed[before] }
+      // A Session no longer names every agent it started. The marker is still its own, unless
+      // another Session had it later and ended with it.
+      if owners.allSatisfy({ liveByID[$0] != nil }), let owner = owners.last { return owner }
     }
     return nil
   }
 
-  /// The Session that ended and whose marker the process still carries.
-  private func formerOwner(marking process: ProcessRecord) -> SessionID? {
-    for (name, value) in process.markers {
-      let owners = index.sessions(with: Marker(name: name, value: value))
-      if let former = owners.last(where: { liveByID[$0] == nil }) { return former }
+  /// The live Session that carries on for one that was seen earlier: the same one, the one its
+  /// root process reports now, or the one that goes by its identifier.
+  private func successor(of session: SessionID) -> SessionID? {
+    if liveByID[session] != nil { return session }
+    return renamed[session] ?? liveByValue[session.value]
+  }
+
+  /// Whether nobody can tell whose the process is, so that it may be of a Session that lives.
+  ///
+  /// - Parameter session: The past Session it was seen in, if there was one.
+  private mutating func isOwnerUnknown(
+    _ process: ProcessRecord, seenIn session: SessionID?
+  ) -> Bool {
+    if process.markers.contains(where: { unknown[$0]?.contains($1) == true }) { return true }
+    guard let session else { return false }
+    if let known = doubts[session] { return known }
+    // What it is remembered for may have been for any conversation it claimed.
+    let claims = memory.sessions[session]?.markers ?? [:]
+    let isInDoubt =
+      unknown.values.contains { $0.contains(session.value) }
+      || Marker.all(in: claims).contains {
+        unknown[$0.name]?.contains($0.value) == true || liveByMarker[$0] != nil
+      }
+    doubts[session] = isInDoubt
+    return isInDoubt
+  }
+
+  /// The Session that ended and whose marker the process still carries, with its Project. When
+  /// several claimed it, the one that ended last had it longest.
+  private func formerOwner(marking process: ProcessRecord) -> (id: SessionID, project: Project)? {
+    func end(_ id: SessionID) -> (Date, String) {
+      (memory.sessions[id]?.endedAt ?? .distantPast, id.value)
+    }
+    for marker in Marker.all(of: process) {
+      let owners = index.sessions(with: marker).filter { liveByID[$0] == nil }
+      if let former = owners.max(by: { end($0) < end($1) }),
+        let project = memory.sessions[former]?.project
+      {
+        return (former, project)
+      }
     }
     return nil
   }

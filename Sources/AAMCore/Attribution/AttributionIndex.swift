@@ -13,8 +13,8 @@ public struct AttributionIndex: Sendable {
   public init(memory: Memory) {
     revision = memory.sessionsRevision
     for (id, session) in memory.sessions.byID {
-      for (name, value) in session.markers {
-        sessions[Marker(name: name, value: value), default: []].append(id)
+      for marker in Marker.all(in: session.markers) {
+        sessions[marker, default: []].append(id)
       }
       add(session.project)
     }
@@ -52,4 +52,15 @@ public struct AttributionIndex: Sendable {
 struct Marker: Hashable, Sendable {
   let name: String
   let value: String
+
+  /// Every value of every name.
+  static func all(in markers: [String: Set<String>]) -> [Marker] {
+    markers.flatMap { name, values in values.map { Marker(name: name, value: $0) } }
+  }
+
+  /// What a process carries, always in the same order. One Harness can run inside another, and
+  /// a process with the markers of both must not change hands from look to look.
+  static func all(of process: ProcessRecord) -> [Marker] {
+    process.markers.map { Marker(name: $0.key, value: $0.value) }.sorted { $0.name < $1.name }
+  }
 }

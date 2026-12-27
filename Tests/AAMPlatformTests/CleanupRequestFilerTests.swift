@@ -83,7 +83,7 @@ struct CleanupRequestFilerTests {
     let session = Session(
       id: SessionID(harness: .claudeCode, value: "s-100"), root: root.key,
       project: Project(root: "/work/alpha"), workingDirectory: "/work/alpha", title: nil,
-      state: .idle, lastActivityAt: nil, resumeCommand: nil, markers: ["ID": "s-100"])
+      state: .idle, lastActivityAt: nil, resumeCommand: nil, markers: ["ID": ["s-100"]])
     let reading = Reading(
       snapshot: snapshot, sessions: [session],
       inventory: Attributor().inventory(of: snapshot, sessions: [session]))

@@ -77,7 +77,7 @@ struct AttributorGuardTests {
   var before: Memory {
     var memory = Memory.empty
     memory.sessions[session.id] = Memory.PastSession(
-      project: alpha, title: nil, markers: ["ID": "s1"], lastSeenAt: epoch, endedAt: nil)
+      project: alpha, title: nil, markers: ["ID": ["s1"]], lastSeenAt: epoch, endedAt: nil)
     memory.lineage[root.key] = Memory.Lineage(session: session.id, project: alpha)
     return memory
   }
@@ -86,7 +86,7 @@ struct AttributorGuardTests {
     throws
   {
     // The same root process, now reporting another identifier, as after starting over.
-    let later = Session.make("s2", root: root, project: "/work/alpha", markers: ["ID": "s2"])
+    let later = Session.make("s2", root: root, project: "/work/alpha", markers: ["ID": ["s2"]])
     let escaped = ProcessRecord.make(300, parent: 1, path: "/opt/bin/node")
     let marked = ProcessRecord.make(301, parent: 1, path: "/opt/bin/node", markers: ["ID": "s1"])
     var memory = before
@@ -103,7 +103,7 @@ struct AttributorGuardTests {
   }
 
   @Test func `a Session that changed its identifier keeps what was remembered for it`() {
-    let later = Session.make("s2", root: root, project: "/work/alpha", markers: ["ID": "s2"])
+    let later = Session.make("s2", root: root, project: "/work/alpha", markers: ["ID": ["s2"]])
     let escaped = ProcessRecord.make(300, parent: 1, path: "/opt/bin/node")
     var memory = before
     memory.lineage[escaped.key] = Memory.Lineage(session: session.id, project: alpha)

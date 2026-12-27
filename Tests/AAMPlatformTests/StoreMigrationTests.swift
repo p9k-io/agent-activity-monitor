@@ -162,7 +162,7 @@ struct StoreMigrationTests {
     #expect(
       memory.sessions == [
         running: Memory.PastSession(
-          project: alpha, title: "Fix login", markers: ["ID": "running"],
+          project: alpha, title: "Fix login", markers: ["ID": ["running"]],
           lastSeenAt: epoch.addingTimeInterval(60), endedAt: nil),
         ended: Memory.PastSession(
           project: beta, title: nil, markers: [:], lastSeenAt: epoch,
@@ -178,6 +178,34 @@ struct StoreMigrationTests {
     #expect(try store.requests(status: .pending).first?.targets == [process])
     #expect(try store.requests().last?.outcome?.endedByForce == 1)
     #expect(try store.usageTotals(since: epoch).map(\.cpuSeconds) == [0.75, 20])
+  }
+
+  static let storedMarkers: [(stored: String, markers: [String: Set<String>])] = [
+    (#"{"ID":"one"}"#, ["ID": ["one"]]),
+    (#"{"ID":["one","two"]}"#, ["ID": ["one", "two"]]),
+    (#"{"ID":"one","MORE":["two"]}"#, ["ID": ["one"], "MORE": ["two"]]),
+    (#"{"ID":7,"MORE":["two"],"NONE":[]}"#, ["MORE": ["two"]]),
+    ("[]", [:]), ("not JSON", [:]),
+  ]
+
+  @Test(arguments: storedMarkers)
+  func `a marker has one value in a file of version 0.1.1 and a list of them now`(
+    stored: String, expected: [String: Set<String>]
+  ) throws {
+    try makeFirst(also: "UPDATE sessions SET markers = '\(stored)' WHERE id = 'running';")
+    let store = try Store(url: url)
+    let running = SessionID(harness: .claudeCode, value: "running")
+
+    var memory = try store.loadMemory()
+    #expect(memory.sessions[running]?.markers == expected)
+
+    // What has been read goes back as a list once something about the Session changes.
+    memory.sessions[running]?.markers = ["ID": ["three", "one", "five", "two", "four"]]
+    memory.sessions[running]?.title = "Fix logout"
+    try store.save(memory)
+    let written = try Database(url: url, access: .readOnly)
+      .rows("SELECT markers FROM sessions WHERE id = 'running'") { $0.text(0) }
+    #expect(written == [#"{"ID":["five","four","one","three","two"]}"#])
   }
 
   @Test func `what version 0.1.1 knew about activity is left out, because it has no totals`() throws
@@ -225,11 +253,12 @@ struct StoreMigrationTests {
     let when = Date(timeIntervalSinceReferenceDate: moved)
     #expect(when >= started.addingTimeInterval(-1) && when <= Date().addingTimeInterval(1))
     // Opening it again changes nothing about that.
-    _ = try Store(url: url)
+    let memory = try Store(url: url).loadMemory()
     #expect(try meta("migrated_at").flatMap(Double.init) == moved)
+    #expect(memory.migratedAt == when)
 
     let new = scratch.url.appendingPathComponent("new.sqlite")
-    _ = try Store(url: new)
+    #expect(try Store(url: new).loadMemory().migratedAt == nil)
     let rows = try Database(url: new, access: .readOnly).rows("SELECT key FROM meta") { $0.text(0) }
     #expect(rows == [])
   }

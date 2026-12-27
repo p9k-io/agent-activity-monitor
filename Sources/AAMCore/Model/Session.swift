@@ -10,6 +10,7 @@ public struct HarnessID: RawRepresentable, Hashable, Sendable, Codable {
 
   public static let claudeCode = HarnessID(rawValue: "claude-code")
   public static let codex = HarnessID(rawValue: "codex")
+  public static let openCode = HarnessID(rawValue: "opencode")
 }
 
 public struct SessionID: Hashable, Sendable, Codable, CustomStringConvertible {
@@ -55,6 +56,17 @@ public struct Project: Hashable, Sendable, Codable, Identifiable {
   }
 }
 
+/// A conversation a window may show by now instead of the one it is known for.
+public struct OtherConversation: Sendable, Hashable {
+  public let id: SessionID
+  public let title: String?
+
+  public init(id: SessionID, title: String?) {
+    self.id = id
+    self.title = title
+  }
+}
+
 /// One running instance of a Harness working in a directory on a person's behalf.
 public struct Session: Sendable, Equatable, Identifiable {
   public let id: SessionID
@@ -67,8 +79,24 @@ public struct Session: Sendable, Equatable, Identifiable {
   public let lastActivityAt: Date?
   /// The command that reopens the Session with its conversation intact.
   public let resumeCommand: String?
-  /// Environment variables and values that mark a process as belonging to this Session.
-  public let markers: [String: String]
+  /// Environment variables, and the values of each that mark a process as belonging to this
+  /// Session. An agent a Session starts may mark what it runs with a value of its own.
+  public let markers: [String: Set<String>]
+  /// Whether the root process is the Session's own. Without a window of its own, a Session runs
+  /// in an engine, and the root is that of the engine.
+  public let ownsRoot: Bool
+  /// Further windows on the same conversation. They end with the Session.
+  public let otherWindows: [ProcessRecord.Key]
+  /// Processes in an engine that work for this Session, each with everything below it. They
+  /// outlive its window.
+  public let branches: [ProcessRecord.Key]
+  /// The engines its work or its branches run in. There are several when nobody can tell which.
+  public let engines: [ProcessRecord.Key]
+  /// Whether a desktop application of the Harness that runs has the conversation open.
+  public let isOpenInApp: Bool
+  /// Set when the Harness does not tell which conversation the window shows, and it may be
+  /// another one by now.
+  public let mayShow: OtherConversation?
 
   public init(
     id: SessionID,
@@ -79,7 +107,13 @@ public struct Session: Sendable, Equatable, Identifiable {
     state: SessionState,
     lastActivityAt: Date?,
     resumeCommand: String?,
-    markers: [String: String]
+    markers: [String: Set<String>],
+    ownsRoot: Bool = true,
+    otherWindows: [ProcessRecord.Key] = [],
+    branches: [ProcessRecord.Key] = [],
+    engines: [ProcessRecord.Key] = [],
+    isOpenInApp: Bool = false,
+    mayShow: OtherConversation? = nil
   ) {
     self.id = id
     self.root = root
@@ -90,5 +124,15 @@ public struct Session: Sendable, Equatable, Identifiable {
     self.lastActivityAt = lastActivityAt
     self.resumeCommand = resumeCommand
     self.markers = markers
+    self.ownsRoot = ownsRoot
+    self.otherWindows = otherWindows
+    self.branches = branches
+    self.engines = engines
+    self.isOpenInApp = isOpenInApp
+    self.mayShow = mayShow
   }
+
+  /// The root process and those of the further windows. What they started is the Session's, and
+  /// it is the same Session for as long as one of them runs, whatever its identifier is.
+  var windows: [ProcessRecord.Key] { [root] + otherWindows }
 }

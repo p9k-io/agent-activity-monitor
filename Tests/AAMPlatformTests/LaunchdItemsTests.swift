@@ -274,7 +274,7 @@ struct LaunchdItemsTests {
       #expect(state.labelByPID.values.contains { state.items[$0]?.isApple == true })
     } else {
       // A Mac with a lot to do may not get there in time.
-      #expect(ContinuousClock.now - started >= .seconds(5))
+      #expect(!toolsMustAnswer && ContinuousClock.now - started >= .seconds(5))
     }
   }
 }

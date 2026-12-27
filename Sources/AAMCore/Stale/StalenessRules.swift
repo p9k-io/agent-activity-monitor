@@ -78,13 +78,23 @@ private struct Pass {
 
   func idleSession(_ group: SessionInventory) -> StaleFinding? {
     let session = group.session
-    guard Self.restingStates.contains(session.state), let since = session.lastActivityAt,
-      hasPassed(thresholds.idleSession, since: since)
+    guard let since = restsSince(group), hasPassed(thresholds.idleSession, since: since)
     else { return nil }
     return finding(
       .idleSession, .sessionIdle(since: since),
       title: session.title ?? session.project.name,
       project: session.project, session: session.id, group.processes.map(\.process))
+  }
+
+  /// Since when a Session has not worked. Nil while it does, and when nobody can tell.
+  private func restsSince(_ group: SessionInventory) -> Date? {
+    let session = group.session
+    guard Self.restingStates.contains(session.state), let active = session.lastActivityAt
+    else { return nil }
+    guard session.mayShow != nil else { return active }
+    // Somebody may have gone on in another conversation there. Then the window did something.
+    let window = group.processes.filter { $0.evidence == .tree && !$0.process.isZombie }
+    return idleSince(window.map(\.process)).map { max(active, $0) }
   }
 
   func zombies(in group: SessionInventory) -> [StaleFinding] {
@@ -129,14 +139,16 @@ private struct Pass {
   // MARK: Loose processes
 
   mutating func looseFindings(in project: ProjectInventory) -> [StaleFinding] {
-    let members = Set(project.loose.map(\.process.pid))
-    let servers = devServerRoots(among: project.loose)
+    // What may belong to a Session that lives is neither found nor ended with what is.
+    let loose = project.loose.filter { !$0.isOwnerUnknown }
+    let members = Set(loose.map(\.process.pid))
+    let servers = devServerRoots(among: loose)
     let serverTrees = Set(servers.flatMap { subtree(of: $0, within: members).map(\.pid) })
 
     var findings: [StaleFinding] = []
     // A dev server is judged by whether anything still uses it, Orphan or not.
     for server in servers {
-      let attributed = project.loose.first { $0.process.pid == server.pid }
+      let attributed = loose.first { $0.process.pid == server.pid }
       guard
         attributed?.isOrphan == true || project.sessions.isEmpty || quietSince(project) != nil
       else { continue }
@@ -145,7 +157,7 @@ private struct Pass {
       }
     }
 
-    let orphans = project.loose.filter { $0.isOrphan && !serverTrees.contains($0.process.pid) }
+    let orphans = loose.filter { $0.isOrphan && !serverTrees.contains($0.process.pid) }
     for (former, group) in Dictionary(grouping: orphans, by: \.formerSession) {
       let since = former.flatMap { memory.sessions[$0]?.endedAt }
       let youngest = group.map(\.process.startedAt).max() ?? now
@@ -157,7 +169,7 @@ private struct Pass {
           project: project.project, session: nil, group.map(\.process)))
     }
 
-    let induced = project.loose.filter {
+    let induced = loose.filter {
       !$0.isOrphan && Self.isInduced($0) && !members.contains($0.process.parentPID)
     }
     if !induced.isEmpty, let since = quietSince(project) {
@@ -188,9 +200,8 @@ private struct Pass {
   /// as well when something works now or the time is not known.
   private mutating func quietSince(_ project: ProjectInventory) -> Date? {
     var rests: [Date] = []
-    for session in project.sessions.map(\.session) {
-      guard Self.restingStates.contains(session.state), let active = session.lastActivityAt,
-        hasPassed(thresholds.quietProject, since: active)
+    for session in project.sessions {
+      guard let active = restsSince(session), hasPassed(thresholds.quietProject, since: active)
       else { return nil }
       rests.append(active)
     }

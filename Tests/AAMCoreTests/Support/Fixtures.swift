@@ -59,7 +59,9 @@ extension Session {
     state: SessionState = .idle,
     lastActivity: Date? = nil,
     resume: String? = nil,
-    markers: [String: String] = [:]
+    markers: [String: Set<String>] = [:],
+    otherWindows: [ProcessRecord] = [],
+    mayShow: OtherConversation? = nil
   ) -> Session {
     Session(
       id: SessionID(harness: harness, value: value),
@@ -70,7 +72,9 @@ extension Session {
       state: state,
       lastActivityAt: lastActivity,
       resumeCommand: resume,
-      markers: markers
+      markers: markers,
+      otherWindows: otherWindows.map(\.key),
+      mayShow: mayShow
     )
   }
 }

@@ -23,7 +23,7 @@ public struct SystemMachineSource: MachineSource {
     let takenAt = Date()
     let awake = Duration.nanoseconds(Int64(clock_gettime_nsec_np(CLOCK_UPTIME_RAW)))
     guard let drives = Drive.attached(), let disk = Drive.traffic(of: drives),
-      let ticks = ticks(), let memory = memory(), let startedAt = startedAt()
+      let ticks = ticks(), let memory = memory(), let startedAt = Self.time(of: "kern.boottime")
     else { return nil }
     return MachineCounters(
       takenAt: takenAt, startedAt: startedAt, awake: awake, cores: cores, busyTicks: ticks.busy,
@@ -42,22 +42,27 @@ public struct SystemMachineSource: MachineSource {
   private func memory() -> MachineMemory? {
     guard
       let counts = statistics(host_statistics64, HOST_VM_INFO64, vm_statistics64_data_t()),
-      let swap = value(of: "vm.swapusage", xsw_usage()),
-      let level = value(of: "kern.memorystatus_vm_pressure_level", Int32())
+      let swap = Self.value(of: "vm.swapusage", xsw_usage()),
+      let level = Self.value(of: "kern.memorystatus_vm_pressure_level", Int32())
     else { return nil }
     return MachineMemory(
       physical: physicalMemory,
       pages: MemoryPages(
         anonymous: UInt64(counts.internal_page_count), purgeable: UInt64(counts.purgeable_count),
         wired: UInt64(counts.wire_count), compressed: UInt64(counts.compressor_page_count),
-        freed: value(of: "vm.page_reusable_count", Int32()).flatMap(UInt64.init(exactly:))),
+        freed: Self.value(of: "vm.page_reusable_count", Int32()).flatMap(UInt64.init(exactly:))),
       pageSize: pageSize, swapUsed: swap.xsu_used, pressure: MemoryPressure(level: Int(level)))
   }
 
-  private func startedAt() -> Date? {
-    value(of: "kern.boottime", timeval()).map {
-      Date(timeIntervalSince1970: Double($0.tv_sec) + Double($0.tv_usec) / 1_000_000)
-    }
+  /// When the Mac woke up last. Nil when it has not slept since it was started.
+  public static func wokeAt() -> Date? {
+    time(of: "kern.waketime")
+  }
+
+  /// Nil as well for what has not happened yet, which the kernel keeps as zero.
+  private static func time(of name: String) -> Date? {
+    guard let time = value(of: name, timeval()), time.tv_sec > 0 else { return nil }
+    return Date(timeIntervalSince1970: Double(time.tv_sec) + Double(time.tv_usec) / 1_000_000)
   }
 
   // MARK: Asking the kernel
@@ -84,7 +89,7 @@ public struct SystemMachineSource: MachineSource {
   /// What the kernel keeps under a name. Nil when it does not, or keeps something of another
   /// size there.
   /// - Parameter empty: What the value is written into.
-  private func value<Value: BitwiseCopyable>(of name: String, _ empty: Value) -> Value? {
+  private static func value<Value: BitwiseCopyable>(of name: String, _ empty: Value) -> Value? {
     var value = empty
     var size = MemoryLayout<Value>.size
     guard sysctlbyname(name, &value, &size, nil, 0) == 0, size == MemoryLayout<Value>.size

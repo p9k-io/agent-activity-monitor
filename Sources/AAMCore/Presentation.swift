@@ -134,14 +134,33 @@ extension HarnessID {
     switch self {
     case .claudeCode: "Claude Code"
     case .codex: "Codex"
+    case .openCode: "OpenCode"
     default: rawValue
     }
   }
 }
 
 extension Session {
-  /// The Session's title, or its Project's name when it has none.
-  public var displayTitle: String { title ?? project.name }
+  /// The Session's title, or its Project's name when it has none. A window of OpenCode that
+  /// nobody can place has neither a title nor a command, and is called what it is.
+  public var displayTitle: String {
+    if let title { return title }
+    return id.harness == .openCode && resumeCommand == nil
+      ? "\(id.harness.label) window" : project.name
+  }
+
+  /// Why no command reopens the Session. Nil when one does.
+  public var noResumeReason: String? {
+    resumeCommand == nil ? "Which conversation it shows cannot be told." : nil
+  }
+
+  /// What the window may show by now instead of what it is known for. Nil when that is certain,
+  /// and when nobody has an idea.
+  public var mayShowText: String? {
+    mayShow.map { other in
+      "It may show " + (other.title.map { "\"\($0)\"" } ?? "a conversation without a title") + "."
+    }
+  }
 }
 
 extension SessionState {

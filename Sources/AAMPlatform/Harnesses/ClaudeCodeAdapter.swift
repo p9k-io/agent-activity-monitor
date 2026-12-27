@@ -36,15 +36,7 @@ public final class ClaudeCodeAdapter: HarnessAdapter {
   }
 
   public func sessions(in snapshot: Snapshot) -> [Session] {
-    snapshot.processes.filter(isClaudeCode).compactMap(session)
-  }
-
-  private func isClaudeCode(_ process: ProcessRecord) -> Bool {
-    guard !process.isZombie else { return false }
-    // The native install runs a file named after its version, started through a `claude` link.
-    return process.executablePath.hasSuffix("/claude")
-      || process.executablePath.contains("/claude/versions/")
-      || process.arguments.first.map { $0 == "claude" || $0.hasSuffix("/claude") } == true
+    snapshot.processes.filter(\.isClaudeCode).compactMap(session)
   }
 
   private func session(for process: ProcessRecord) -> Session? {
@@ -63,7 +55,7 @@ public final class ClaudeCodeAdapter: HarnessAdapter {
       state: state(record?.status),
       lastActivityAt: record?.statusChangedAt,
       resumeCommand: record?.session.map { "claude --resume \($0)" },
-      markers: record?.session.map { [Self.sessionMarker: $0] } ?? [:]
+      markers: record?.session.map { [Self.sessionMarker: [$0]] } ?? [:]
     )
   }
 
@@ -95,15 +87,7 @@ public final class ClaudeCodeAdapter: HarnessAdapter {
       directory: fields["cwd"] as? String,
       name: name?.isEmpty == false ? name : nil,
       status: fields["status"] as? String,
-      statusChangedAt: changed.flatMap { Self.date(milliseconds: $0) })
-  }
-
-  /// A time in milliseconds, when it can be a real one. The record is a file anything can
-  /// write, so a number is not taken for a time unless it falls in this century.
-  private static func date(milliseconds: Double) -> Date? {
-    let seconds = milliseconds / 1000
-    guard seconds.isFinite, seconds > 946_684_800, seconds < 4_102_444_800 else { return nil }
-    return Date(timeIntervalSince1970: seconds)
+      statusChangedAt: changed.flatMap(Date.init(milliseconds:)))
   }
 
   private func state(_ status: String?) -> SessionState {
@@ -113,6 +97,36 @@ public final class ClaudeCodeAdapter: HarnessAdapter {
     case "shell": .background
     case "idle": .idle
     default: .unknown
+    }
+  }
+}
+
+extension ProcessRecord {
+  /// Whether this is Claude Code, whoever started it and for whatever.
+  var isClaudeCode: Bool {
+    guard !isZombie else { return false }
+    // The native install runs a file named after its version, started through a `claude` link.
+    return executablePath.hasSuffix("/claude") || executablePath.contains("/claude/versions/")
+      || arguments.first.map { $0 == "claude" || $0.hasSuffix("/claude") } == true
+  }
+
+  /// The session Claude Code was told to begin or to go on with. What it starts has it as its
+  /// marker.
+  var claudeSession: String? {
+    guard isClaudeCode else { return nil }
+    return ["--session-id", "--resume", "-r"].lazy.compactMap(value).first {
+      // Without one, a person is asked which session to go on with, and the next word is another.
+      UUID(uuidString: $0) != nil
+    }
+  }
+
+  /// The word behind an option, or behind the equals sign in it.
+  private func value(of option: String) -> String? {
+    if let index = arguments.firstIndex(of: option), index + 1 < arguments.count {
+      return arguments[index + 1]
+    }
+    return arguments.first { $0.hasPrefix(option + "=") }.map {
+      String($0.dropFirst(option.count + 1))
     }
   }
 }

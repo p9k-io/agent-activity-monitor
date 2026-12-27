@@ -17,7 +17,7 @@ struct StalenessRulesTests {
   ) -> Session {
     Session.make(
       id, root: root ?? self.root, project: alpha.root, title: "Fix login", state: state,
-      lastActivity: active, markers: ["ID": id])
+      lastActivity: active, markers: ["ID": [id]])
   }
 
   func findings(
@@ -32,7 +32,7 @@ struct StalenessRulesTests {
   func memory(endedAt: Date, id: String = "gone") -> Memory {
     var memory = Memory.empty
     memory.sessions[SessionID(harness: .claudeCode, value: id)] = Memory.PastSession(
-      project: alpha, title: nil, markers: ["ID": id], lastSeenAt: endedAt, endedAt: endedAt)
+      project: alpha, title: nil, markers: ["ID": [id]], lastSeenAt: endedAt, endedAt: endedAt)
     return memory
   }
 

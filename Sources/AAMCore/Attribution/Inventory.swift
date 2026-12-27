@@ -21,19 +21,24 @@ public struct AttributedProcess: Sendable, Equatable, Identifiable {
   public let isOrphan: Bool
   /// The Session an Orphan outlived, when it is known which one it was.
   public let formerSession: SessionID?
+  /// Whether the process belongs to a Session and nobody can tell to which. It may be one that
+  /// lives, so the process is no Orphan and never Stale.
+  public let isOwnerUnknown: Bool
 
   public init(
     process: ProcessRecord,
     evidence: Evidence,
     kind: ProcessKind,
     isOrphan: Bool = false,
-    formerSession: SessionID? = nil
+    formerSession: SessionID? = nil,
+    isOwnerUnknown: Bool = false
   ) {
     self.process = process
     self.evidence = evidence
     self.kind = kind
     self.isOrphan = isOrphan
     self.formerSession = formerSession
+    self.isOwnerUnknown = isOwnerUnknown
   }
 
   public var id: ProcessRecord.Key { process.key }
