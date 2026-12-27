@@ -37,7 +37,7 @@ extension SessionsReport {
         [
           row.project, row.harness, row.state,
           row.state == "working" ? "now" : age(of: row.lastActivityAt, now: now),
-          String(row.processCount), memory(row.residentBytes), row.title ?? "-",
+          String(row.processCount), memory(row.memoryBytes), row.title ?? "-",
         ]
       })
   }
@@ -55,7 +55,7 @@ extension ProcessesReport {
           [
             "    \(process.pid)", process.evidence ?? "-",
             process.isZombie ? "\(process.name) (zombie)" : process.name,
-            memory(process.residentBytes),
+            memory(process.memoryBytes),
           ]
         }
         lines.append(columns(["    PID", "EVIDENCE", "NAME", "MEMORY"], rows))
@@ -63,7 +63,7 @@ extension ProcessesReport {
     }
     if let unattributed {
       lines.append("unattributed")
-      let rows = unattributed.map { ["    \($0.pid)", $0.name, memory($0.residentBytes)] }
+      let rows = unattributed.map { ["    \($0.pid)", $0.name, memory($0.memoryBytes)] }
       lines.append(columns(["    PID", "NAME", "MEMORY"], rows))
     } else {
       lines.append("\(unattributedCount) processes belong to no Session (--all lists them)")
@@ -78,7 +78,7 @@ extension CulpritsReport {
       ["CPU %", "MEMORY", "PROCS", "WHAT", "OWNER"],
       culprits.map { row in
         [
-          String(format: "%.1f", row.cpuPercent), memory(row.residentBytes),
+          String(format: "%.1f", row.cpuPercent), memory(row.memoryBytes),
           String(row.pids.count), row.title, row.owner.label,
         ]
       })
@@ -105,13 +105,13 @@ extension MineReport {
       "Session  \(session.title ?? session.id)",
       "Project  \(session.project)  \(session.projectRoot)",
       "State    \(session.state), last active \(age(of: session.lastActivityAt, now: now)) ago",
-      "Memory   \(memory(session.residentBytes)) in \(session.processCount) processes",
+      "Memory   \(memory(session.memoryBytes)) in \(session.processCount) processes",
     ]
     let rows = processes.map { process in
       [
         String(process.pid), process.evidence ?? "-",
         process.isZombie ? "\(process.name) (zombie)" : process.name,
-        memory(process.residentBytes),
+        memory(process.memoryBytes),
       ]
     }
     return (header + ["", columns(["PID", "EVIDENCE", "NAME", "MEMORY"], rows)])
@@ -127,7 +127,7 @@ extension StaleReport {
         findings.map { row in
           [
             row.kindLabel, row.title, row.project, row.reasonText,
-            String(row.pids.count), memory(row.residentBytes),
+            String(row.pids.count), memory(row.memoryBytes),
           ]
         })
     ]

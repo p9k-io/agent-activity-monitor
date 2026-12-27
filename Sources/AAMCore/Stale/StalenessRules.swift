@@ -28,8 +28,8 @@ public struct StalenessRules: Sendable {
       findings += pass.looseFindings(in: project)
     }
     return findings.sorted {
-      ($1.residentBytes, $0.processes.first?.pid ?? 0)
-        < ($0.residentBytes, $1.processes.first?.pid ?? 0)
+      ($1.memoryBytes, $0.processes.first?.pid ?? 0)
+        < ($0.memoryBytes, $1.processes.first?.pid ?? 0)
     }
   }
 }
@@ -221,7 +221,7 @@ private struct Pass {
     StaleFinding(
       kind: kind, reason: reason, title: title, project: project, session: session,
       processes: processes.map(\.key),
-      residentBytes: processes.reduce(0) { $0 + $1.residentBytes },
+      memoryBytes: processes.reduce(0) { $0 + $1.memoryBytes },
       canCleanUp: canCleanUp)
   }
 }

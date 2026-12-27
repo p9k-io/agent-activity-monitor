@@ -118,6 +118,8 @@ struct SystemProcessSourceTests {
     #expect(zombie?.isZombie == true)
     // Its parent will be handed this time, so it has to be known until then.
     #expect(try #require(zombie).cpuTime > .zero)
+    // It has given its memory back, so it must not add to what a Session holds.
+    #expect(zombie?.memoryBytes == 0)
   }
 
   @Test func `processes of other users come along with their path, memory and CPU time`() throws {

@@ -31,8 +31,7 @@ struct Culprits: ParsableCommand {
       usage: Usage(previous: before.observation.snapshot, current: after.snapshot),
       inducedLoad: monitor.inducedLoad(in: after)
     )
-    let report = CulpritsReport(
-      takenAt: after.snapshot.takenAt, intervalSeconds: interval, culprits: culprits)
+    let report = CulpritsReport(after, intervalSeconds: interval, culprits: culprits)
     if output.json {
       try printJSON(report)
     } else {

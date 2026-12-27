@@ -180,7 +180,7 @@ final class AppModel {
   var findings: [StaleFinding] { sample?.findings ?? [] }
 
   var reclaimableBytes: UInt64 {
-    findings.filter(\.canCleanUp).reduce(0) { $0 + $1.residentBytes }
+    findings.filter(\.canCleanUp).reduce(0) { $0 + $1.memoryBytes }
   }
 
   var culpritCPU: Double {

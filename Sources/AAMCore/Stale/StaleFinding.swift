@@ -56,7 +56,7 @@ public struct StaleFinding: Sendable, Equatable, Identifiable {
   /// What a Cleanup of this finding would end.
   public let processes: [ProcessRecord.Key]
   /// The memory a Cleanup would free.
-  public let residentBytes: UInt64
+  public let memoryBytes: UInt64
   /// False for what a Cleanup cannot end, such as a zombie.
   public let canCleanUp: Bool
 
@@ -67,7 +67,7 @@ public struct StaleFinding: Sendable, Equatable, Identifiable {
     project: Project,
     session: SessionID?,
     processes: [ProcessRecord.Key],
-    residentBytes: UInt64,
+    memoryBytes: UInt64,
     canCleanUp: Bool = true
   ) {
     self.kind = kind
@@ -76,7 +76,7 @@ public struct StaleFinding: Sendable, Equatable, Identifiable {
     self.project = project
     self.session = session
     self.processes = processes
-    self.residentBytes = residentBytes
+    self.memoryBytes = memoryBytes
     self.canCleanUp = canCleanUp
   }
 

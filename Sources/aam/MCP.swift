@@ -67,8 +67,7 @@ enum MCPTools {
         in: after.inventory,
         usage: Usage(previous: before.observation.snapshot, current: after.snapshot),
         inducedLoad: monitor.inducedLoad(in: after))
-      return try json(
-        CulpritsReport(takenAt: after.snapshot.takenAt, intervalSeconds: 1, culprits: culprits))
+      return try json(CulpritsReport(after, intervalSeconds: 1, culprits: culprits))
     },
     tool(
       "list_stale",
@@ -79,7 +78,7 @@ enum MCPTools {
       let now = look.observation.snapshot.takenAt
       let findings = StalenessRules().findings(
         in: look.observation.inventory, memory: look.memory, now: now)
-      return try json(StaleReport(takenAt: now, findings: findings, memory: look.memory))
+      return try json(StaleReport(look.observation, findings: findings, memory: look.memory))
     },
     MCPTool(
       name: "request_cleanup",

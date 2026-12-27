@@ -140,7 +140,7 @@ struct StoreTests {
   ) -> HistoryBucket {
     HistoryBucket(
       minute: epoch.addingTimeInterval(seconds), project: alpha, session: session, kind: kind,
-      cpuSeconds: cpu, peakResidentBytes: peak)
+      cpuSeconds: cpu, peakResidentBytes: peak, peakMemoryBytes: peak)
   }
 
   @Test func `CPU time recorded for the same minute is added up and the larger peak is kept`()

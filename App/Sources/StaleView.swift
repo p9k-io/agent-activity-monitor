@@ -65,7 +65,7 @@ private struct FindingRow: View {
           .font(.caption)
           .foregroundStyle(.secondary)
       }
-      Text(Format.memory(finding.residentBytes))
+      Text(Format.memory(finding.memoryBytes))
         .monospacedDigit()
         .frame(width: 80, alignment: .trailing)
       Text("\(finding.processes.count)")

@@ -35,7 +35,7 @@ struct HistoryRecorderTests {
         // The fixtures' epoch is the start of a minute.
         HistoryBucket(
           minute: epoch, project: alpha, session: session.id, kind: .testRunner, cpuSeconds: 30,
-          peakResidentBytes: 500)
+          peakResidentBytes: 500, peakMemoryBytes: 500)
       ])
   }
 
@@ -83,6 +83,26 @@ struct HistoryRecorderTests {
       at: epoch.addingTimeInterval(10))
 
     #expect(recorder.drain().map(\.peakResidentBytes) == [1200])
+  }
+
+  @Test func `what is held and what is resident each keep their own peak of the minute`() {
+    var recorder = HistoryRecorder()
+    let early = ProcessRecord.make(
+      103, parent: 100, path: "/opt/bin/node", rss: 900, footprint: 200)
+    let late = ProcessRecord.make(
+      103, parent: 100, path: "/opt/bin/node", rss: 500, footprint: 350)
+    // Of another user's process only the resident memory is known, so it counts for both.
+    let system = ProcessRecord.make(104, parent: 100, path: "/usr/bin/sudo", rss: 40, user: 0)
+
+    recorder.record(
+      inventory([root, early, system]), usage: usage([(early, 100)]), elapsed: 10, at: epoch)
+    recorder.record(
+      inventory([root, late, system]), usage: usage([(late, 100)]), elapsed: 10,
+      at: epoch.addingTimeInterval(10))
+
+    let buckets = recorder.drain()
+    #expect(buckets.map(\.peakResidentBytes) == [940])
+    #expect(buckets.map(\.peakMemoryBytes) == [390])
   }
 
   @Test func `a process of the Project that belongs to no Session is counted for the Project`() {

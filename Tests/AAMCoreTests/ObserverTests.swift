@@ -54,16 +54,20 @@ struct ObserverTests {
     #expect(inventory.session(owning: 300) == nil)
   }
 
-  @Test func `a Session's memory is the sum over its processes`() throws {
+  @Test func `a Session's memory is what its processes hold together, not their resident pages`()
+    throws
+  {
     let source = FixedSource(processes: [
-      .make(100, path: "/opt/bin/claude", rss: 1_000),
-      .make(101, parent: 100, path: "/opt/bin/node", rss: 2_500),
+      .make(100, path: "/opt/bin/claude", rss: 1_000, footprint: 400),
+      .make(101, parent: 100, path: "/opt/bin/node", rss: 2_500, footprint: 900),
+      // Of another user's process only the resident memory is known, so that is what counts.
+      .make(102, parent: 100, path: "/usr/bin/sudo", rss: 70, user: 0),
     ])
     let observer = Observer(
       source: source, adapters: [FixedAdapter(harness: .claudeCode, rootPID: 100)])
 
     let group = try #require(observer.observe().inventory.session(owning: 100))
 
-    #expect(group.residentBytes == 3_500)
+    #expect(group.memoryBytes == 1_370)
   }
 }

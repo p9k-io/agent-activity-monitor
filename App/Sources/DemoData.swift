@@ -15,6 +15,7 @@
       var parent: Int32 = 1
       let path: String
       var arguments: [String] = []
+      /// The memory it holds.
       let megabytes: UInt64
       /// How long ago it started.
       let hours: Double
@@ -83,11 +84,16 @@
     static func sample(now: Date = Date()) -> Sample {
       let hour: TimeInterval = 3600
       let processes = rows.map { row in
-        ProcessRecord(
+        let held = row.megabytes * 1_048_576
+        // What is resident is not what a process holds. Here it is twice as much, so that a view
+        // showing the wrong one stands out. Of another user's process nothing else is known.
+        let isOwn = row.user == getuid()
+        return ProcessRecord(
           pid: row.pid, parentPID: row.parent, groupID: row.pid, userID: row.user,
           startedAt: now - row.hours * hour, executablePath: row.path, arguments: row.arguments,
-          workingDirectory: nil, cpuTime: .zero, residentBytes: row.megabytes * 1_048_576,
-          isZombie: false, hasTerminal: row.terminal, markers: [:])
+          workingDirectory: nil, cpuTime: .zero, residentBytes: isOwn ? 2 * held : held,
+          isZombie: false, hasTerminal: row.terminal, markers: [:],
+          footprintBytes: isOwn ? held : nil)
       }
       let keyOf = Dictionary(uniqueKeysWithValues: processes.map { ($0.pid, $0.key) })
       func keys(_ pids: Int32...) -> [ProcessRecord.Key] { pids.compactMap { keyOf[$0] } }

@@ -65,7 +65,7 @@ private struct SessionRow: View {
         Text(Format.cpu(model.cpu(of: group.processes)))
           .monospacedDigit()
           .frame(width: 70, alignment: .trailing)
-        Text(Format.memory(group.residentBytes))
+        Text(Format.memory(group.memoryBytes))
           .monospacedDigit()
           .frame(width: 80, alignment: .trailing)
         Text("\(group.processes.count)")
@@ -121,7 +121,7 @@ private struct LooseLabel: View {
         .foregroundStyle(.secondary)
       }
       Spacer()
-      Text(Format.memory(processes.reduce(0) { $0 + $1.process.residentBytes }))
+      Text(Format.memory(processes.reduce(0) { $0 + $1.process.memoryBytes }))
         .monospacedDigit()
         .frame(width: 80, alignment: .trailing)
       Text("\(processes.count)")
@@ -166,7 +166,7 @@ private struct ProcessRows: View {
         Text(Format.cpu(model.cpu(of: attributed.process)))
           .monospacedDigit()
           .frame(width: 70, alignment: .trailing)
-        Text(Format.memory(attributed.process.residentBytes))
+        Text(Format.memory(attributed.process.memoryBytes))
           .monospacedDigit()
           .frame(width: 80, alignment: .trailing)
       }

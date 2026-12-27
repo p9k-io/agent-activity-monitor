@@ -10,12 +10,14 @@ public struct HistoryBucket: Sendable, Equatable {
   public let session: SessionID?
   public let kind: ProcessKind
   public var cpuSeconds: Double
-  /// The most memory the processes held together at one look.
+  /// The most resident memory the processes had together at one look.
   public var peakResidentBytes: UInt64
+  /// The most memory the processes held together at one look, not always the same one.
+  public var peakMemoryBytes: UInt64
 
   public init(
     minute: Date, project: Project, session: SessionID?, kind: ProcessKind, cpuSeconds: Double,
-    peakResidentBytes: UInt64
+    peakResidentBytes: UInt64, peakMemoryBytes: UInt64
   ) {
     self.minute = minute
     self.project = project
@@ -23,6 +25,7 @@ public struct HistoryBucket: Sendable, Equatable {
     self.kind = kind
     self.cpuSeconds = cpuSeconds
     self.peakResidentBytes = peakResidentBytes
+    self.peakMemoryBytes = peakMemoryBytes
   }
 }
 
@@ -40,7 +43,7 @@ public struct HistoryRecorder: Sendable {
   /// look. What idles would only fill the store with rows that say nothing.
   public var busyAbove: Double
 
-  private var buckets: [Key: (cpuSeconds: Double, peak: UInt64)] = [:]
+  private var buckets: [Key: (cpuSeconds: Double, peakResident: UInt64, peakMemory: UInt64)] = [:]
 
   public init(busyAbove: Double = 1) {
     self.busyAbove = busyAbove
@@ -72,7 +75,8 @@ public struct HistoryRecorder: Sendable {
     return buckets.map { key, value in
       HistoryBucket(
         minute: key.minute, project: key.project, session: key.session, kind: key.kind,
-        cpuSeconds: value.cpuSeconds, peakResidentBytes: value.peak)
+        cpuSeconds: value.cpuSeconds, peakResidentBytes: value.peakResident,
+        peakMemoryBytes: value.peakMemory)
     }
     .sorted {
       ($0.minute, $0.project.root, $0.session?.description ?? "", $0.kind.rawValue)
@@ -87,10 +91,13 @@ public struct HistoryRecorder: Sendable {
     for (kind, members) in Dictionary(grouping: processes, by: \.kind) {
       let percent = members.reduce(0) { $0 + usage.cpuPercent(of: $1.process.key) }
       guard percent >= busyAbove else { continue }
-      let memory = members.reduce(UInt64(0)) { $0 + $1.process.residentBytes }
       let key = Key(minute: minute, project: project, session: session, kind: kind)
-      let before = buckets[key] ?? (0, 0)
-      buckets[key] = (before.cpuSeconds + percent / 100 * elapsed, max(before.peak, memory))
+      let before = buckets[key] ?? (0, 0, 0)
+      buckets[key] = (
+        before.cpuSeconds + percent / 100 * elapsed,
+        max(before.peakResident, members.reduce(0) { $0 + $1.process.residentBytes }),
+        max(before.peakMemory, members.reduce(0) { $0 + $1.process.memoryBytes })
+      )
     }
   }
 }

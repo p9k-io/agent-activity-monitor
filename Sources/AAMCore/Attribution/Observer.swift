@@ -86,7 +86,8 @@ extension Inventory {
 }
 
 extension SessionInventory {
-  public var residentBytes: UInt64 {
-    processes.reduce(0) { $0 + $1.process.residentBytes }
+  /// The memory the Session's processes hold together.
+  public var memoryBytes: UInt64 {
+    processes.reduce(0) { $0 + $1.process.memoryBytes }
   }
 }

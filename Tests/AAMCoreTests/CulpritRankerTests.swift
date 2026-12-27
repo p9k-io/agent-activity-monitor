@@ -85,7 +85,7 @@ struct UsageCombiningTests {
 
 struct CulpritTrackerTests {
   func culprit(_ id: String) -> Culprit {
-    Culprit(id: id, title: id, owner: .none, cpuPercent: 100, residentBytes: 0, processes: [])
+    Culprit(id: id, title: id, owner: .none, cpuPercent: 100, memoryBytes: 0, processes: [])
   }
 
   @Test func `a Culprit is hot since it was first seen and stays so while it lasts`() {
@@ -132,7 +132,8 @@ struct CulpritRankerTests {
           residentBytes: process.residentBytes,
           isZombie: process.isZombie,
           hasTerminal: process.hasTerminal,
-          markers: process.markers
+          markers: process.markers,
+          footprintBytes: process.footprintBytes
         )
       }
     )
@@ -155,7 +156,7 @@ struct CulpritRankerTests {
     #expect(culprit.title == "Fix login")
     #expect(culprit.owner == .session(session.id, Project(root: "/work/alpha")))
     #expect(culprit.cpuPercent == 50)
-    #expect(culprit.residentBytes == 3_000)
+    #expect(culprit.memoryBytes == 3_000)
     #expect(culprit.processes.count == 2)
   }
 
@@ -201,6 +202,20 @@ struct CulpritRankerTests {
 
     #expect(culprit.title == "indexer")
     #expect(culprit.processes.count == 2)
+  }
+
+  @Test func `a Culprit's memory is what its processes hold together, not their resident pages`()
+    throws
+  {
+    let first = ProcessRecord.make(40, path: "/usr/libexec/indexer", rss: 900, footprint: 300)
+    let second = ProcessRecord.make(41, path: "/usr/libexec/indexer", rss: 600, footprint: 50)
+    // The system runs one too. Of that one only the resident memory is known.
+    let system = ProcessRecord.make(42, path: "/usr/libexec/indexer", rss: 80, user: 0)
+    let (inventory, usage) = measure([(first, 2), (second, 2), (system, 2)])
+
+    let culprit = try #require(CulpritRanker().culprits(in: inventory, usage: usage).first)
+
+    #expect(culprit.memoryBytes == 430)
   }
 
   @Test func `induced load is one Culprit under its own name`() throws {

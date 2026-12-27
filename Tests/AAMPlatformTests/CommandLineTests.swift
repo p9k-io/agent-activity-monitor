@@ -225,10 +225,11 @@ struct CommandLineTests {
     try connection.record([
       HistoryBucket(
         minute: Date().addingTimeInterval(-3600), project: alpha, session: session,
-        kind: .testRunner, cpuSeconds: 150, peakResidentBytes: 2_097_152),
+        kind: .testRunner, cpuSeconds: 150, peakResidentBytes: 2_097_152,
+        peakMemoryBytes: 1_048_576),
       HistoryBucket(
         minute: Date().addingTimeInterval(-3 * 86_400), project: alpha, session: session,
-        kind: .testRunner, cpuSeconds: 9000, peakResidentBytes: 0),
+        kind: .testRunner, cpuSeconds: 9000, peakResidentBytes: 0, peakMemoryBytes: 0),
     ])
 
     let report = try json("report", "--days", "1", "--json")

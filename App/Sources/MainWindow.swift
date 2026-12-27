@@ -67,7 +67,7 @@ struct OverviewView: View {
           }
           TableColumn("CPU") { Text(Format.cpu($0.culprit.cpuPercent)).monospacedDigit() }
             .width(80)
-          TableColumn("Memory") { Text(Format.memory($0.culprit.residentBytes)).monospacedDigit() }
+          TableColumn("Memory") { Text(Format.memory($0.culprit.memoryBytes)).monospacedDigit() }
             .width(90)
           TableColumn("Processes") { Text("\($0.culprit.processes.count)").monospacedDigit() }
             .width(80)
@@ -92,7 +92,7 @@ struct OverviewView: View {
     let sessions = model.sessions
     let working = sessions.count { $0.session.state == .working }
     let waiting = sessions.count { $0.session.state == .waiting }
-    let memory = sessions.reduce(UInt64(0)) { $0 + $1.residentBytes }
+    let memory = sessions.reduce(UInt64(0)) { $0 + $1.memoryBytes }
     let processes = sessions.reduce(0) { $0 + $1.processes.count }
     return HStack(spacing: 12) {
       Tile(

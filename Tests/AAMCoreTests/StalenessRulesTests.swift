@@ -50,8 +50,24 @@ struct StalenessRulesTests {
     #expect(finding.project == alpha)
     #expect(finding.title == "Fix login")
     #expect(finding.processes.map(\.pid) == [100, 101])
-    #expect(finding.residentBytes == 1000)
+    #expect(finding.memoryBytes == 1000)
     #expect(finding.canCleanUp)
+  }
+
+  @Test func `a finding's memory is what its processes hold together, not their resident pages`()
+    throws
+  {
+    let root = ProcessRecord.make(
+      100, path: "/opt/bin/claude", rss: 900, footprint: 350, terminal: true)
+    let child = ProcessRecord.make(
+      101, parent: 100, path: "/opt/bin/node", rss: 600, footprint: 120)
+    // Of another user's process only the resident memory is known, so that is what counts.
+    let system = ProcessRecord.make(102, parent: 100, path: "/usr/bin/sudo", rss: 30, user: 0)
+    let idle = session(.idle, active: ago(hours: 25))
+
+    let finding = try #require(findings([root, child, system], sessions: [idle]).first)
+
+    #expect(finding.memoryBytes == 500)
   }
 
   @Test(arguments: [SessionState.idle, .waiting, .background])
@@ -98,7 +114,7 @@ struct StalenessRulesTests {
           since: ago(minutes: 3)))
     #expect(finding.project == alpha)
     #expect(finding.processes.map(\.pid) == [300, 301])
-    #expect(finding.residentBytes == 120)
+    #expect(finding.memoryBytes == 120)
   }
 
   @Test func `a Session that ended a moment ago may still be closing down`() {
@@ -152,7 +168,7 @@ struct StalenessRulesTests {
     #expect(finding.kind == .ownerlessLeftover)
     #expect(finding.reason == .olderDuplicate(of: 230))
     #expect(finding.processes.map(\.pid) == [210, 211, 220])
-    #expect(finding.residentBytes == 25)
+    #expect(finding.memoryBytes == 25)
   }
 
   @Test func `servers started together are separate servers, not copies left behind`() {
@@ -254,7 +270,7 @@ struct StalenessRulesTests {
     #expect(finding.reason == .serverIdle(since: ago(hours: 3)))
     #expect(finding.session?.value == "s1")
     #expect(finding.processes.map(\.pid) == [800, 801])
-    #expect(finding.residentBytes == 340)
+    #expect(finding.memoryBytes == 340)
   }
 
   @Test func `a dev server in a working Session is in use`() {
@@ -307,8 +323,11 @@ struct StalenessRulesTests {
   // MARK: Order
 
   @Test func `findings are listed from the one that frees the most memory`() {
-    let small = ProcessRecord.make(100, path: "/opt/bin/claude", rss: 10, terminal: true)
-    let big = ProcessRecord.make(200, path: "/opt/bin/codex", rss: 900, terminal: true)
+    // Going by resident pages, it would be the other way round.
+    let small = ProcessRecord.make(
+      100, path: "/opt/bin/claude", rss: 900, footprint: 10, terminal: true)
+    let big = ProcessRecord.make(
+      200, path: "/opt/bin/codex", rss: 400, footprint: 300, terminal: true)
 
     let result = findings(
       [small, big],

@@ -13,7 +13,8 @@ public struct Culprit: Sendable, Equatable, Identifiable {
   public let owner: Owner
   /// In percent of one core, so a Culprit using four cores fully reads 400.
   public let cpuPercent: Double
-  public let residentBytes: UInt64
+  /// The memory its processes hold together.
+  public let memoryBytes: UInt64
   public let processes: [ProcessRecord.Key]
   /// The kind of induced load the Culprit is, when it is induced load.
   public let load: InducedLoad.Kind?
@@ -23,7 +24,7 @@ public struct Culprit: Sendable, Equatable, Identifiable {
     title: String,
     owner: Owner,
     cpuPercent: Double,
-    residentBytes: UInt64,
+    memoryBytes: UInt64,
     processes: [ProcessRecord.Key],
     load: InducedLoad.Kind? = nil
   ) {
@@ -31,7 +32,7 @@ public struct Culprit: Sendable, Equatable, Identifiable {
     self.title = title
     self.owner = owner
     self.cpuPercent = cpuPercent
-    self.residentBytes = residentBytes
+    self.memoryBytes = memoryBytes
     self.processes = processes
     self.load = load
   }
@@ -150,7 +151,7 @@ public struct CulpritRanker: Sendable {
       title: title,
       owner: owner,
       cpuPercent: processes.reduce(0) { $0 + usage.cpuPercent(of: $1.key) },
-      residentBytes: processes.reduce(0) { $0 + $1.residentBytes },
+      memoryBytes: processes.reduce(0) { $0 + $1.memoryBytes },
       processes: processes.map(\.key),
       load: load
     )

@@ -61,8 +61,8 @@ public struct CleanupProposal: Sendable, Equatable, Identifiable {
   public let request: CleanupRequest?
 
   /// The memory the Cleanup would free.
-  public var residentBytes: UInt64 {
-    targets.reduce(0) { $0 + $1.process.residentBytes }
+  public var memoryBytes: UInt64 {
+    targets.reduce(0) { $0 + $1.process.memoryBytes }
   }
 
   /// False when nothing is left to end.

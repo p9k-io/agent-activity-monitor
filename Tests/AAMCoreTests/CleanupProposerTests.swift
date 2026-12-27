@@ -34,7 +34,7 @@ struct CleanupProposerTests {
   ) -> StaleFinding {
     StaleFinding(
       kind: kind, reason: reason, title: title, project: alpha, session: session,
-      processes: processes.map(\.key), residentBytes: 0, canCleanUp: canCleanUp)
+      processes: processes.map(\.key), memoryBytes: 0, canCleanUp: canCleanUp)
   }
 
   // MARK: Ending a Session
@@ -52,9 +52,25 @@ struct CleanupProposerTests {
     // The root of a Session is called by its Harness, not by the name of its file.
     #expect(proposal.targets.map(\.name) == ["Claude Code", "node", "esbuild"])
     #expect(proposal.targets.allSatisfy { $0.session?.id == session().id })
-    #expect(proposal.residentBytes == 600)
+    #expect(proposal.memoryBytes == 600)
     #expect(proposal.cautions.isEmpty)
     #expect(proposal.canProceed)
+  }
+
+  @Test func `a proposal's memory is what its processes hold together, not their resident pages`()
+    throws
+  {
+    let root = ProcessRecord.make(
+      100, path: "/opt/bin/claude", rss: 900, footprint: 350, terminal: true)
+    let server = ProcessRecord.make(
+      101, parent: 100, path: "/opt/bin/node", rss: 600, footprint: 120)
+    // Where no footprint is known, the resident memory is what counts.
+    let worker = ProcessRecord.make(102, parent: 101, path: "/opt/bin/esbuild", rss: 30)
+
+    let proposal = try #require(
+      proposer([root, server, worker], sessions: [session()]).ending(session().id))
+
+    #expect(proposal.memoryBytes == 500)
   }
 
   @Test func `a Session without a title is called by its Project`() throws {
@@ -140,7 +156,7 @@ struct CleanupProposerTests {
     let second = StaleFinding(
       kind: .ownerlessLeftover, reason: .orphan(formerSession: nil, since: nil),
       title: "Left behind in beta", project: Project(root: "/work/beta"), session: nil,
-      processes: [beta.key], residentBytes: 0)
+      processes: [beta.key], memoryBytes: 0)
 
     let proposal = try #require(
       proposer([root, server, worker, beta], sessions: [session()]).cleaningUp([first, second]))
@@ -211,7 +227,7 @@ struct CleanupProposerTests {
     let helper = ProcessRecord.make(700, path: "/System/WebKit/com.apple.WebKit.WebContent")
     let culprit = Culprit(
       id: "machine:web-content:com.example.app", title: "Web content of Example", owner: .none,
-      cpuPercent: 120, residentBytes: 0, processes: [helper.key],
+      cpuPercent: 120, memoryBytes: 0, processes: [helper.key],
       load: .webContent(application: "com.example.app"))
 
     let proposal = try #require(proposer([helper, bystander]).ending(culprit))
@@ -233,7 +249,7 @@ struct CleanupProposerTests {
     let launchd = ProcessRecord.make(800, path: "/Library/CoreSimulator/launchd_sim")
     let culprit = Culprit(
       id: "machine:simulator:\(device)", title: "iOS Simulator · Phone 99", owner: .none,
-      cpuPercent: 300, residentBytes: 0, processes: [launchd.key],
+      cpuPercent: 300, memoryBytes: 0, processes: [launchd.key],
       load: .simulator(device: device))
 
     let proposal = try #require(proposer([launchd]).ending(culprit))
@@ -250,7 +266,7 @@ struct CleanupProposerTests {
   func `nothing is proposed for load that can only be shown`(load: InducedLoad.Kind?) {
     let process = ProcessRecord.make(800, path: "/usr/libexec/something")
     let culprit = Culprit(
-      id: "machine:x", title: "something", owner: .none, cpuPercent: 300, residentBytes: 0,
+      id: "machine:x", title: "something", owner: .none, cpuPercent: 300, memoryBytes: 0,
       processes: [process.key], load: load)
 
     #expect(culprit.cleanupCommand == nil)
@@ -261,7 +277,7 @@ struct CleanupProposerTests {
     let busy = session(.working)
     let culprit = Culprit(
       id: "session:\(busy.id)", title: "fix the build", owner: .session(busy.id, alpha),
-      cpuPercent: 200, residentBytes: 0, processes: [root.key, server.key])
+      cpuPercent: 200, memoryBytes: 0, processes: [root.key, server.key])
     let proposer = proposer([root, server, worker], sessions: [busy])
 
     #expect(culprit.cleanupCommand == "End Session…")

@@ -18,7 +18,7 @@ struct Stale: ParsableCommand {
     let now = look.observation.snapshot.takenAt
     let findings = StalenessRules().findings(
       in: look.observation.inventory, memory: look.memory, now: now)
-    let report = StaleReport(takenAt: now, findings: findings, memory: look.memory)
+    let report = StaleReport(look.observation, findings: findings, memory: look.memory)
     if output.json {
       try printJSON(report)
     } else {

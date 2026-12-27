@@ -6,7 +6,7 @@ struct LoadAlertsTests {
   func culprit(_ id: String, hotFor seconds: TimeInterval, cpu: Double = 150) -> TrackedCulprit {
     TrackedCulprit(
       culprit: Culprit(
-        id: id, title: id, owner: .none, cpuPercent: cpu, residentBytes: 0, processes: []),
+        id: id, title: id, owner: .none, cpuPercent: cpu, memoryBytes: 0, processes: []),
       hotSince: epoch.addingTimeInterval(-seconds))
   }
 

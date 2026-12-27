@@ -2,6 +2,10 @@ import AAMCore
 import Foundation
 
 // The shapes `aam --json` prints. Command lines and environment values are never part of them.
+//
+// `memoryBytes` is what processes hold. `residentBytes` was there first and keeps its meaning for
+// whoever reads it: it counts shared pages and those that could be given back, and leaves out
+// what the system has compressed.
 
 struct SessionRow: Encodable {
   let id: String
@@ -14,6 +18,7 @@ struct SessionRow: Encodable {
   let lastActivityAt: Date?
   let rootPID: Int32
   let processCount: Int
+  let memoryBytes: UInt64
   let residentBytes: UInt64
   let resumeCommand: String?
   /// The application the Session's terminal runs in, when that can be told. Where in it is
@@ -33,7 +38,8 @@ struct SessionRow: Encodable {
     lastActivityAt = session.lastActivityAt
     rootPID = session.root.pid
     processCount = group.processes.count
-    residentBytes = group.residentBytes
+    memoryBytes = group.memoryBytes
+    residentBytes = group.processes.reduce(0) { $0 + $1.process.residentBytes }
     resumeCommand = session.resumeCommand
   }
 }
@@ -44,6 +50,7 @@ struct ProcessRow: Encodable {
   let name: String
   let executablePath: String
   let evidence: String?
+  let memoryBytes: UInt64
   let residentBytes: UInt64
   let isZombie: Bool
   let startedAt: Date
@@ -54,6 +61,7 @@ struct ProcessRow: Encodable {
     name = process.name
     executablePath = process.executablePath
     self.evidence = evidence?.rawValue
+    memoryBytes = process.memoryBytes
     residentBytes = process.residentBytes
     isZombie = process.isZombie
     startedAt = process.startedAt
@@ -119,10 +127,11 @@ struct CulpritRow: Encodable {
   let title: String
   let owner: Owner
   let cpuPercent: Double
+  let memoryBytes: UInt64
   let residentBytes: UInt64
   let pids: [Int32]
 
-  init(_ culprit: Culprit) {
+  init(_ culprit: Culprit, in snapshot: Snapshot) {
     title = culprit.title
     owner =
       switch culprit.owner {
@@ -134,7 +143,8 @@ struct CulpritRow: Encodable {
         Owner(kind: "none", session: nil, project: nil)
       }
     cpuPercent = (culprit.cpuPercent * 10).rounded() / 10
-    residentBytes = culprit.residentBytes
+    memoryBytes = culprit.memoryBytes
+    residentBytes = snapshot.residentBytes(of: culprit.processes)
     pids = culprit.processes.map(\.pid)
   }
 }
@@ -144,10 +154,10 @@ struct CulpritsReport: Encodable {
   let intervalSeconds: Double
   let culprits: [CulpritRow]
 
-  init(takenAt: Date, intervalSeconds: Double, culprits: [Culprit]) {
-    self.takenAt = takenAt
+  init(_ observation: Reading, intervalSeconds: Double, culprits: [Culprit]) {
+    takenAt = observation.snapshot.takenAt
     self.intervalSeconds = intervalSeconds
-    self.culprits = culprits.map(CulpritRow.init)
+    self.culprits = culprits.map { CulpritRow($0, in: observation.snapshot) }
   }
 }
 
@@ -178,13 +188,15 @@ struct FindingRow: Encodable {
   let projectRoot: String
   let session: String?
   let pids: [Int32]
+  let memoryBytes: UInt64
   let residentBytes: UInt64
   let canCleanUp: Bool
   /// The kind and the reason in words, as the app shows them.
   let kindLabel: String
   let reasonText: String
 
-  init(_ finding: StaleFinding, now: Date) {
+  init(_ finding: StaleFinding, in snapshot: Snapshot) {
+    let now = snapshot.takenAt
     kindLabel = finding.kind.label
     reasonText = finding.reason.text(now: now)
     kind = finding.kind.rawValue
@@ -208,7 +220,8 @@ struct FindingRow: Encodable {
     projectRoot = finding.project.root
     session = finding.session?.description
     pids = finding.processes.map(\.pid)
-    residentBytes = finding.residentBytes
+    memoryBytes = finding.memoryBytes
+    residentBytes = snapshot.residentBytes(of: finding.processes)
     canCleanUp = finding.canCleanUp
   }
 }
@@ -221,13 +234,14 @@ struct StaleReport: Encodable {
   let activityObserved: Bool
   let findings: [FindingRow]
 
-  init(takenAt: Date, findings: [StaleFinding], memory: Memory) {
+  init(_ observation: Reading, findings: [StaleFinding], memory: Memory) {
+    let takenAt = observation.snapshot.takenAt
     self.takenAt = takenAt
-    reclaimableBytes = findings.filter(\.canCleanUp).reduce(0) { $0 + $1.residentBytes }
+    reclaimableBytes = findings.filter(\.canCleanUp).reduce(0) { $0 + $1.memoryBytes }
     activityObserved =
       memory.activityAsOf.map { takenAt.timeIntervalSince($0) <= Memory.longestActivityGap }
       ?? false
-    self.findings = findings.map { FindingRow($0, now: takenAt) }
+    self.findings = findings.map { FindingRow($0, in: observation.snapshot) }
   }
 }
 
@@ -263,6 +277,15 @@ struct RequestRow: Encodable {
 
 struct RequestsReport: Encodable {
   let requests: [RequestRow]
+}
+
+extension Snapshot {
+  /// The resident memory of some of the processes together. Only the JSON still tells it, so it is
+  /// added up here and not everywhere processes are grouped.
+  fileprivate func residentBytes(of keys: [ProcessRecord.Key]) -> UInt64 {
+    let keys = Set(keys)
+    return processes.reduce(0) { keys.contains($1.key) ? $0 + $1.residentBytes : $0 }
+  }
 }
 
 func printJSON(_ value: some Encodable) throws {

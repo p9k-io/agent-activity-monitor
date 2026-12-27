@@ -80,7 +80,7 @@ struct CleanupSheet: View {
     guard proposal.canProceed else { return "Nothing is left to end." }
     let count = proposal.targets.count
     return "\(count) \(count == 1 ? "process" : "processes") using "
-      + Format.memory(proposal.residentBytes)
+      + Format.memory(proposal.memoryBytes)
   }
 
   @ViewBuilder
@@ -209,7 +209,7 @@ private struct TargetRow: View {
         .font(.caption)
         .foregroundStyle(.secondary)
         .lineLimit(1)
-      Text(Format.memory(target.process.residentBytes))
+      Text(Format.memory(target.process.memoryBytes))
         .monospacedDigit()
         .frame(width: 76, alignment: .trailing)
     }
