@@ -1,5 +1,24 @@
 import Foundation
 
+/// Bytes a process moved from and to the disk since it started.
+public struct DiskBytes: Sendable, Equatable {
+  public static let zero = DiskBytes(read: 0, written: 0)
+
+  public var read: UInt64
+  public var written: UInt64
+
+  public init(read: UInt64, written: UInt64) {
+    self.read = read
+    self.written = written
+  }
+
+  /// What came on top of an earlier count. A count that is lower than before added nothing.
+  func added(since earlier: DiskBytes) -> DiskBytes {
+    DiskBytes(
+      read: read - min(read, earlier.read), written: written - min(written, earlier.written))
+  }
+}
+
 /// A process as it was seen at one moment.
 public struct ProcessRecord: Sendable, Equatable, Identifiable {
   /// Identifies one process for its whole life. The system reuses process identifiers, so the
@@ -29,6 +48,23 @@ public struct ProcessRecord: Sendable, Equatable, Identifiable {
   public let hasTerminal: Bool
   /// Values of the environment variables on the marker list, where the system exposes them.
   public let markers: [String: String]
+  /// CPU time of the children that finished and were collected by this process, with what those
+  /// children had collected themselves. The system adds it all at once, when it hands a
+  /// finished child over.
+  public let collectedCPUTime: Duration
+  /// The memory the system holds the process accountable for, without pages it shares or could
+  /// give back at once. Nil for processes of other users.
+  public let footprintBytes: UInt64?
+  /// Nil for processes of other users.
+  public let disk: DiskBytes?
+  /// Whether the process has asked the system to throw away a polite request to end. One that
+  /// listens for it through Dispatch has done so too, and still ends when asked.
+  public let ignoresPoliteRequest: Bool
+  /// Whether the system credits this process with the CPU time of each finished child twice. It
+  /// does so when a process does not want to hear about its children ending.
+  public let countsChildrenTwice: Bool
+  /// Whether it is an application with an icon in the Dock.
+  public let isInDock: Bool
 
   public init(
     pid: Int32,
@@ -43,7 +79,13 @@ public struct ProcessRecord: Sendable, Equatable, Identifiable {
     residentBytes: UInt64,
     isZombie: Bool,
     hasTerminal: Bool,
-    markers: [String: String]
+    markers: [String: String],
+    collectedCPUTime: Duration = .zero,
+    footprintBytes: UInt64? = nil,
+    disk: DiskBytes? = nil,
+    ignoresPoliteRequest: Bool = false,
+    countsChildrenTwice: Bool = false,
+    isInDock: Bool = false
   ) {
     self.pid = pid
     self.parentPID = parentPID
@@ -58,10 +100,19 @@ public struct ProcessRecord: Sendable, Equatable, Identifiable {
     self.isZombie = isZombie
     self.hasTerminal = hasTerminal
     self.markers = markers
+    self.collectedCPUTime = collectedCPUTime
+    self.footprintBytes = footprintBytes
+    self.disk = disk
+    self.ignoresPoliteRequest = ignoresPoliteRequest
+    self.countsChildrenTwice = countsChildrenTwice
+    self.isInDock = isInDock
   }
 
   public var key: Key { Key(pid: pid, startedAt: startedAt) }
   public var id: Key { key }
+
+  /// The memory the process holds, as well as it is known.
+  public var memoryBytes: UInt64 { footprintBytes ?? residentBytes }
 
   /// The last component of the executable path.
   public var name: String {
@@ -76,10 +127,15 @@ public struct ProcessRecord: Sendable, Equatable, Identifiable {
 /// Every process visible at one moment.
 public struct Snapshot: Sendable, Equatable {
   public let takenAt: Date
+  /// How long the Mac had been awake by then. It stands still while the Mac sleeps, so the time
+  /// between two snapshots is measured by it and not by the clock.
+  public let awake: Duration
   public let processes: [ProcessRecord]
 
-  public init(takenAt: Date, processes: [ProcessRecord]) {
+  /// - Parameter awake: When left out, snapshots are as far apart as their `takenAt`.
+  public init(takenAt: Date, processes: [ProcessRecord], awake: Duration? = nil) {
     self.takenAt = takenAt
     self.processes = processes
+    self.awake = awake ?? .seconds(takenAt.timeIntervalSinceReferenceDate)
   }
 }

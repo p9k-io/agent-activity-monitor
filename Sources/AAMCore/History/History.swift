@@ -50,8 +50,8 @@ public struct HistoryRecorder: Sendable {
   public var count: Int { buckets.count }
 
   /// - Parameters:
-  ///   - usage: CPU use since the look before.
-  ///   - elapsed: The seconds since the look before.
+  ///   - usage: What was used since the look before.
+  ///   - elapsed: The seconds the Mac has been awake since the look before.
   public mutating func record(
     _ inventory: Inventory, usage: Usage, elapsed: TimeInterval, at now: Date
   ) {

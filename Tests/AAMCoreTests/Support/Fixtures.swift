@@ -13,12 +13,16 @@ extension ProcessRecord {
     arguments: [String] = [],
     cwd: String? = nil,
     cpu: Duration = .zero,
+    collected: Duration = .zero,
     rss: UInt64 = 0,
+    footprint: UInt64? = nil,
+    disk: DiskBytes? = nil,
     user: UInt32 = 501,
     startedAfter seconds: TimeInterval = 0,
     zombie: Bool = false,
     terminal: Bool = false,
-    markers: [String: String] = [:]
+    markers: [String: String] = [:],
+    countsChildrenTwice: Bool = false
   ) -> ProcessRecord {
     ProcessRecord(
       pid: pid,
@@ -33,7 +37,11 @@ extension ProcessRecord {
       residentBytes: rss,
       isZombie: zombie,
       hasTerminal: terminal,
-      markers: markers
+      markers: markers,
+      collectedCPUTime: collected,
+      footprintBytes: footprint,
+      disk: disk,
+      countsChildrenTwice: countsChildrenTwice
     )
   }
 }

@@ -14,6 +14,11 @@ public struct KernelProcess: Sendable, Equatable {
   /// The first characters of the program's name. It changes when the process replaces its
   /// program.
   public let shortName: String
+  /// Whether the process has asked the system to throw away a polite request to end.
+  public let ignoresPoliteRequest: Bool
+  /// Whether the process has asked not to hear of its children ending. The system then collects
+  /// them itself and credits the process with the CPU time of each of them twice.
+  public let countsChildrenTwice: Bool
 }
 
 /// Reads the kernel's process table. It is readable for every process, whoever owns it, and
@@ -21,6 +26,8 @@ public struct KernelProcess: Sendable, Equatable {
 public enum KernelProcessTable {
   private static let zombieStatus: Int8 = 5
   private static let noTerminal: Int32 = -1
+  /// Signal 15, the polite request to end, as a member of a set of signals.
+  private static let politeRequest: sigset_t = 1 << (15 - 1)
 
   public static func read() -> [KernelProcess] {
     var name = [CTL_KERN, KERN_PROC, KERN_PROC_ALL, 0]
@@ -58,7 +65,9 @@ public enum KernelProcessTable {
       hasTerminal: entry.kp_eproc.e_tdev != noTerminal,
       shortName: withUnsafeBytes(of: entry.kp_proc.p_comm) {
         String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self)
-      }
+      },
+      ignoresPoliteRequest: entry.kp_proc.p_sigignore & politeRequest != 0,
+      countsChildrenTwice: entry.kp_proc.p_flag & P_NOCLDWAIT != 0
     )
   }
 }

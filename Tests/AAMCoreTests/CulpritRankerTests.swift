@@ -13,12 +13,31 @@ struct UsageTests {
     #expect(usage.cpuPercent(of: ProcessRecord.make(1).key) == 50)
   }
 
-  @Test func `a process that was not there before has no measured CPU use yet`() {
-    let before = Snapshot(takenAt: epoch, processes: [])
+  @Test func `what finished children used is part of the CPU use of who collected them`() {
+    let before = Snapshot(takenAt: epoch, processes: [.make(1, collected: .seconds(100))])
     let after = Snapshot(
-      takenAt: epoch.addingTimeInterval(10), processes: [.make(1, cpu: .seconds(15))])
+      takenAt: epoch.addingTimeInterval(10),
+      processes: [.make(1, cpu: .seconds(1), collected: .seconds(104))])
 
-    #expect(Usage(previous: before, current: after).cpuPercent(of: ProcessRecord.make(1).key) == 0)
+    let usage = Usage(previous: before, current: after)
+
+    #expect(usage.cpuPercent(of: ProcessRecord.make(1).key) == 50)
+  }
+
+  @Test func `a process that started in between used all the CPU time it has`() {
+    let started = ProcessRecord.make(1, cpu: .seconds(4), startedAfter: 5)
+    let before = Snapshot(takenAt: epoch, processes: [])
+    let after = Snapshot(takenAt: epoch.addingTimeInterval(10), processes: [started])
+
+    #expect(Usage(previous: before, current: after).cpuPercent(of: started.key) == 40)
+  }
+
+  @Test func `an older process that was not seen before has no measured CPU use yet`() {
+    let older = ProcessRecord.make(1, cpu: .seconds(15), startedAfter: -60)
+    let before = Snapshot(takenAt: epoch, processes: [])
+    let after = Snapshot(takenAt: epoch.addingTimeInterval(10), processes: [older])
+
+    #expect(Usage(previous: before, current: after).cpuPercent(of: older.key) == 0)
   }
 
   @Test func `a recycled process identifier does not inherit the old process's CPU time`() {
@@ -26,7 +45,7 @@ struct UsageTests {
     let reborn = ProcessRecord.make(1, cpu: .seconds(1), startedAfter: 5)
     let after = Snapshot(takenAt: epoch.addingTimeInterval(10), processes: [reborn])
 
-    #expect(Usage(previous: before, current: after).cpuPercent(of: reborn.key) == 0)
+    #expect(Usage(previous: before, current: after).cpuPercent(of: reborn.key) == 10)
   }
 
   @Test func `snapshots taken at the same instant measure nothing`() {

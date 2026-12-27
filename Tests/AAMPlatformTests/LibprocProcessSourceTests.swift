@@ -114,7 +114,10 @@ struct SystemProcessSourceTests {
     #expect(waitid(P_PID, id_t(pid), &info, WEXITED | WNOWAIT) == 0)
 
     #expect(source.record(for: pid)?.isZombie == true)
-    #expect(source.snapshot().processes.first { $0.pid == pid }?.isZombie == true)
+    let zombie = source.snapshot().processes.first { $0.pid == pid }
+    #expect(zombie?.isZombie == true)
+    // Its parent will be handed this time, so it has to be known until then.
+    #expect(try #require(zombie).cpuTime > .zero)
   }
 
   @Test func `processes of other users come along with their path, memory and CPU time`() throws {
@@ -124,6 +127,41 @@ struct SystemProcessSourceTests {
     #expect(launchd.executablePath == "/sbin/launchd")
     #expect(launchd.cpuTime > .zero)
     #expect(launchd.residentBytes > 0)
+    // The system tells these about the current user's processes only.
+    #expect(launchd.footprintBytes == nil)
+    #expect(launchd.disk == nil)
+  }
+
+  @Test func `a snapshot says when it was taken, by the clock and by the time awake`() {
+    func timeAwake() -> Duration {
+      .nanoseconds(Int64(clock_gettime_nsec_np(CLOCK_UPTIME_RAW)))
+    }
+    let (date, awake) = (Date(), timeAwake())
+
+    let snapshot = source.snapshot()
+
+    #expect((date...Date()).contains(snapshot.takenAt))
+    #expect((awake...timeAwake()).contains(snapshot.awake))
+  }
+
+  @Test func `processes are read oldest first, so that no child is read before its parent`() {
+    let starts = source.snapshot(refreshingOtherUsers: false).processes.map(\.startedAt)
+
+    #expect(starts == starts.sorted())
+  }
+
+  static let hasFinder = KernelProcessTable.read()
+    .contains { $0.shortName == "Finder" && $0.userID == getuid() }
+
+  @Test(.enabled(if: hasFinder, "needs a person's desktop"))
+  func `an application in the Dock is told from what runs without a face`() throws {
+    let processes = source.snapshot(refreshingOtherUsers: false).processes
+    let finder = try #require(processes.first { $0.name == "Finder" && $0.userID == getuid() })
+
+    #expect(finder.isInDock)
+    #expect(source.record(for: finder.pid)?.isInDock == true)
+    #expect(processes.first { $0.pid == getpid() }?.isInDock == false)
+    #expect(source.record(for: getpid())?.isInDock == false)
   }
 
   @Test func `no process is listed twice`() {

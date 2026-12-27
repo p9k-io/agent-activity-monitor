@@ -5,7 +5,7 @@ import Foundation
 public struct Look: Sendable {
   public let observation: Reading
   public let memory: Memory
-  /// CPU use since the look before, when there was one.
+  /// What was used since the look before, when there was one.
   public let usage: Usage?
 }
 

@@ -49,3 +49,41 @@ enum Helper {
     return (process, trigger)
   }
 }
+
+/// The helper in a mode that works when it is asked to and stays until it is let go of.
+struct WorkingHelper {
+  private let process = Process()
+  private let input = Pipe()
+  private let output = Pipe()
+
+  init(_ mode: String, _ amount: Int, in directory: URL? = nil) throws {
+    process.executableURL = Helper.url
+    process.arguments = [mode, String(amount)]
+    process.currentDirectoryURL = directory
+    process.standardInput = input
+    process.standardOutput = output
+    try process.run()
+  }
+
+  var pid: Int32 { process.processIdentifier }
+
+  /// Returns once the work is done, with the lines printed on the way.
+  func work() throws -> [String] {
+    try input.fileHandleForWriting.write(contentsOf: Data([1]))
+    var printed = Data()
+    while !printed.suffix(5).elementsEqual("done\n".utf8) {
+      let more = output.fileHandleForReading.availableData
+      guard !more.isEmpty else { throw EndedEarly() }
+      printed.append(more)
+    }
+    return String(decoding: printed, as: UTF8.self).split(separator: "\n").dropLast()
+      .map(String.init)
+  }
+
+  func letGo() {
+    try? input.fileHandleForWriting.close()
+    process.waitUntilExit()
+  }
+
+  struct EndedEarly: Error {}
+}

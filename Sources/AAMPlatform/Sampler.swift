@@ -34,8 +34,8 @@ public struct Sample: Sendable {
   public var takenAt: Date { observation.snapshot.takenAt }
 }
 
-/// Looks at the machine again and again, measuring CPU use from one look to the next and
-/// remembering what it saw.
+/// Looks at the machine again and again, measuring what each process used from one look to the
+/// next and remembering what it saw.
 ///
 /// It is built to run all the time: the current user's processes are looked at on every tick,
 /// everyone else's only on every few, and what is remembered is written to the store now and
@@ -66,12 +66,12 @@ public actor Sampler {
 
   private var settings: Settings
   private var memory: Memory
+  private var meter = UsageMeter(cores: ProcessInfo.processInfo.processorCount)
   private var tracker = CulpritTracker()
   private var history = HistoryRecorder()
   private var ticks = 0
-  private var previous: Snapshot?
-  private var lastRefresh: Snapshot?
-  private var othersUsage = Usage([:])
+  /// How long the Mac had been awake at the look before.
+  private var lastAwake: Duration?
 
   /// - Parameters:
   ///   - ownUser: The user whose processes are measured on every tick.
@@ -116,14 +116,16 @@ public actor Sampler {
     let snapshot = source.snapshot(refreshingOtherUsers: refreshing)
     let now = snapshot.takenAt
     let observation = observer.observe(snapshot, remembering: memory)
-    let usage = measure(snapshot, refreshed: refreshing)
+    // Between two refreshes nothing new is known about everyone else's processes.
+    let measured = meter.measure(snapshot) { refreshing || $0.userID == ownUser }
+    let usage = measured ?? Usage([:])
 
-    memory.absorb(observation, usage: previous == nil ? nil : usage)
+    memory.absorb(observation, usage: measured)
     memory.forget(sessionsEndedBefore: now.addingTimeInterval(-Self.retention))
-    if let previous {
+    if let lastAwake {
       history.record(
         observation.inventory, usage: usage,
-        elapsed: now.timeIntervalSince(previous.takenAt), at: now)
+        elapsed: (snapshot.awake - lastAwake) / .seconds(1), at: now)
     }
     if saving {
       try? store?.save(memory)
@@ -136,7 +138,7 @@ public actor Sampler {
         try? store?.prune(before: now.addingTimeInterval(-Self.retention))
       }
     }
-    previous = snapshot
+    lastAwake = snapshot.awake
 
     let inducedLoad = observer.inducedLoad(in: snapshot)
     let culprits = CulpritRanker(threshold: settings.culpritThreshold)
@@ -160,22 +162,4 @@ public actor Sampler {
 
   /// How many minutes of history wait to be written.
   public var historyBacklog: Int { history.count }
-
-  /// CPU use of every process. The current user's processes are measured since the look
-  /// before; everyone else's since the last time they were asked about, because between
-  /// those times nothing new is known about them.
-  private func measure(_ snapshot: Snapshot, refreshed: Bool) -> Usage {
-    let own = Set(snapshot.processes.lazy.filter { $0.userID == self.ownUser }.map(\.key))
-    let ownUsage =
-      previous.map { Usage(previous: $0, current: snapshot).limited { own.contains($0) } }
-      ?? Usage([:])
-    if refreshed {
-      if let lastRefresh {
-        othersUsage = Usage(previous: lastRefresh, current: snapshot)
-          .limited { !own.contains($0) }
-      }
-      lastRefresh = snapshot
-    }
-    return ownUsage.merging(othersUsage)
-  }
 }

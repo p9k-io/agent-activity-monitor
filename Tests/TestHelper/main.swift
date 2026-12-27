@@ -8,33 +8,111 @@ import Darwin
 //                                          itself with /bin/sleep <seconds>
 //   aam-test-helper ignore-term <seconds>  waits, ignoring a polite request to end
 //   aam-test-helper tree <seconds>         starts a copy of itself that sleeps, then waits
+//   aam-test-helper burn <milliseconds>    uses that much CPU time and prints how much it was,
+//                                          in microseconds
+//
+// The rest do their work when a byte arrives on standard input, print "done", and stay until
+// standard input closes. That leaves time to look at them before and after.
+//
+//   aam-test-helper children <milliseconds>  runs four copies of itself one after the other,
+//                                            each of which burns that much CPU time
+//   aam-test-helper unheard-children <milliseconds>
+//                                            the same, not wanting to hear of their end
+//   aam-test-helper allocate <megabytes>     takes that much memory
+//   aam-test-helper write <megabytes>        writes that much to a file in its directory
+
+let megabyte = 1 << 20
+
+/// Starts a copy of this process.
+func start(_ mode: String, _ amount: UInt32) -> pid_t {
+  var child: pid_t = 0
+  let path = CommandLine.arguments[0]
+  let arguments: [UnsafeMutablePointer<CChar>?] = [
+    strdup(path), strdup(mode), strdup(String(amount)), nil,
+  ]
+  guard posix_spawn(&child, path, nil, nil, arguments, nil) == 0 else { exit(71) }
+  return child
+}
+
+/// The CPU time this process has used, in microseconds.
+func usedCPUTime() -> Int {
+  var usage = rusage()
+  getrusage(RUSAGE_SELF, &usage)
+  return (usage.ru_utime.tv_sec + usage.ru_stime.tv_sec) * 1_000_000
+    + Int(usage.ru_utime.tv_usec + usage.ru_stime.tv_usec)
+}
+
+func waitForByte() {
+  var byte: UInt8 = 0
+  _ = read(STDIN_FILENO, &byte, 1)
+}
+
+func workWhenAsked(_ work: () -> Void) {
+  waitForByte()
+  work()
+  print("done")
+  fflush(stdout)
+  waitForByte()
+}
+
 let arguments = Array(CommandLine.arguments.dropFirst())
-guard arguments.count == 2, let seconds = UInt32(arguments[1]) else {
-  fputs("usage: aam-test-helper sleep|become-sleep|ignore-term|tree <seconds>\n", stderr)
+guard arguments.count == 2, let amount = UInt32(arguments[1]) else {
+  fputs("usage: aam-test-helper <mode> <amount>\n", stderr)
   exit(64)
 }
 
 switch arguments[0] {
 case "sleep":
-  sleep(seconds)
+  sleep(amount)
 case "become-sleep":
-  var byte: UInt8 = 0
-  _ = read(STDIN_FILENO, &byte, 1)
+  waitForByte()
   let program = strdup("/bin/sleep")
-  let argument = strdup(String(seconds))
+  let argument = strdup(String(amount))
   execv("/bin/sleep", [program, argument, nil])
   exit(70)
 case "ignore-term":
   signal(SIGTERM, SIG_IGN)
-  sleep(seconds)
+  sleep(amount)
 case "tree":
-  var child: pid_t = 0
-  let path = CommandLine.arguments[0]
-  let childArguments: [UnsafeMutablePointer<CChar>?] = [
-    strdup(path), strdup("sleep"), strdup(String(seconds)), nil,
-  ]
-  guard posix_spawn(&child, path, nil, nil, childArguments, nil) == 0 else { exit(71) }
-  sleep(seconds)
+  _ = start("sleep", amount)
+  sleep(amount)
+case "burn":
+  var steps = 0
+  while usedCPUTime() < Int(amount) * 1000 {
+    for _ in 0..<1000 {
+      steps &+= 1
+    }
+  }
+  print(usedCPUTime())
+case "children", "unheard-children":
+  if arguments[0] == "unheard-children" {
+    signal(SIGCHLD, SIG_IGN)
+  }
+  workWhenAsked {
+    for _ in 0..<4 {
+      let child = start("burn", amount)
+      // Also returns when nobody wanted to hear of the child: with an error, once it is over.
+      waitpid(child, nil, 0)
+    }
+  }
+case "allocate":
+  workWhenAsked {
+    let size = Int(amount) * megabyte
+    // Never given back: the test looks at it until this process ends.
+    memset(malloc(size), 1, size)
+  }
+case "write":
+  workWhenAsked {
+    let file = open("written", O_CREAT | O_WRONLY | O_TRUNC, 0o600)
+    // Past the cache, so that the system knows at once who wrote what.
+    guard file >= 0, fcntl(file, F_NOCACHE, 1) == 0 else { exit(73) }
+    let block = [UInt8](repeating: 1, count: megabyte)
+    for _ in 0..<amount {
+      guard write(file, block, block.count) == block.count else { exit(74) }
+    }
+    fsync(file)
+    close(file)
+  }
 default:
   exit(64)
 }

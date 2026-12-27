@@ -1,3 +1,4 @@
+import AAMCore
 import Darwin
 import Foundation
 
@@ -7,7 +8,11 @@ struct Libproc: Sendable {
   /// The facts that change all the time.
   struct Vitals {
     let cpuTime: Duration
+    /// CPU time of the children that finished and were collected by the process.
+    let collectedCPUTime: Duration
     let residentBytes: UInt64
+    let footprintBytes: UInt64
+    let disk: DiskBytes
   }
 
   /// The facts that stay the same until the process replaces its program.
@@ -19,7 +24,7 @@ struct Libproc: Sendable {
   }
 
   private let markerNames: Set<String>
-  private let nanosecondsPerTick: Double
+  private let secondsPerTick: Double
   let argumentBufferSize: Int
 
   init(markerNames: Set<String>) {
@@ -27,7 +32,7 @@ struct Libproc: Sendable {
 
     var timebase = mach_timebase_info_data_t()
     mach_timebase_info(&timebase)
-    nanosecondsPerTick = Double(timebase.numer) / Double(max(timebase.denom, 1))
+    secondsPerTick = Double(timebase.numer) / Double(max(timebase.denom, 1)) / 1e9
 
     var maximum: Int32 = 0
     var size = MemoryLayout<Int32>.size
@@ -36,15 +41,25 @@ struct Libproc: Sendable {
     argumentBufferSize = found ? Int(maximum) : 1 << 20
   }
 
-  /// Nil when the process is gone, is a zombie or belongs to someone else.
+  /// Nil when the process is gone or belongs to someone else. A zombie still has its totals.
   func vitals(of pid: pid_t) -> Vitals? {
-    var info = proc_taskinfo()
-    let size = Int32(MemoryLayout<proc_taskinfo>.size)
-    guard proc_pidinfo(pid, PROC_PIDTASKINFO, 0, &info, size) == size else { return nil }
-    let ticks = info.pti_total_user + info.pti_total_system
+    var info = rusage_info_v6()
+    let status = withUnsafeMutablePointer(to: &info) {
+      $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) {
+        proc_pid_rusage(pid, RUSAGE_INFO_V6, $0)
+      }
+    }
+    guard status == 0 else { return nil }
     return Vitals(
-      cpuTime: .nanoseconds(Int64(Double(ticks) * nanosecondsPerTick)),
-      residentBytes: info.pti_resident_size)
+      cpuTime: duration(info.ri_user_time, info.ri_system_time),
+      collectedCPUTime: duration(info.ri_child_user_time, info.ri_child_system_time),
+      residentBytes: info.ri_resident_size,
+      footprintBytes: info.ri_phys_footprint,
+      disk: DiskBytes(read: info.ri_diskio_bytesread, written: info.ri_diskio_byteswritten))
+  }
+
+  private func duration(_ userTicks: UInt64, _ systemTicks: UInt64) -> Duration {
+    .seconds((Double(userTicks) + Double(systemTicks)) * secondsPerTick)
   }
 
   func origin(of pid: pid_t, buffer: inout [UInt8]) -> Origin {

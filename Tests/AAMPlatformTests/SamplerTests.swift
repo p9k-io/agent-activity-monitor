@@ -12,12 +12,14 @@ struct SamplerTests {
 
   /// A process with the given CPU time. The current user is 501 in these fixtures.
   func process(
-    _ pid: Int32, path: String = "/opt/bin/worker", cpu seconds: Int64, user: UInt32 = 501
+    _ pid: Int32, parent: Int32 = 1, path: String = "/opt/bin/worker", cpu seconds: Int64,
+    collected: Int64 = 0, user: UInt32 = 501
   ) -> ProcessRecord {
     ProcessRecord(
-      pid: pid, parentPID: 1, groupID: pid, userID: user, startedAt: epoch, executablePath: path,
-      arguments: [], workingDirectory: "/work/alpha", cpuTime: .seconds(seconds),
-      residentBytes: 100, isZombie: false, hasTerminal: false, markers: [:])
+      pid: pid, parentPID: parent, groupID: pid, userID: user, startedAt: epoch,
+      executablePath: path, arguments: [], workingDirectory: "/work/alpha",
+      cpuTime: .seconds(seconds), residentBytes: 100, isZombie: false, hasTerminal: false,
+      markers: [:], collectedCPUTime: .seconds(collected))
   }
 
   func snapshot(after seconds: TimeInterval, _ processes: ProcessRecord...) -> Snapshot {
@@ -74,6 +76,21 @@ struct SamplerTests {
     #expect(source.refreshes == [true, false, false, true, false])
   }
 
+  @Test func `a child that ended is still known when its parent collects it a look later`() async {
+    let shell = process(10, cpu: 0)
+    let (sampler, _) = sampler([
+      snapshot(after: 0, shell, process(20, parent: 10, cpu: 3600)), snapshot(after: 10, shell),
+      snapshot(after: 20, process(10, cpu: 0, collected: 3604)),
+    ])
+
+    var samples: [Sample] = []
+    for _ in 0..<3 {
+      samples.append(await sampler.tick())
+    }
+
+    #expect(samples.map { $0.usage.cpuPercent(of: shell.key) } == [0, 0, 40])
+  }
+
   @Test func `a Culprit keeps the time it became one`() async {
     let (sampler, _) = sampler([
       snapshot(after: 0, process(1, cpu: 0)),
@@ -113,6 +130,26 @@ struct SamplerTests {
     #expect(totals.map(\.kind) == [.harness])
     #expect(totals.map(\.cpuSeconds) == [4])
     #expect(totals.map(\.session) == [SessionID(harness: .claudeCode, value: "s-100")])
+  }
+
+  @Test func `the hours the Mac slept are not taken for hours of work`() async throws {
+    let url = scratch.url.appendingPathComponent("aam.sqlite")
+    let night: TimeInterval = 8 * 3600
+    let (sampler, _) = sampler(
+      [
+        Snapshot(
+          takenAt: epoch, processes: [process(100, path: "/opt/bin/claude", cpu: 0)],
+          awake: .seconds(500)),
+        Snapshot(
+          takenAt: epoch.addingTimeInterval(night + 10),
+          processes: [process(100, path: "/opt/bin/claude", cpu: 4)], awake: .seconds(510)),
+      ], store: try Store(url: url), saveEvery: 1)
+
+    _ = await sampler.tick()
+    let morning = await sampler.tick()
+
+    #expect(morning.culprits.map(\.culprit.cpuPercent) == [40])
+    #expect(try Store(url: url).usageTotals(since: epoch).map(\.cpuSeconds) == [4])
   }
 
   @Test func `history adds up to what the looks measured over fifteen minutes`() async throws {
