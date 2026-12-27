@@ -1,0 +1,125 @@
+/// What a command line really runs: the script behind an interpreter, the program behind a
+/// package runner, the class behind Java.
+///
+/// Arguments can hold anything, passwords included, so they stay inside. What comes out is the
+/// name of a program, or whether a rule matches.
+///
+/// There are two readings. A rule only asks whether a word is there, so it takes the first
+/// argument that is no option for the script and may be wrong now and then. A name is shown to a
+/// person, so it is read the way the interpreter itself reads its command line, by `reading`.
+struct CommandShape {
+  let process: ProcessRecord
+  /// The file name of the executable.
+  let name: String
+  /// The executable and every script it was asked to run, without extensions and versions.
+  private var programs: Set<String>
+  /// The executable name and the script names as they were written.
+  private var texts: [String]
+  /// The arguments after the last program.
+  private var trailing: ArraySlice<String>
+
+  private static let interpreters: Set<String> = [
+    "node", "bun", "deno", "python", "python3", "ruby", "tsx", "ts-node", "sh", "bash", "zsh",
+  ]
+  private static let runners: Set<String> = ["npm", "npx", "pnpm", "yarn", "bunx", "uv", "uvx"]
+  private static let runnerVerbs: Set<String> = ["exec", "run", "dlx", "x", "tool"]
+  private static let extensions = [".mjs", ".cjs", ".mts", ".js", ".ts", ".py", ".sh", ".rb"]
+
+  init(_ process: ProcessRecord) {
+    self.process = process
+    name = process.name
+    programs = [name.lowercased()]
+    texts = [name.lowercased()]
+    trailing = process.arguments.dropFirst()
+
+    var head = process.arguments.first.map(Self.program) ?? name.lowercased()
+    programs.insert(head)
+    // An interpreter runs a script, and a package runner runs a program that may be one again.
+    for _ in 0..<3 where Self.interpreters.contains(head) || Self.runners.contains(head) {
+      guard let index = scriptIndex(after: head) else { break }
+      let script = trailing[index]
+      texts.append(script.lowercased())
+      head = Self.program(script)
+      programs.insert(head)
+      trailing = trailing[(index + 1)...]
+    }
+  }
+
+  /// Where the script or program name sits among the remaining arguments.
+  private func scriptIndex(after head: String) -> Int? {
+    if head.hasPrefix("python"), let module = trailing.firstIndex(of: "-m"),
+      trailing.indices.contains(module + 1)
+    {
+      return module + 1
+    }
+    return trailing.firstIndex { argument in
+      !argument.hasPrefix("-")
+        && !(Self.runners.contains(head) && Self.runnerVerbs.contains(argument))
+    }
+  }
+
+  /// The name of a program as the rules know it: last path component, no version, no extension.
+  private static func program(_ text: String) -> String {
+    var name = text.lastComponent
+    if let version = name.dropFirst().firstIndex(of: "@") {
+      name = String(name[..<version])
+    }
+    for suffix in extensions where name.hasSuffix(suffix) {
+      name = String(name.dropLast(suffix.count))
+      break
+    }
+    return name.lowercased()
+  }
+
+  // MARK: Rules
+
+  func matches(_ rule: ProcessClassifier.Rule) -> Bool {
+    if !rule.programs.isDisjoint(with: programs) { return true }
+    if rule.executables.contains(name) { return true }
+    if !rule.hosted.isEmpty, hosts(rule.hosted) { return true }
+    if rule.pathContains.contains(where: process.executablePath.containsBytes(of:)) { return true }
+    if rule.namePrefixes.contains(where: name.hasPrefix) { return true }
+    if rule.nameContains.contains(where: name.containsBytes(of:)) { return true }
+    if rule.textContains.contains(where: { text in texts.contains { $0.containsBytes(of: text) } })
+    {
+      return true
+    }
+    if rule.words.contains(where: { word in texts.contains { Self.contains(word: word, in: $0) } })
+    {
+      return true
+    }
+    let allowed =
+      rule.argumentsRequireProgram.isEmpty
+      || !rule.argumentsRequireProgram.isDisjoint(with: programs)
+      || hosts(rule.argumentsRequireProgram)
+    guard allowed else { return false }
+    return trailing.contains { argument in
+      rule.arguments.contains(argument) || rule.argumentPrefixes.contains(where: argument.hasPrefix)
+    }
+  }
+
+  /// Whether Java or .NET was asked to run one of `names`.
+  private func hosts(_ names: Set<String>) -> Bool {
+    guard name == "java" || name == "dotnet", let script = reading.script else { return false }
+    return !names.isDisjoint(with: script.keys)
+  }
+
+  /// Whether `word` occurs in `text` with no letter or digit right before or after it.
+  private static func contains(word: String, in text: String) -> Bool {
+    guard text.containsBytes(of: word) else { return false }
+    var search = text[...]
+    while let range = search.range(of: word) {
+      let before =
+        range.lowerBound > text.startIndex ? text[text.index(before: range.lowerBound)] : nil
+      let after = range.upperBound < text.endIndex ? text[range.upperBound] : nil
+      if !isWordCharacter(before), !isWordCharacter(after) { return true }
+      search = search[range.upperBound...]
+    }
+    return false
+  }
+
+  private static func isWordCharacter(_ character: Character?) -> Bool {
+    guard let character else { return false }
+    return character.isLetter || character.isNumber
+  }
+}

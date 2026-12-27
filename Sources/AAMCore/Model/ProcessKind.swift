@@ -10,7 +10,14 @@ public enum ProcessKind: String, Sendable, Codable, CaseIterable {
   /// A browser's renderer, GPU or network helper.
   case browserContent
   case simulator
+  /// A virtual machine, or what starts one and keeps it alive.
   case virtualMachine
+  /// A command that builds images or controls containers. What runs inside may outlive it, and
+  /// nobody can tell from here who uses it.
+  case container
+  case database
+  /// Waits for the next build to make it faster.
+  case buildServer
   case other
 }
 
@@ -21,6 +28,11 @@ public struct ProcessClassifier: Sendable {
     public var kind: ProcessKind
     /// The executable, or the script an interpreter or a package runner was asked to run.
     public var programs: Set<String> = []
+    /// The executable alone, written as its file is. A script of the same name does not count.
+    public var executables: Set<String> = []
+    /// What Java or .NET was asked to run: a class, a library, or the first two parts of a
+    /// class's package, `org.elasticsearch`.
+    public var hosted: Set<String> = []
     public var pathContains: [String] = []
     public var namePrefixes: [String] = []
     public var nameContains: [String] = []
@@ -46,141 +58,68 @@ public struct ProcessClassifier: Sendable {
   }
 
   public func kind(of process: ProcessRecord) -> ProcessKind {
-    let subject = Subject(process)
-    return rules.first { subject.matches($0) }?.kind ?? .other
-  }
-}
-
-/// A process seen the way the rules look at it.
-private struct Subject {
-  let path: String
-  let name: String
-  /// The executable and every script it was asked to run, without extensions and versions.
-  var programs: Set<String>
-  /// The executable name and the script names as they were written.
-  var texts: [String]
-  /// The arguments after the last program.
-  var trailing: ArraySlice<String>
-
-  private static let interpreters: Set<String> = [
-    "node", "bun", "deno", "python", "python3", "ruby", "tsx", "ts-node", "sh", "bash", "zsh",
-  ]
-  private static let runners: Set<String> = ["npm", "npx", "pnpm", "yarn", "bunx", "uv", "uvx"]
-  private static let runnerVerbs: Set<String> = ["exec", "run", "dlx", "x", "tool"]
-  private static let extensions = [".mjs", ".cjs", ".mts", ".js", ".ts", ".py", ".sh", ".rb"]
-
-  init(_ process: ProcessRecord) {
-    path = process.executablePath
-    name = process.name
-    programs = [process.name.lowercased()]
-    texts = [process.name.lowercased()]
-    trailing = process.arguments.dropFirst()
-
-    var head = process.arguments.first.map(Self.program) ?? process.name.lowercased()
-    programs.insert(head)
-    // An interpreter runs a script, and a package runner runs a program that may be one again.
-    for _ in 0..<3 where Self.interpreters.contains(head) || Self.runners.contains(head) {
-      guard let index = scriptIndex(after: head) else { break }
-      let script = trailing[index]
-      texts.append(script.lowercased())
-      head = Self.program(script)
-      programs.insert(head)
-      trailing = trailing[(index + 1)...]
-    }
-  }
-
-  /// Where the script or program name sits among the remaining arguments.
-  private func scriptIndex(after head: String) -> Int? {
-    if head.hasPrefix("python"), let module = trailing.firstIndex(of: "-m"),
-      trailing.indices.contains(module + 1)
-    {
-      return module + 1
-    }
-    return trailing.firstIndex { argument in
-      !argument.hasPrefix("-")
-        && !(Self.runners.contains(head) && Self.runnerVerbs.contains(argument))
-    }
-  }
-
-  /// The name of a program as the rules know it: last path component, no version, no extension.
-  private static func program(_ text: String) -> String {
-    var name = text.split(separator: "/").last.map(String.init) ?? text
-    if let version = name.dropFirst().firstIndex(of: "@") {
-      name = String(name[..<version])
-    }
-    for suffix in extensions where name.hasSuffix(suffix) {
-      name = String(name.dropLast(suffix.count))
-      break
-    }
-    return name.lowercased()
-  }
-
-  func matches(_ rule: ProcessClassifier.Rule) -> Bool {
-    if !rule.programs.isDisjoint(with: programs) { return true }
-    if rule.pathContains.contains(where: path.contains) { return true }
-    if rule.namePrefixes.contains(where: name.hasPrefix) { return true }
-    if rule.nameContains.contains(where: name.contains) { return true }
-    if rule.textContains.contains(where: { text in texts.contains { $0.contains(text) } }) {
-      return true
-    }
-    if rule.words.contains(where: { word in texts.contains { Self.contains(word: word, in: $0) } })
-    {
-      return true
-    }
-    let allowed =
-      rule.argumentsRequireProgram.isEmpty
-      || !rule.argumentsRequireProgram.isDisjoint(with: programs)
-    guard allowed else { return false }
-    return trailing.contains { argument in
-      rule.arguments.contains(argument) || rule.argumentPrefixes.contains(where: argument.hasPrefix)
-    }
-  }
-
-  /// Whether `word` occurs in `text` with no letter or digit right before or after it.
-  private static func contains(word: String, in text: String) -> Bool {
-    var search = text[...]
-    while let range = search.range(of: word) {
-      let before =
-        range.lowerBound > text.startIndex ? text[text.index(before: range.lowerBound)] : nil
-      let after = range.upperBound < text.endIndex ? text[range.upperBound] : nil
-      if !isWordCharacter(before), !isWordCharacter(after) { return true }
-      search = search[range.upperBound...]
-    }
-    return false
-  }
-
-  private static func isWordCharacter(_ character: Character?) -> Bool {
-    guard let character else { return false }
-    return character.isLetter || character.isNumber
+    let shape = CommandShape(process)
+    return rules.first { shape.matches($0) }?.kind ?? .other
   }
 }
 
 extension ProcessClassifier {
   /// The rules shipped with the app. To teach it a new tool, add to the lists here.
   public static let standard = ProcessClassifier(rules: [
-    rule(.simulator) {
-      $0.pathContains = ["/CoreSimulator/"]
-      $0.programs = ["launchd_sim"]
-    },
+    simulator,
     rule(.browserContent) {
       $0.namePrefixes = ["com.apple.WebKit."]
-      $0.nameContains = ["Helper (Renderer)", "Helper (GPU)"]
+      // Chromium 157 put another word in front of the job of each helper.
+      $0.nameContains = [
+        "Helper (Renderer)", "Helper (GPU)", "Helper (Aperitif Renderer)", "Helper (Aperitif GPU)",
+      ]
       $0.programs = ["chrome-headless-shell"]
       $0.argumentPrefixes = ["--type=renderer", "--type=gpu-process"]
     },
     rule(.virtualMachine) {
       $0.programs = ["com.apple.virtualization.virtualmachine", "vfkit", "qemu-system-aarch64"]
+      $0.namePrefixes = ["qemu-system-"]
+      // What starts a machine, keeps it alive or connects it.
+      $0.executables = ["krunkit", "gvproxy", "limactl", "colima"]
     },
-    rule(.mcpServer) {
-      $0.words = ["mcp"]
-      $0.textContains = ["modelcontextprotocol"]
+    // Before every rule about arguments: `docker run -w /app` does not watch anything, and
+    // `docker exec web biome lsp-proxy` is no language server.
+    rule(.container) {
+      $0.executables = [
+        "docker", "docker-compose", "docker-buildx", "podman", "nerdctl", "container",
+      ]
     },
+    rule(.database) {
+      $0.executables = [
+        "postgres", "mysqld", "mariadbd", "redis-server", "valkey-server", "mongod",
+      ]
+      $0.hosted = ["org.elasticsearch"]
+    },
+    rule(.buildServer) {
+      $0.executables = ["VBCSCompiler"]
+      $0.hosted = ["VBCSCompiler", "GradleDaemon", "KotlinCompileDaemon", "bazel"]
+      $0.textContains = ["/nx/src/daemon/server/", "/nx/dist/src/daemon/server/"]
+    },
+    rule(.buildServer) {
+      // Without it MSBuild runs one build and ends.
+      $0.argumentPrefixes = ["/nodemode:", "-nodemode:"]
+      $0.argumentsRequireProgram = ["MSBuild", "msbuild"]
+    },
+    rule(.buildServer) {
+      $0.arguments = ["daemon"]
+      $0.argumentsRequireProgram = ["turbo"]
+    },
+    mcpServer,
     rule(.languageServer) {
       $0.programs = [
         "tsserver", "typescript-language-server", "rust-analyzer", "gopls", "sourcekit-lsp",
         "pyright-langserver", "eslint_d", "vscode-eslint-language-server", "lua-language-server",
       ]
       $0.arguments = ["__run_server", "lsp-proxy"]
+    },
+    rule(.languageServer) {
+      $0.arguments = ["--lsp"]
+      $0.argumentsRequireProgram = ["tsc"]
     },
     rule(.testRunner) {
       $0.programs = ["vitest", "jest", "mocha", "pytest", "xctest", "playwright"]
@@ -199,11 +138,31 @@ extension ProcessClassifier {
         "rails", "flask",
       ]
     },
-    rule(.devServer) {
-      $0.arguments = ["--watch", "-w", "watch", "--reload"]
-      $0.argumentPrefixes = ["--watch="]
-    },
+    watching,
+    // After the rule above, because the same program also compiles, and then it can watch.
+    rule(.languageServer) { $0.programs = ["tsgo"] },
   ])
+
+  static let simulator = rule(.simulator) {
+    $0.pathContains = ["/CoreSimulator/"]
+    $0.programs = ["launchd_sim"]
+  }
+
+  static let mcpServer = rule(.mcpServer) {
+    $0.words = ["mcp"]
+    $0.textContains = ["modelcontextprotocol"]
+  }
+
+  /// Anything that was asked to wait for files to change.
+  private static let watching = rule(.devServer) {
+    $0.arguments = ["--watch", "-w", "watch", "--reload"]
+    $0.argumentPrefixes = ["--watch="]
+  }
+
+  /// Whether a command was asked to wait for files to change, whatever else it is.
+  static func isWatching(_ process: ProcessRecord) -> Bool {
+    CommandShape(process).matches(watching)
+  }
 
   private static func rule(_ kind: ProcessKind, _ configure: (inout Rule) -> Void) -> Rule {
     var rule = Rule(kind)

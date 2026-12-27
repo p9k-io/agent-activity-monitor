@@ -1,0 +1,264 @@
+/// The tools around code: what helps an editor, checks, serves and tests it.
+extension ProgramCatalog {
+  // MARK: Language servers
+
+  static let languageServers: [Entry] = [
+    languageServer(
+      "tsserver", files: ["tsserver", "typingsInstaller"], "JavaScript and TypeScript"),
+    // Since version 7 the compiler itself does this for editors.
+    languageServer(
+      "TypeScript server", files: ["tsc", "tsgo"], commands: ["--lsp"], "JavaScript and TypeScript"
+    ),
+    languageServer("typescript-language-server", "JavaScript and TypeScript"),
+    languageServer("gopls", "Go"),
+    languageServer("rust-analyzer", "Rust"),
+    languageServer("clangd", "C and C++"),
+    languageServer("Pyright server", files: ["pyright-langserver"], "Python"),
+    languageServer("ruff server", files: ["ruff"], commands: ["server"], "Python"),
+    languageServer("lua-language-server", "Lua"),
+    languageServer("sourcekit-lsp", "Swift"),
+    languageServer("SourceKitService", "Swift"),
+    languageServer("vscode-eslint-language-server", "JavaScript and TypeScript"),
+    languageServer(
+      "Biome language server", files: ["biome"], commands: ["lsp-proxy"],
+      "JavaScript and TypeScript"),
+  ]
+
+  /// An editor or an agent starts it for a project and keeps asking it about the code.
+  private static func languageServer(
+    _ name: String, files: [String]? = nil, commands: Set<String> = [], _ language: String
+  ) -> Entry {
+    Entry(
+      name, files: files, commands: commands, isScript: true,
+      "Helps a code editor complete and check \(language) code.",
+      busyWhen: "it reads a project for the first time or many files change",
+      lost: "Completion and hints pause in the editor.",
+      startsAgain: "the editor starts it again", comesBack: .byItself)
+  }
+
+  // MARK: Checks
+
+  static let checks: [Entry] = [
+    checkServer(
+      "eslint_d", "Checks JavaScript code, and waits about 15 minutes for the next check.",
+      startsAgain: "the next check starts it again"),
+    checkServer(
+      "Biome daemon", files: ["biome"], commands: ["__run_server"],
+      "Checks and formats code for editors, and keeps running to answer faster.",
+      startsAgain: "the next editor that needs it starts it again", stopCommand: "biome stop"),
+    checkServer(
+      "mypy daemon", files: ["dmypy"],
+      "Checks the types in Python code, and keeps running to answer faster.",
+      startsAgain: "the next dmypy run starts it again"),
+    check("eslint", "Checks JavaScript code for mistakes."),
+    check("Biome", files: ["biome", "@biomejs/biome"], "Checks and formats code for the web."),
+    check("prettier", "Formats code."),
+    check("tsgo", "Checks and compiles TypeScript code."),
+    check("ruff", "Checks and formats Python code."),
+    check("mypy", "Checks the types in Python code."),
+    check("Pyright", files: ["pyright"], "Checks the types in Python code."),
+    Entry(
+      "watchman", "Watches folders and tells other tools which files changed.",
+      busyWhen: "many files change", lost: "Tools that wait for changes have to ask it again.",
+      startsAgain: "the next tool that needs it starts it again",
+      stopCommand: "watchman shutdown-server", comesBack: .withNextUse),
+  ]
+
+  private static func check(_ name: String, files: [String]? = nil, _ summary: String) -> Entry {
+    Entry(
+      name, files: files, isScript: true, summary, busyWhen: "it goes through a project",
+      lost: "The current check stops.")
+  }
+
+  private static func checkServer(
+    _ name: String, files: [String]? = nil, commands: Set<String> = [], _ summary: String,
+    startsAgain: String, stopCommand: String? = nil
+  ) -> Entry {
+    Entry(
+      name, files: files, commands: commands, isScript: true, summary,
+      busyWhen: "it checks code", lost: "The next check takes longer to start.",
+      startsAgain: startsAgain, stopCommand: stopCommand, comesBack: .withNextUse)
+  }
+
+  // MARK: Servers for the web
+
+  static let webServers: [Entry] = [
+    preview("vite"),
+    preview("Next.js", files: ["next", "next-server", "next-build"]),
+    preview("nuxt"), preview("astro"), preview("remix"),
+    preview("docusaurus"),
+    preview("webpack", files: ["webpack", "webpack-cli", "webpack-dev-server"]),
+    preview("storybook", "Shows the components of a web project in a browser."),
+    preview("metro", "Prepares the code of a mobile app while it is being written."),
+    preview("expo", "Prepares and starts a mobile app while it is being written."),
+    preview("wrangler", "Runs and deploys programs for the servers of Cloudflare."),
+    preview(
+      "http-server", "Serves the files of a folder to a browser.",
+      busyWhen: "many files are asked for"),
+    preview(
+      "live-server", "Serves the files of a folder and reloads the page when they change.",
+      busyWhen: "many files change"),
+    preview(
+      "browser-sync", "Serves a web project to several browsers and keeps them in step.",
+      busyWhen: "many files change"),
+    Entry(
+      "nodemon", isScript: true, "Starts a program again whenever its code changes.",
+      lost: "The program it runs ends too."),
+    application("uvicorn", language: "Python"), application("gunicorn", language: "Python"),
+    application("flask", language: "Python"), application("rails", language: "Ruby"),
+    application("puma", language: "Ruby"),
+    webServer("nginx"), webServer("caddy"), webServer("Apache", files: ["httpd"]),
+    tunnel("cloudflared"), tunnel("ngrok"),
+  ]
+
+  /// It runs until a person stops it, and only a person starts it again.
+  private static func preview(
+    _ name: String, files: [String]? = nil,
+    _ summary: String = "Serves a web project while it is being written, or builds it.",
+    busyWhen: String = "it builds the project or its files change"
+  ) -> Entry {
+    Entry(
+      name, files: files, isScript: true, summary, busyWhen: busyWhen,
+      lost: "What it serves stops working until you start it again.")
+  }
+
+  private static func application(_ name: String, language: String) -> Entry {
+    Entry(
+      name, isScript: true, "Runs a web application written in \(language).",
+      busyWhen: "the application gets requests",
+      lost: "The application stops working until you start it again.")
+  }
+
+  private static func webServer(_ name: String, files: [String]? = nil) -> Entry {
+    Entry(
+      name, files: files, "Serves web pages from this Mac.", busyWhen: "many pages are asked for",
+      lost: "Requests in progress fail.")
+  }
+
+  private static func tunnel(_ name: String) -> Entry {
+    Entry(
+      name, isScript: true, "Lets the internet reach a server on this Mac.",
+      busyWhen: "a lot of data moves",
+      lost: "The address it made stops working.")
+  }
+
+  // MARK: Tests
+
+  static let tests: [Entry] = [
+    testRunner("vitest"), testRunner("jest", files: ["jest", "jest-cli", "jest-worker"]),
+    testRunner("mocha"), testRunner("pytest"),
+    testRunner(
+      "Playwright", files: ["playwright", "playwright-core", "@playwright/test"],
+      "Runs the tests of a project in a browser."),
+    testRunner("xctest", "Runs the tests of a Swift or Objective-C project."),
+    testBrowser("Playwright browser", files: ["ms-playwright"]),
+    testBrowser("Puppeteer browser", files: ["puppeteer"]),
+    testBrowser("Headless Chrome", files: ["chrome-headless-shell"]),
+    Entry(
+      "chromedriver", "Lets a test drive the browser Chrome.",
+      lost: "The test that uses it fails."),
+  ]
+
+  private static func testRunner(
+    _ name: String, files: [String]? = nil, _ summary: String = "Runs the tests of a project."
+  ) -> Entry {
+    Entry(
+      name, files: files, isScript: true, summary, busyWhen: "tests are running",
+      lost: "The current run of tests stops.")
+  }
+
+  private static func testBrowser(_ name: String, files: [String]) -> Entry {
+    Entry(
+      name, files: files, "A browser that a test or an AI agent drives.",
+      busyWhen: "a test is running or a page does a lot",
+      lost: "The test or the agent that uses it has to start over.")
+  }
+
+  // MARK: Simulators and phones
+
+  static let simulators: [Entry] = [
+    Entry(
+      "Simulator", files: ["Simulator.app"],
+      "Shows simulated iPhones, iPads and other devices on which developers try apps."),
+    Entry(
+      "launchd_sim",
+      "Usually the first process inside a running simulator, which starts everything in it.",
+      busyWhen: "the simulator starts", lost: "Usually that simulator shuts down."),
+    Entry(
+      "CoreSimulatorService", files: ["com.apple.CoreSimulator.CoreSimulatorService"],
+      "Usually manages the iPhone and iPad simulators that developers use.",
+      busyWhen: "a simulator starts", lost: "Running simulators may stop.",
+      startsAgain: whenNeeded, comesBack: .byItself),
+    Entry(
+      "simdiskimaged", "Usually opens the system images that simulators start from.",
+      busyWhen: "a simulator starts", lost: "Running simulators may stop.",
+      startsAgain: whenNeeded, comesBack: .byItself),
+    Entry(
+      "adb server", files: ["adb"], commands: ["fork-server", "server", "nodaemon"],
+      "Connects developer tools to Android phones and emulators.",
+      busyWhen: "an app is copied to a device", lost: "Connections to devices break off.",
+      startsAgain: "the next adb command starts it again", stopCommand: "adb kill-server",
+      comesBack: .withNextUse),
+    Entry("adb", "Gives one command to an Android phone or emulator.", lost: "That command ends."),
+  ]
+
+  // MARK: Other tools
+
+  static let tools: [Entry] = [
+    Entry(
+      "git file watcher", files: ["git"], commands: ["fsmonitor--daemon"],
+      "Watches a project so that git answers faster.", busyWhen: "many files change",
+      lost: "Nothing that lasts.", startsAgain: "the next git status starts it again",
+      comesBack: .withNextUse),
+    Entry(
+      "git", "Keeps the versions of a project.",
+      busyWhen: "it goes through a large project or copies one", lost: "That command ends."),
+    Entry("gh", "Works with GitHub from a command line.", lost: "That command ends."),
+    Entry(
+      "ssh", "Keeps a connection to another computer.", busyWhen: "a lot of data moves",
+      lost: "That connection ends."),
+    Entry(
+      "ssh-agent", "Remembers your SSH keys, so that you type their passwords only once.",
+      lost: "You may have to type those passwords again."),
+    Entry(
+      "tmux", "Keeps terminal tabs alive when their window closes.",
+      busyWhen: "a program in it writes a lot", lost: "Everything that runs in it ends."),
+    Entry("kubectl", "Controls a Kubernetes cluster.", lost: "That command ends."),
+    Entry(
+      "Jupyter", files: ["jupyter", "jupyter-lab", "jupyter-notebook"], isScript: true,
+      "Shows notebooks with code in a browser.",
+      lost: "Its notebooks stop running. What was saved stays."),
+    Entry(
+      "Jupyter", part: "notebook", files: ["ipykernel_launcher"], isScript: true,
+      "Runs the code of one notebook and remembers its results.",
+      busyWhen: "a cell of the notebook is running",
+      lost: "Everything the notebook has in memory is gone."),
+    Entry(
+      "Unity", files: ["Unity.app"], "The editor for games and 3D apps.",
+      busyWhen: "it imports files or a game is running", lost: "Scenes you did not save are gone."
+    ),
+    Entry(
+      "Unity", part: "shader compiler", files: ["UnityShaderCompiler"],
+      "Prepares graphics code for the Unity editor.", busyWhen: "Unity imports files",
+      lost: "The import it works on takes longer.", startsAgain: "Unity starts it again",
+      comesBack: .byItself),
+    Entry(
+      "ffmpeg", "Converts and records video and sound.", busyWhen: "it converts something",
+      lost: "The file it writes may stay unfinished."),
+    command("ripgrep", files: ["rg"], "Searches for text in many files at once."),
+    command("grep", "Searches for text in files."),
+    command("find", "Looks for files in a folder and everything below it."),
+    command("curl", "Loads something from the network or sends it there."),
+    command("rsync", "Copies folders and keeps the copies up to date."),
+    command("jq", "Picks out and rearranges data in the JSON format."),
+    command("tail", "Shows the end of a file, and can wait for more to come."),
+    command("sleep", "Does nothing for a set time, usually to make a script wait."),
+  ]
+
+  /// It does one thing and ends.
+  private static func command(
+    _ name: String, files: [String]? = nil, _ summary: String
+  ) -> Entry {
+    Entry(name, files: files, summary, lost: "What it was started for is not finished.")
+  }
+}

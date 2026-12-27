@@ -22,7 +22,8 @@ extension ProcessRecord {
     zombie: Bool = false,
     terminal: Bool = false,
     markers: [String: String] = [:],
-    countsChildrenTwice: Bool = false
+    countsChildrenTwice: Bool = false,
+    inDock: Bool = false
   ) -> ProcessRecord {
     ProcessRecord(
       pid: pid,
@@ -41,7 +42,8 @@ extension ProcessRecord {
       collectedCPUTime: collected,
       footprintBytes: footprint,
       disk: disk,
-      countsChildrenTwice: countsChildrenTwice
+      countsChildrenTwice: countsChildrenTwice,
+      isInDock: inDock
     )
   }
 }

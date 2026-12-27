@@ -108,6 +108,9 @@ struct PresentationTests {
     #expect(StaleFinding.Kind.idleDevServer.label == "Idle dev server")
     #expect(SessionState.background.label == "Background work")
     #expect(ProcessKind.mcpServer.label == "MCP server")
+    #expect(ProcessKind.database.label == "Database")
+    #expect(ProcessKind.buildServer.label == "Build server")
+    #expect(ProcessKind.container.label == "Container command")
     #expect(Evidence.remembered.label == "Remembered")
   }
 }

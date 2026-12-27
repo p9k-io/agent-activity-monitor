@@ -167,9 +167,17 @@ extension ProcessKind {
     case .browserContent: "Browser content"
     case .simulator: "Simulator"
     case .virtualMachine: "Virtual machine"
+    case .container: "Container command"
+    case .database: "Database"
+    case .buildServer: "Build server"
     case .other: "Other"
     }
   }
+}
+
+extension Program {
+  /// The name with the part this process is: `Spotlight · index storage`.
+  public var label: String { part.map { "\(name) · \($0)" } ?? name }
 }
 
 extension Evidence {

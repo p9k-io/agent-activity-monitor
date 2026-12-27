@@ -225,6 +225,30 @@ struct StalenessRulesTests {
   }
 
   @Test(arguments: [
+    ("com.apple.Virtualization.VirtualMachine", true), ("vfkit", true),
+    ("qemu-system-aarch64", true),
+    // These run a machine for a tool or look after one. Nobody has asked yet whether it is needed.
+    ("limactl", false), ("colima", false), ("gvproxy", false), ("krunkit", false),
+    ("qemu-system-x86_64", false),
+  ])
+  func `of virtual machines only the known ones are judged`(name: String, isJudged: Bool) {
+    let machine = ProcessRecord.make(710, path: "/opt/bin/" + name, cwd: "/work/alpha")
+
+    let result = findings([root, machine], sessions: [session(.idle, active: ago(hours: 3))])
+
+    #expect(result.map(\.kind) == (isJudged ? [.forgottenInducedLoad] : []))
+  }
+
+  @Test(arguments: ["docker", "postgres", "VBCSCompiler"])
+  func `nobody can tell who uses a container, a database or a build server in a quiet Project`(
+    name: String
+  ) {
+    let process = ProcessRecord.make(710, path: "/opt/bin/" + name, cwd: "/work/alpha")
+
+    #expect(findings([root, process], sessions: [session(.idle, active: ago(hours: 3))]).isEmpty)
+  }
+
+  @Test(arguments: [
     (SessionState.working, 30.0),
     (.idle, 1.0),
   ])
@@ -323,6 +347,39 @@ struct StalenessRulesTests {
 
   @Test func `a dev server nobody watches is not judged`() {
     #expect(findings([root, server], sessions: [session(.idle, active: ago(hours: 5))]).isEmpty)
+  }
+
+  /// What did nothing for three hours in a Session that has been idle for longer.
+  func resting(_ path: String, _ arguments: [String]) -> [StaleFinding] {
+    let process = ProcessRecord.make(820, parent: 100, path: path, arguments: arguments)
+    return findings(
+      [root, process], sessions: [session(.idle, active: ago(hours: 5))],
+      memory: busy(process, at: ago(hours: 3)))
+  }
+
+  @Test(arguments: [
+    ["docker", "compose", "up", "--watch"], ["docker", "compose", "watch"],
+    ["docker", "run", "-w", "/app", "example"],
+  ])
+  func `a container command that waits as a dev server does is judged like one`(
+    arguments: [String]
+  ) {
+    let result = resting("/opt/bin/docker", arguments)
+
+    #expect(result.map(\.kind) == [.idleDevServer])
+    #expect(result.first?.reason == .serverIdle(since: ago(hours: 3)))
+  }
+
+  @Test(arguments: [
+    ("/opt/bin/docker", ["docker", "run", "--name", "web", "example"]),
+    ("/opt/bin/postgres", ["postgres", "-D", "/work/data"]),
+    ("/opt/bin/redis-server", ["redis-server"]),
+    ("/opt/jdk/bin/java", ["java", "org.gradle.launcher.daemon.bootstrap.GradleDaemon", "9.2"]),
+  ])
+  func `a container, a database and a build server are not stale just because they rest`(
+    path: String, arguments: [String]
+  ) {
+    #expect(resting(path, arguments).isEmpty)
   }
 
   @Test func `a dev server left by an ended Session but still being used is not stale`() {

@@ -1,0 +1,97 @@
+/// Tells from where a file lies whether it came with macOS, is part of an application, or neither.
+///
+/// This is the only definition of an application, so names, Attribution and Cleanup agree on it.
+public enum SystemPlaces {
+  private static let systemFolders = [
+    "/System/", "/usr/libexec/", "/usr/sbin/", "/usr/bin/", "/usr/lib/", "/bin/", "/sbin/",
+    "/Library/Apple/",
+  ]
+  /// They stay behind when an application crashes, and must not be taken for it then.
+  private static let crashWatchers: Set<String> = ["crashpad_handler", "chrome_crashpad_handler"]
+
+  /// Whether macOS came with the file. A file of the same name elsewhere is somebody else's.
+  public static func isPartOfMacOS(_ path: String) -> Bool {
+    systemFolders.contains(where: path.hasPrefix)
+      // Everything a person installs is there too, under its other name.
+      && !path.hasPrefix("/System/Volumes/Data/")
+      && !path.containsBytes(of: "/../")
+  }
+
+  /// Whether the file is part of an application in one of the folders for applications, as
+  /// opposed to one that was built in a Project.
+  public static func isInstalledApplication(_ path: String, home: String?) -> Bool {
+    guard let application = application(of: path) else { return false }
+    return application.hasPrefix("/Applications/") || isPartOfMacOS(application)
+      || home.map { application.hasPrefix($0 + "/Applications/") } ?? false
+  }
+
+  /// Whether the file is a browser that a test tool downloaded for itself.
+  public static func isTestBrowser(_ path: String) -> Bool {
+    path.containsBytes(of: "/ms-playwright/") || path.containsBytes(of: "/puppeteer/")
+  }
+
+  /// The path of the application a file is part of: the outermost bundle around it.
+  ///
+  /// Nil for what a person would not call an application, although a bundle is around it: a
+  /// framework's own program, which is how every Python script runs, a part of macOS outside its
+  /// applications, the browser of a test tool, and a command line tool that only lies there.
+  public static func application(of path: String) -> String? {
+    // Most programs are in no bundle, so that is settled before the path is taken apart.
+    guard path.containsBytes(of: ".app/Contents/") else { return nil }
+    let parts = path.split(separator: "/", omittingEmptySubsequences: false)
+    guard var bundle = firstBundle(in: parts, from: 0),
+      !parts[..<bundle].contains(where: { $0.hasSuffix(".framework") }), !isTestBrowser(path)
+    else { return nil }
+    if parts[bundle].hasPrefix("Xcode") {
+      // It carries applications of their own, and the developer tools of the whole Mac.
+      if let inner = firstBundle(in: parts, from: bundle + 1), parts[inner - 1] == "Applications" {
+        bundle = inner
+      } else if parts[bundle + 2] == "Developer" {
+        return nil
+      }
+    }
+    let application = String(path[..<parts[bundle].endIndex])
+    if isPartOfMacOS(path), !application.containsBytes(of: "/System/Applications/") { return nil }
+    if ProgramCatalog.commands.contains(String(parts[parts.endIndex - 1])),
+      !isMainFile(path, of: application)
+    {
+      return nil
+    }
+    return application
+  }
+
+  /// The path of the application a process is the main process of, or of its own file when it
+  /// has an icon in the Dock but no bundle. Nil for helpers and command line tools.
+  public static func application(
+    startedAs process: ProcessRecord, in tree: ProcessTree
+  ) -> String? {
+    let path = process.executablePath
+    let application = application(of: path)
+    // It has windows, and maybe unsaved work in them, even when it is only a script.
+    if process.isInDock { return application ?? path }
+    guard let application, isMainFile(path, of: application) else { return nil }
+    let parent = tree.process(process.parentPID).flatMap { self.application(of: $0.executablePath) }
+    return parent == application ? nil : application
+  }
+
+  /// Whether a path is a folder itself or lies anywhere below it.
+  static func lies(_ path: String, in folder: String) -> Bool {
+    path == folder || path.hasPrefix(folder + "/")
+  }
+
+  /// Whether the file lies where an application keeps the program it starts with.
+  static func isMainFile(_ path: String, of application: String) -> Bool {
+    let folder = application + "/Contents/MacOS/"
+    guard path.hasPrefix(folder) else { return false }
+    let file = path.dropFirst(folder.count)
+    return !file.contains("/") && !crashWatchers.contains(String(file))
+  }
+
+  /// The first component that is a bundle of an application with something in it. A folder can be
+  /// called like one, as `com.example.app` often is.
+  private static func firstBundle(in parts: [Substring], from start: Int) -> Int? {
+    parts.indices.dropFirst(start).dropLast(2).first {
+      parts[$0].hasSuffix(".app") && parts[$0 + 1] == "Contents"
+    }
+  }
+}

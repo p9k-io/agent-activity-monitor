@@ -1,0 +1,326 @@
+/// Knows what programs are called and what they are for.
+///
+/// Everything it says is written down here. It asks nobody, so no name of a process ever leaves
+/// the Mac, and what it does not know it does not explain.
+public struct ProgramCatalog: Sendable {
+  /// One program, or one job of a program that has several.
+  public struct Entry: Sendable {
+    public let name: String
+    public let part: String?
+    /// What it is recognised by: the name of its file. For a script also the name of its package,
+    /// module or class.
+    public let files: [String]
+    /// When only one job of the program is meant, what has to stand on the command line for it:
+    /// the command given to the program, or the beginning of an option.
+    public let commands: Set<String>
+    /// Whether it may also be what an interpreter or a package runner was asked to run.
+    public let isScript: Bool
+    public let note: ProgramNote
+
+    init(
+      _ name: String, part: String? = nil, files: [String]? = nil, commands: Set<String> = [],
+      isScript: Bool = false, _ summary: String, busyWhen: String? = nil, lost: String? = nil,
+      startsAgain: String? = nil, stopCommand: String? = nil,
+      comesBack: ProgramNote.Return? = nil
+    ) {
+      self.name = name
+      self.part = part
+      self.files = files ?? [name]
+      self.commands = commands
+      self.isScript = isScript
+      note = ProgramNote(
+        summary, busyWhen: busyWhen, lost: lost, startsAgain: startsAgain,
+        stopCommand: stopCommand, comesBack: comesBack)
+    }
+  }
+
+  /// Command line tools that lie in an application without being part of it, by file name.
+  public static let commands: Set<String> = ["docker", "docker-compose", "docker-buildx", "cmux"]
+
+  /// Helpers that wait for the next command and lose nothing when they end before it, by
+  /// `Program.name`. Their own documentation says that the next command starts them again.
+  public static let idleHelpers: Set<String> = [
+    "MSBuild node", "VBCSCompiler", "Gradle daemon", "Kotlin daemon", "Bazel server",
+    "turbo daemon", "nx daemon", "adb server", "eslint_d", "git file watcher",
+  ]
+
+  public static let standard = ProgramCatalog(system: systemPrograms, developer: developerPrograms)
+
+  /// Programs of macOS. A file of the same name anywhere else is not one of them.
+  public let system: [Entry]
+  /// Helpers of developers, wherever they were installed.
+  public let developer: [Entry]
+
+  private let systemByFile: [String: Entry]
+  private let programs: [String: [Entry]]
+  private let scripts: [String: [Entry]]
+
+  init(system: [Entry], developer: [Entry]) {
+    self.system = system
+    self.developer = developer
+    systemByFile = Dictionary(
+      system.flatMap { entry in entry.files.map { ($0, entry) } },
+      uniquingKeysWith: { first, _ in first })
+    // An entry for one job is asked before the entry for the whole program.
+    let ordered = developer.filter { !$0.commands.isEmpty } + developer.filter(\.commands.isEmpty)
+    programs = Dictionary(
+      grouping: ordered.flatMap { entry in entry.files.map { ($0, entry) } }, by: \.0
+    ).mapValues { $0.map(\.1) }
+    scripts = programs.mapValues { $0.filter(\.isScript) }
+  }
+
+  public func program(of process: ProcessRecord) -> Program { identify(process).program }
+
+  /// What the catalogue says about a program it knows. Nil for a script nobody knows, because
+  /// what its interpreter does would say nothing about it.
+  public func note(on process: ProcessRecord) -> ProgramNote? { identify(process).note }
+
+  /// One sentence about a process: what the catalogue says, or else what its place tells. Nil
+  /// when that says nothing either.
+  public func sentence(
+    for process: ProcessRecord, belonging: Belonging, project: Project?
+  ) -> String? {
+    let identity = identify(process)
+    if let note = identity.note { return note.summary }
+    let name = identity.program.name
+    let path = process.executablePath
+    if SystemPlaces.application(of: path) != nil {
+      return Self.sentence(about: identity.program.part, of: name)
+    }
+    let reading = identity.reading
+    if let project = project ?? belonging.project, !Self.isTooWide(project) {
+      if let script = reading?.script?.path, SystemPlaces.lies(script, in: project.root) {
+        let isInstalled = CommandShape.isInstalled(script)
+        return "\(name), \(isInstalled ? "installed in" : "a script of") \(project.name)."
+      }
+      if reading?.interpreter == nil, SystemPlaces.lies(path, in: project.root) {
+        return
+          "A program \(CommandShape.isInstalled(path) ? "installed" : "built") in \(project.name)."
+      }
+    }
+    if let interpreter = reading?.interpreter { return programs[interpreter]?.first?.note.summary }
+    return process.isInDock ? Self.sentence(about: nil, of: name) : nil
+  }
+
+  private static func sentence(about part: String?, of application: String) -> String {
+    switch part.map(Role.init) {
+    case nil: "The application \(application) itself."
+    case .page: "Shows pages of \(application)."
+    case .graphics: "Draws what \(application) shows."
+    case .network: "Moves data between \(application) and the network."
+    default: "A helper of \(application)."
+    }
+  }
+
+  /// Nearly everything a person has lies in the home folder, so a Session that works right there
+  /// says nothing about a program below it.
+  private static func isTooWide(_ project: Project) -> Bool {
+    let parts = project.root.split(separator: "/")
+    return parts.count <= 2 && parts.first.map { $0 == "Users" } ?? true
+  }
+}
+
+// MARK: Telling what a process is
+
+extension ProgramCatalog {
+  private struct Identity {
+    var program: Program
+    var note: ProgramNote?
+    /// What the command line runs. Nil where the place alone told what the program is.
+    var reading: CommandShape.Reading?
+
+    init(name: String, part: String? = nil, recordedName: String? = nil, _ note: ProgramNote?) {
+      program = Program(name: name, part: part, recordedName: recordedName ?? name)
+      self.note = note
+    }
+
+    init(_ entry: Entry, part: String? = nil) {
+      self.init(name: entry.name, part: part ?? entry.part, entry.note)
+    }
+  }
+
+  /// What a helper of a browser, or of an application built like one, does for it.
+  private enum Role: String {
+    case page, graphics, network, helper
+
+    init?(of process: ProcessRecord) {
+      let name = process.name
+      if let type = process.arguments.first(where: { $0.hasPrefix("--type=") }) {
+        self = Self.chromium(type, process.arguments)
+      } else if name.hasPrefix(Self.webKit) {
+        self = Self.webKit(name.dropFirst(Self.webKit.count))
+      } else if name.hasSuffix("Renderer)") {
+        self = .page
+      } else if name.hasSuffix("GPU)") {
+        self = .graphics
+      } else if name.containsBytes(of: " Helper") || name == "plugin-container" {
+        self = Self.firefox(process.arguments.last)
+      } else {
+        return nil
+      }
+    }
+
+    private static func chromium(_ type: String, _ arguments: [String]) -> Role {
+      switch type {
+      case "--type=renderer": .page
+      case "--type=gpu-process": .graphics
+      default:
+        arguments.contains("--utility-sub-type=network.mojom.NetworkService") ? .network : .helper
+      }
+    }
+
+    /// Firefox names the job in the last argument.
+    private static func firefox(_ job: String?) -> Role {
+      switch job {
+      case "tab": .page
+      case "gpu": .graphics
+      case "socket": .network
+      default: .helper
+      }
+    }
+
+    private static let webKit = "com.apple.WebKit."
+
+    private static func webKit(_ job: Substring) -> Role {
+      if job.hasPrefix("WebContent") { return .page }
+      if job.hasPrefix("GPU") { return .graphics }
+      return job.hasPrefix("Networking") ? .network : .helper
+    }
+  }
+
+  private func identify(_ process: ProcessRecord) -> Identity {
+    let path = process.executablePath
+    if let application = SystemPlaces.application(of: path) {
+      return identify(process, partOf: application)
+    }
+    if let browser = testBrowser(process) { return browser }
+    if SystemPlaces.isPartOfMacOS(path), let entry = systemByFile[process.name] {
+      return Identity(entry)
+    }
+    let shape = CommandShape(process)
+    let reading = shape.reading
+    var identity =
+      if let interpreter = reading.interpreter {
+        identify(shape, runBy: interpreter, reading)
+      } else {
+        identify(shape, itself: reading)
+      }
+    identity.reading = reading
+    return identity
+  }
+
+  private func identify(_ shape: CommandShape, itself reading: CommandShape.Reading) -> Identity {
+    let name = Self.name(ofFile: shape.process.executablePath)
+    if let entry = entry(for: [name], in: programs, reading) {
+      return Identity(entry, part: Self.containerCommand(entry, reading))
+    }
+    // These are recognised by a rule and not by a name.
+    if shape.matches(ProcessClassifier.simulator) { return Identity(name: name, Self.simulated) }
+    return Identity(name: name, shape.matches(ProcessClassifier.mcpServer) ? Self.mcpServer : nil)
+  }
+
+  private func identify(_ process: ProcessRecord, partOf application: String) -> Identity {
+    let path = process.executablePath
+    let file = process.name
+    let bundle = application.split(separator: "/").last.map(String.init) ?? application
+    let folder = String(bundle.dropLast(".app".count))
+    // People keep several versions of Xcode and tell them apart by their folders.
+    let isXcode = folder.hasPrefix("Xcode") && folder.dropFirst(5).first?.isLetter != true
+    let own = programs[isXcode ? "Xcode.app" : bundle]?.first
+    let name = isXcode ? folder : own?.name ?? folder
+    func identity(_ part: String?, _ note: ProgramNote? = nil) -> Identity {
+      Identity(name: name, part: part, note)
+    }
+
+    let isNamesake = file == name || file == folder
+    // A tool the application brought along. An interpreter tells nothing but what it is part of.
+    if !isNamesake, programs[file] != nil,
+      CommandGrammar.of(CommandGrammar.family(of: file)) == nil,
+      let known = entry(for: [file], in: programs, CommandShape(process).reading)
+    {
+      let isSame = known.name == name || file.lowercased() == name.lowercased()
+      return identity(known.part ?? (isSame ? nil : file), known.note)
+    }
+    if let role = Role(of: process) { return identity(role.rawValue) }
+    guard isNamesake || SystemPlaces.isMainFile(path, of: application) else {
+      return identity(file)
+    }
+    return identity(nil, SystemPlaces.isPartOfMacOS(path) ? systemByFile[file]?.note : own?.note)
+  }
+
+  private func identify(
+    _ shape: CommandShape, runBy interpreter: String, _ reading: CommandShape.Reading
+  ) -> Identity {
+    let itself = programs[interpreter]?.first
+    let recordedName = itself?.name ?? interpreter
+    guard let script = reading.script else { return Identity(name: recordedName, itself?.note) }
+    if let entry = entry(for: script.keys, in: scripts, reading) { return Identity(entry) }
+    if shape.matches(ProcessClassifier.mcpServer) {
+      return Identity(name: script.name, recordedName: Self.mcpServerName, Self.mcpServer)
+    }
+    return Identity(name: script.name, recordedName: recordedName, nil)
+  }
+
+  private func testBrowser(_ process: ProcessRecord) -> Identity? {
+    let path = process.executablePath
+    // Other tools of the test lie there too, such as the one that records videos.
+    guard SystemPlaces.isTestBrowser(path),
+      [".app/Contents/", ".xpc/Contents/", "headless"].contains(where: path.contains),
+      let entry = programs[path.contains("/ms-playwright/") ? "ms-playwright" : "puppeteer"]?.first
+    else { return nil }
+    return Identity(entry, part: Role(of: process)?.rawValue)
+  }
+
+  private func entry(
+    for keys: [String], in entries: [String: [Entry]], _ reading: CommandShape.Reading
+  ) -> Entry? {
+    for key in keys {
+      if let entry = entries[key]?.first(where: { $0.does(reading) }) { return entry }
+    }
+    return nil
+  }
+
+  /// What a container command does, from a closed list. Anything else on its command line may be
+  /// the name of something a person made.
+  private static func containerCommand(_ entry: Entry, _ reading: CommandShape.Reading) -> String? {
+    guard containerPrograms.contains(entry.name) else { return nil }
+    return reading.command(
+      among: ["build", "bake", "compose", "exec", "run", "pull", "push"],
+      passing: ["buildx", "builder", "container", "image"])
+  }
+
+  // MARK: Files
+
+  private static func name(ofFile path: String) -> String {
+    guard path.hasPrefix("/") else { return name(inTitle: path) }
+    let parts = path.split(separator: "/")
+    guard let name = parts.last else { return path }
+    // An updater keeps every version in a file of its own: `claude/versions/2.1.0`.
+    guard isVersion(name) else { return String(name) }
+    let owner = parts.last { !isVersion($0) && !["versions", "bin", "releases"].contains($0) }
+    return String(owner ?? name)
+  }
+
+  /// Of another user's process sometimes only the title is known, and anything can follow the name
+  /// in it: `postgres: checkpointer`, `next-server (v16.1.0)`.
+  private static func name(inTitle title: String) -> String {
+    let name = title.prefix { !":([".contains($0) }.split(separator: "/").last ?? title[...]
+    return String(name.hasSuffix(" ") ? name.dropLast() : name)
+  }
+
+  private static func isVersion(_ name: Substring) -> Bool {
+    let parts = name.split(separator: ".", maxSplits: 1)
+    return parts.count == 2 && parts[0].allSatisfy(\.isNumber) && parts[1].first?.isNumber == true
+  }
+}
+
+extension ProgramCatalog.Entry {
+  /// Whether the command line asks for the job this entry is about.
+  fileprivate func does(_ reading: CommandShape.Reading) -> Bool {
+    guard !commands.isEmpty else { return true }
+    return reading.command(among: commands) != nil
+      || commands.contains {
+        ($0.hasPrefix("-") || $0.hasPrefix("/")) && reading.hasArgument(startingWith: $0)
+      }
+  }
+}
