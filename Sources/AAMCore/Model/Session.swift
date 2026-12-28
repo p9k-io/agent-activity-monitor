@@ -60,10 +60,13 @@ public struct Project: Hashable, Sendable, Codable, Identifiable {
 public struct OtherConversation: Sendable, Hashable {
   public let id: SessionID
   public let title: String?
+  /// The command that opens it again.
+  public let resumeCommand: String?
 
-  public init(id: SessionID, title: String?) {
+  public init(id: SessionID, title: String?, resumeCommand: String? = nil) {
     self.id = id
     self.title = title
+    self.resumeCommand = resumeCommand
   }
 }
 

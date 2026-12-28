@@ -9,6 +9,12 @@ import IOKit.pwr_mgt
 //                                          itself with /bin/sleep <seconds>
 //   aam-test-helper ignore-term <seconds>  waits, ignoring a polite request to end
 //   aam-test-helper tree <seconds>         starts a copy of itself that sleeps, then waits
+//   aam-test-helper run <path>             the same with the copy that lies there, in the mode
+//                                          `tree`, for half a minute
+//   aam-test-helper supervise <seconds>    starts a copy of itself that sleeps, and ends when
+//                                          that one has
+//   aam-test-helper tidy-up <seconds>      leads a process group, waits, and when it is asked to
+//                                          end starts a copy of itself that sleeps before it does
 //   aam-test-helper burn <milliseconds>    uses that much CPU time and prints how much it was,
 //                                          in microseconds
 //
@@ -38,10 +44,12 @@ import IOKit.pwr_mgt
 
 let megabyte = 1 << 20
 
-/// Starts a copy of this process.
-func start(_ mode: String, _ argument: some CustomStringConvertible) -> pid_t {
+/// Starts a copy of this process, or the one that lies at `path`.
+func start(
+  _ mode: String, _ argument: some CustomStringConvertible,
+  at path: String = CommandLine.arguments[0]
+) -> pid_t {
   var child: pid_t = 0
-  let path = CommandLine.arguments[0]
   let arguments: [UnsafeMutablePointer<CChar>?] = [
     strdup(path), strdup(mode), strdup(argument.description), nil,
   ]
@@ -88,6 +96,11 @@ if arguments.count == 2, arguments[0] == "keep-awake" {
   workWhenAsked { askToStayAwake(arguments[1]) }
   exit(0)
 }
+if arguments.count == 2, arguments[0] == "run" {
+  _ = start("tree", 30, at: arguments[1])
+  sleep(30)
+  exit(0)
+}
 guard arguments.count == 2, let amount = UInt32(arguments[1]) else {
   fputs("usage: aam-test-helper <mode> <argument>\n", stderr)
   exit(64)
@@ -108,6 +121,23 @@ case "ignore-term":
 case "tree":
   _ = start("sleep", amount)
   sleep(amount)
+case "supervise":
+  waitpid(start("sleep", amount), nil, 0)
+case "tidy-up":
+  setpgid(0, 0)
+  // It hears of the request although it ignores it. That comes last, so that a test can tell by
+  // it that somebody listens.
+  let queue = kqueue()
+  var request = kevent(
+    ident: UInt(SIGTERM), filter: Int16(EVFILT_SIGNAL), flags: UInt16(EV_ADD), fflags: 0, data: 0,
+    udata: nil)
+  kevent(queue, &request, 1, nil, 0, nil)
+  signal(SIGTERM, SIG_IGN)
+  var limit = timespec(tv_sec: Int(amount), tv_nsec: 0)
+  guard kevent(queue, nil, 0, &request, 1, &limit) == 1 else { exit(0) }
+  // What it starts is to end when it is asked to.
+  signal(SIGTERM, SIG_DFL)
+  _ = start("sleep", amount)
 case "burn":
   var steps = 0
   while usedCPUTime() < Int(amount) * 1000 {

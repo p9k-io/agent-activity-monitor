@@ -72,6 +72,12 @@ extension String {
     let hasCapital = prefix { $0 != " " }.contains(where: \.isUppercase)
     return (hasCapital ? String(prefix(1)) : prefix(1).uppercased()) + dropFirst() + "."
   }
+
+  /// A sentence the way it goes on after a colon. Only an article loses its capital letter:
+  /// whatever else these sentences begin with is a name.
+  var afterColon: String {
+    ["A ", "An ", "The "].contains(where: hasPrefix) ? prefix(1).lowercased() + dropFirst() : self
+  }
 }
 
 extension StaleFinding.Kind {
@@ -144,6 +150,8 @@ extension CleanupPlan.Reason {
     case .protected: "it must never be ended"
     case .zombie: "it has ended already and waits to be collected by its parent"
     case .unattributed: "it belongs to no Project or Session"
+    case .sharedEngine: "other Sessions work in it, so it can only be ended by itself"
+    case .notAllowedHere: "this run of the app was told to leave it alone"
     }
   }
 }
@@ -176,6 +184,9 @@ extension HarnessID {
 extension Engine {
   /// What it is called where it stands for everything it runs.
   public var title: String { "\(harness.label) \(comesBack ? "service" : "server")" }
+
+  /// The same in a sentence: "the shared OpenCode service".
+  var phrase: String { comesBack ? "the shared \(title)" : "the \(title)" }
 }
 
 extension Session {
@@ -185,6 +196,14 @@ extension Session {
     if let title { return title }
     return id.harness == .openCode && resumeCommand == nil
       ? "\(id.harness.label) window" : project.name
+  }
+
+  /// Why nobody can end the Session as a whole. Nil when it has a window that can be closed.
+  public var cannotEndReason: String? {
+    guard !ownsRoot else { return nil }
+    return isOpenInApp
+      ? "It is open in the \(id.harness.label) application. Close it there."
+      : "It has no window to close. What runs for it can be ended on its own."
   }
 
   /// Why no command reopens the Session. Nil when one does.

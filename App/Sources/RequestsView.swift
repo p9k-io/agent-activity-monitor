@@ -60,7 +60,7 @@ private struct PendingRow: View {
       Spacer()
       Button("Deny") { model.deny(request) }
         .accessibilityIdentifier("request.deny")
-      Button("Review…") { model.propose { $0.answering(request) } }
+      Button("Review…") { model.propose(.request(request.id)) }
         .accessibilityIdentifier("request.review")
     }
     .padding(.vertical, 2)

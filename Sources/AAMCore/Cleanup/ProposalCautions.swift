@@ -1,0 +1,305 @@
+import Foundation
+
+/// What a person has to be told before they say yes to a Cleanup.
+///
+/// It goes by the same facts as the Verdict. Whatever speaks against ending something there is a
+/// caution here, so that the two never say the opposite.
+struct ProposalCautions {
+  let draft: ProposalDraft
+  let sessions: ConcernedSessions
+  /// The command that stops a virtual machine in order, when there is one to offer.
+  let command: String?
+  let look: LookIndex
+  let judged: JudgedFindings
+
+  init(
+    _ draft: ProposalDraft, sessions: ConcernedSessions, command: String?, look: LookIndex,
+    judged: JudgedFindings
+  ) {
+    self.draft = draft
+    self.sessions = sessions
+    self.command = command
+    self.look = look
+    self.judged = judged
+  }
+
+  /// What a person should know most comes first, and what nobody knows comes last.
+  var all: [Caution] {
+    let cautions =
+      draft.parts.compactMap(noLongerStale) + disturbed + kept + pages + machines
+      + containerCommands + applications + awake + appInside + alsoEnding + stubborn + returning
+      + unknown
+    // Two processes of one name can give the same.
+    var given: Set<Caution> = []
+    return cautions.filter { given.insert($0).inserted }
+  }
+
+  /// Whom it disturbs. An engine always works for somebody and has clients, so for that it is one
+  /// sentence about all of them: whoever agrees to that agrees whatever they do in the meantime.
+  private var disturbed: [Caution] {
+    if let (engine, endsWithTools) = draft.engine {
+      return serves(engine, endingTools: endsWithTools) + ofGuests
+    }
+    return ofEndingSessions + ofLostWindows + draft.parts.compactMap(doing) + clients
+      + olderCopies + ofOthers + ofSessionsThatGoOn + ofEngines
+  }
+
+  private var unknown: [Caution] {
+    draft.parts.compactMap(unwatched) + (draft.engine == nil ? unknownClients : [])
+      + unknownAwake
+  }
+
+  // MARK: What it does and who uses it
+
+  /// What a person has asked for because it was Stale, and is not any more.
+  private func noLongerStale(_ part: ProposalDraft.Part) -> Caution? {
+    guard part.cause == .noLongerStale else { return nil }
+    let date = doing(part) == nil ? lastWork(in: part)?.date : nil
+    let worked = date.map { date in
+      let isRecent = look.now.timeIntervalSince(date) < 3600
+      return " It worked "
+        + (isRecent
+          ? Format.minutes(from: date, to: look.now) : Format.span(from: date, to: look.now))
+        + " ago."
+    }
+    return Caution(
+      key: "notStale:\(part.key)",
+      text: "\"\(part.name)\" no longer counts as Stale." + (worked ?? ""))
+  }
+
+  /// What of it counts for what it does. A Session that ends in the middle of its work says so
+  /// itself.
+  private func workers(in part: ProposalDraft.Part) -> [ProcessRecord] {
+    part.members.filter { process in
+      !sessions.closing.contains { group in
+        [.working, .background].contains(group.session.state)
+          && look.place(of: process)?.session?.id == group.id
+      }
+    }
+  }
+
+  /// Who of it worked last, as far as anybody saw.
+  private func lastWork(in part: ProposalDraft.Part) -> (process: ProcessRecord, date: Date)? {
+    workers(in: part).compactMap { process in
+      look.work(of: [process]).seenWorkingAt.map { (process: process, date: $0) }
+    }.max { $0.date < $1.date }
+  }
+
+  /// What works right now, or did a few minutes ago.
+  private func doing(_ part: ProposalDraft.Part) -> Caution? {
+    let members = workers(in: part)
+    // What works in a machine is what its application does.
+    let working = (members + members.flatMap(look.machines)).filter {
+      look.work(of: [$0]).isWorking
+    }
+    if !working.isEmpty {
+      return Caution(
+        key: "busy:\(part.key)",
+        text: "\(names(of: working)) \(working.count == 1 ? "is" : "are") working right now.")
+    }
+    if let text = part.tops.lazy.compactMap(scheduledWork).first {
+      return Caution(key: "busy:\(part.key)", text: text)
+    }
+    guard part.cause != .noLongerStale, let last = lastWork(in: part),
+      !RecentWork.isLongEnough(since: last.date, now: look.now)
+    else { return nil }
+    return Caution(
+      key: "recent:\(part.key)",
+      text: "\(look.names.program(of: last.process).name) worked "
+        + "\(Format.minutes(from: last.date, to: look.now)) ago.")
+  }
+
+  /// What runs on a schedule may be at work without using the CPU. What is Stale is so in spite
+  /// of that.
+  private func scheduledWork(_ process: ProcessRecord) -> String? {
+    judged.isStale(process)
+      ? nil : VerdictRules.scheduledWork(of: JudgedProcess(process, in: look, findings: judged))
+  }
+
+  /// Whether anybody can tell that something Stale does not work any more.
+  private func unwatched(_ part: ProposalDraft.Part) -> Caution? {
+    guard part.cause == .stale else { return nil }
+    let work = look.work(of: part.members)
+    let key = "unwatched:\(part.key)"
+    if work.hasUnwatched {
+      return Caution(key: key, text: "Nobody has watched whether \"\(part.name)\" still works.")
+    }
+    return work.tooBriefly.map {
+      Caution(key: key, text: "The app has watched \"\(part.name)\" for \($0).")
+    }
+  }
+
+  private var ending: [ProcessRecord] { draft.plan.ending }
+  private var pids: Set<Int32> { Set(ending.map(\.pid)) }
+
+  /// Everybody who is connected to something that ends and does not end with it.
+  private var clients: [Caution] {
+    var clients = look.clients(of: pids).known
+    // A client that can go as well is no reason to keep what it uses.
+    if draft.isAboutFindings { clients.pids = clients.pids.filter { !judged.canGo($0) } }
+    var cautions = clients.pids.sorted().compactMap(look.tree.process).map { client in
+      let name = look.names.program(of: client).name
+      return Caution(key: "client:\(name)", text: "\(name) is connected to it.")
+    }
+    if clients.unknown > 0 || clients.pids.contains(where: { look.tree.process($0) == nil }) {
+      cautions.append(
+        Caution(key: "client:", text: "Something on this Mac is connected to it."))
+    }
+    if clients.outsideThisMac > 0 {
+      cautions.append(
+        Caution(key: "outside", text: "Something outside this Mac is connected to it."))
+    }
+    return cautions
+  }
+
+  private var unknownClients: [Caution] {
+    look.clients(of: pids).isComplete
+      ? []
+      : [Caution(key: "clientsUnknown", text: "macOS does not say who is connected to it.")]
+  }
+
+  /// Which copy of a server its Session still talks to cannot be seen from outside. When the newer
+  /// one ends as well, nobody misses the older one.
+  private var olderCopies: [Caution] {
+    judged.findings(with: draft.parts.flatMap(\.tops)).compactMap { finding in
+      guard case .olderDuplicate(let newest) = finding.reason, !pids.contains(newest)
+      else { return nil }
+      return Caution(
+        key: "duplicate:\(newest)",
+        text: "A newer copy of \"\(finding.title)\" runs in the same Session, so the older one is "
+          + "probably left behind. If the Session still uses it, what it offers stops working "
+          + "there.")
+    }
+  }
+
+  // MARK: What it holds
+
+  /// What a person has chosen to keep, by itself or together with the rest of what was found with
+  /// it.
+  private var kept: [Caution] {
+    let kept = judged.kept(with: ending).union(ending.map(\.key)).intersection(look.kept)
+    return look.facts.kept.filter { kept.contains($0.key) }.map {
+      Caution(key: "kept:\($0.name)", text: "You chose to keep \($0.name).")
+    }
+  }
+
+  private var pages: [Caution] {
+    guard case .pages = draft.group else { return [] }
+    return [
+      Caution(
+        key: "pages",
+        text: "The pages go blank or load again, depending on the application. "
+          + "What was typed into a page and not saved is lost.")
+    ]
+  }
+
+  /// Nobody can see from outside what works in a virtual machine.
+  private var machines: [Caution] {
+    let stopped = draft.plan.targets.filter(look.stopsMachine)
+    let left = draft.plan.applications.compactMap(look.running).flatMap(look.machines)
+    let concerned = stopped.isEmpty ? left : stopped
+    guard !concerned.isEmpty else { return [] }
+    let what =
+      concerned.contains(where: look.isForContainers)
+      ? "Every container and image build inside it stops"
+      : "Everything that runs in the virtual machine stops"
+    let how =
+      stopped.isEmpty
+      ? "." : " at once, as in a power cut." + (command == nil ? "" : " This stops it in order:")
+    return [Caution(key: "containers", text: what + how)]
+  }
+
+  private var containerCommands: [Caution] {
+    ending.contains { look.kind(of: $0) == .container }
+      ? [
+        Caution(
+          key: "containerCommand",
+          text: "It runs a container, and nobody can tell whether something uses that.")
+      ] : []
+  }
+
+  /// The applications among it. Nobody asks them when a simulator is shut down around them.
+  private var applications: [Caution] {
+    guard draft.means == .endProcesses else { return [] }
+    return draft.plan.applications.filter { $0 != draft.namedApplication }
+      .compactMap(look.running).map {
+        let name = look.names.program(of: $0).name
+        return Caution(
+          key: "application:\(name)",
+          text: "\(name) is asked to quit, as with ⌘Q. If it stays, so does what it started.")
+      }
+  }
+
+  /// What is not Stale and ends with what is. A Session that ends and an application have said so
+  /// themselves.
+  private var alsoEnding: [Caution] {
+    guard draft.isAboutFindings else { return [] }
+    let told = Set(draft.asked + draft.plan.applications + draft.plan.leftToApplications.map(\.key))
+    let closing = Set(sessions.closing.map(\.id))
+    return ending.filter { process in
+      !told.contains(process.key) && !judged.canGo(process.pid)
+        && look.place(of: process)?.session.map { closing.contains($0.id) } != true
+    }.map { process in
+      let name = look.names.program(of: process).name
+      return Caution(key: "alsoEnds:\(name)", text: "\(name) runs in it and ends too.")
+    }
+  }
+
+  private var appInside: [Caution] {
+    draft.isAboutFindings && draft.asked.contains { look.planner.holdsApp($0.pid) }
+      ? [
+        Caution(
+          key: "app", text: "Agent Activity Monitor runs in it, so that part is left alone.")
+      ] : []
+  }
+
+  private var awake: [Caution] {
+    look.facts.keepAwake?.isDisjoint(with: pids) == false
+      ? [Caution(key: "awake", text: "It keeps this Mac awake.")] : []
+  }
+
+  private var unknownAwake: [Caution] {
+    draft.isAboutFindings && look.facts.keepAwake == nil
+      ? [
+        Caution(
+          key: "awakeUnknown", text: "macOS does not say whether it keeps this Mac awake.")
+      ] : []
+  }
+
+  // MARK: How it ends
+
+  private var stubborn: [Caution] {
+    let count = draft.plan.targets.count(where: \.ignoresPoliteRequest)
+    guard count > 0, draft.means == .endProcesses else { return [] }
+    let who = draft.plan.targets.count == 1 ? "It" : "\(count) of these processes"
+    return [
+      Caution(
+        key: "stubborn",
+        text: "\(who) may ignore the request to exit. What still runs after "
+          + "\(CleanupProposal.patience.components.seconds) seconds is ended by force.")
+    ]
+  }
+
+  /// Whoever starts it again. What the system runs for somebody has its own words for that.
+  private var returning: [Caution] {
+    guard draft.group == nil else { return [] }
+    return draft.parts.flatMap(\.tops).compactMap { process in
+      let verdict = VerdictRules.verdict(on: JudgedProcess(process, in: look, findings: judged))
+      return verdict.kind == .comesBack
+        ? Caution(key: "comesBack", text: "It comes back: \(verdict.reason.afterColon)") : nil
+    }
+  }
+
+  // MARK: Wording
+
+  /// A few of some processes by their names, those a person knows best first.
+  func names(of processes: [ProcessRecord]) -> String {
+    var names: [String] = []
+    let isKnown = Dictionary(grouping: processes) { look.kind(of: $0) != .other }
+    for process in (isKnown[true] ?? []) + (isKnown[false] ?? []) {
+      let name = look.names.program(of: process).name
+      if !names.contains(name) { names.append(name) }
+    }
+    return Listing.text(names.prefix(2), of: processes.count)
+  }
+}

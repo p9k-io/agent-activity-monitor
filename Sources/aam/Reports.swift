@@ -280,6 +280,8 @@ struct RequestRow: Encodable {
   let id: String
   let createdAt: Date
   let requester: String?
+  /// The Harness in whose engine it was filed, where nobody can tell the Session.
+  let engine: String?
   let reason: String
   let pids: [Int32]
   let status: String
@@ -292,6 +294,7 @@ struct RequestRow: Encodable {
     id = request.id
     createdAt = request.createdAt
     requester = request.requester?.description
+    engine = request.engine?.rawValue
     reason = request.reason
     pids = request.targets.map(\.pid)
     status = request.status.rawValue

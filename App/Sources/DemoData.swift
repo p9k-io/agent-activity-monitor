@@ -212,7 +212,9 @@
         },
         findings: StalenessRules().findings(
           in: observation, memory: memory, launch: LaunchState(readAt: now), now: now),
-        facts: MachineFacts(inducedLoad: load, launch: LaunchState(readAt: now)),
+        facts: MachineFacts(
+          inducedLoad: load, sockets: SocketTable(), launch: LaunchState(readAt: now),
+          keepAwake: []),
         machine: recent.last,
         recent: recent,
         overload: nil)

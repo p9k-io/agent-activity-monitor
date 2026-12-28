@@ -23,7 +23,9 @@ struct OpenCodeOtherConversationTests {
   func after(_ seconds: Double) -> Date { epoch.addingTimeInterval(seconds) }
 
   func other(_ id: String, _ title: String? = nil) -> OtherConversation {
-    OtherConversation(id: SessionID(harness: .openCode, value: id), title: title)
+    OtherConversation(
+      id: SessionID(harness: .openCode, value: id), title: title,
+      resumeCommand: "opencode --session \(id)")
   }
 
   // MARK: Which one
@@ -43,6 +45,22 @@ struct OpenCodeOtherConversationTests {
       #expect(session.lastActivityAt == after(300))
       #expect(session.resumeCommand == "opencode --session ses_a")
     }
+  }
+
+  /// Nobody can tell which of the two was on the screen, so a person needs the way back to both.
+  @Test func `either is opened again the way the window was`() throws {
+    try home.add("ses_b", busy: 400, idle: 500)
+    let window = Scene.window(10, ["--session", "ses_a", "--auto"], at: 100)
+
+    let session = try #require(scene.read([window]).sessions.first)
+
+    #expect(session.resumeCommand == "opencode --session ses_a --auto")
+    #expect(session.mayShow?.resumeCommand == "opencode --session ses_b --auto")
+
+    try home.add("ses_c; rm -rf ~", busy: 600, idle: 700)
+    let odd = try #require(scene.read([window]).sessions.first?.mayShow)
+    #expect(odd.id.value == "ses_c; rm -rf ~")
+    #expect(odd.resumeCommand == nil)
   }
 
   @Test func `the last of several is meant`() throws {

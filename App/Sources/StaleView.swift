@@ -36,9 +36,11 @@ struct StaleView: View {
           }
           .foregroundStyle(.secondary)
           Spacer()
-          Button("Clean Up All…") { model.propose { $0.cleaningUp(model.cleanableTogether) } }
-            .disabled(model.cleanableTogether.isEmpty)
-            .accessibilityIdentifier("stale.clean-up-all")
+          Button("Clean Up All…") {
+            model.propose(.findings(model.cleanableTogether.map(FindingReference.init)))
+          }
+          .disabled(model.cleanableTogether.isEmpty)
+          .accessibilityIdentifier("stale.clean-up-all")
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
@@ -79,7 +81,7 @@ private struct FindingRow: View {
         .monospacedDigit()
         .foregroundStyle(.secondary)
         .frame(width: 36, alignment: .trailing)
-      Button("Clean Up…") { model.propose { $0.cleaningUp([finding]) } }
+      Button("Clean Up…") { model.propose(.findings([FindingReference(finding)])) }
         .buttonStyle(.link)
         .disabled(!finding.canCleanUp)
         .opacity(finding.canCleanUp ? 1 : 0)

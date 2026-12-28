@@ -18,12 +18,27 @@ public final class Store: @unchecked Sendable {
   /// Where the store lives: the path in `AAM_STORE` when it is set, otherwise the app's folder
   /// in Application Support.
   public static var defaultURL: URL {
-    if let path = ProcessInfo.processInfo.environment["AAM_STORE"], !path.isEmpty {
+    if let path = chosenPath(in: ProcessInfo.processInfo.environment) {
       return URL(fileURLWithPath: path)
     }
     return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
       .appendingPathComponent("io.p9k.agent-activity-monitor", isDirectory: true)
       .appendingPathComponent("aam.sqlite")
+  }
+
+  /// The settings that go with the store, by the name of their suite. Nil for those of the
+  /// installed app.
+  ///
+  /// A build somebody tries out runs with a store somewhere else. What is switched on there must
+  /// not be switched on in the installed app, which looks after real work.
+  public static func settingsSuite(
+    environment: [String: String] = ProcessInfo.processInfo.environment
+  ) -> String? {
+    chosenPath(in: environment) == nil ? nil : "io.p9k.agent-activity-monitor.scratch"
+  }
+
+  private static func chosenPath(in environment: [String: String]) -> String? {
+    environment["AAM_STORE"].flatMap { $0.isEmpty ? nil : $0 }
   }
 
   public init(url: URL) throws {

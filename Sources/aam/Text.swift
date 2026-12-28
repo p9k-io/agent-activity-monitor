@@ -156,7 +156,8 @@ extension RequestsReport {
       requests.map { row in
         [
           row.id, row.status, "\(age(of: row.createdAt, now: now)) ago",
-          row.requester ?? "-", String(row.pids.count), row.outcome?.text ?? "-",
+          row.requester ?? row.engine.map { "\($0) service" } ?? "-", String(row.pids.count),
+          row.outcome?.text ?? "-",
           row.reason.isEmpty ? "-" : row.reason,
         ]
       })

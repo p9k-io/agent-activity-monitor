@@ -17,15 +17,38 @@ struct CleanupProposerTests {
       lastActivity: epoch.addingTimeInterval(-7200), resume: resume)
   }
 
+  /// Nothing has worked for three hours, and nobody is connected with anybody.
   func proposer(
-    _ processes: [ProcessRecord], sessions: [Session] = [], protected: Set<Int32> = []
+    _ processes: [ProcessRecord], sessions: [Session] = [], protected: Set<Int32> = [],
+    findings: [StaleFinding] = [], groups: [LoadGroup] = [], requests: [CleanupRequest] = []
   ) -> CleanupProposer {
-    let snapshot = Snapshot(takenAt: epoch, processes: processes)
-    let reading = Reading(
-      snapshot: snapshot, sessions: sessions,
-      inventory: Attributor().inventory(of: snapshot, sessions: sessions, memory: .empty))
+    var memory = Memory.empty
+    for process in processes {
+      memory.activity[process.key] = Memory.Activity(
+        lastBusyAt: epoch.addingTimeInterval(-3 * 3600), isExact: true)
+    }
     return CleanupProposer(
-      reading: reading, planner: CleanupPlanner(ownUser: 501, protected: protected))
+      reading: .of(processes, sessions: sessions),
+      planner: CleanupPlanner(ownUser: 501, protected: protected), memory: memory,
+      findings: findings, groups: groups, requests: requests,
+      facts: MachineFacts(sockets: SocketTable(), keepAwake: []))
+  }
+
+  /// What is proposed for these findings together.
+  func cleaningUp(
+    _ findings: [StaleFinding], among processes: [ProcessRecord], sessions: [Session] = []
+  ) -> CleanupProposal? {
+    proposer(processes, sessions: sessions, findings: findings)
+      .proposal(for: .findings(findings.map(FindingReference.init)))
+  }
+
+  /// What a person has to know when something ends that this Session has started.
+  static let mayContinue = Caution(
+    key: "mayContinue:claude-code:s1",
+    text: "The Session \"fix the build\" started it and may go on working when it ends.")
+
+  func ending(_ group: LoadGroup, among processes: [ProcessRecord]) -> CleanupProposal? {
+    proposer(processes, groups: [group]).proposal(for: .group(group.id))
   }
 
   func finding(
@@ -42,7 +65,7 @@ struct CleanupProposerTests {
   @Test func `ending a Session ends everything attributed to it and nothing else`() throws {
     let proposal = try #require(
       proposer([root, server, worker, bystander], sessions: [session()])
-        .ending(session().id))
+        .proposal(for: .session(session().id)))
 
     #expect(proposal.title == "End the Session \"fix the build\"?")
     #expect(proposal.message == "Claude Code in alpha. Last active 2h 0m ago.")
@@ -68,7 +91,8 @@ struct CleanupProposerTests {
     let worker = ProcessRecord.make(102, parent: 101, path: "/opt/bin/esbuild", rss: 30)
 
     let proposal = try #require(
-      proposer([root, server, worker], sessions: [session()]).ending(session().id))
+      proposer([root, server, worker], sessions: [session()])
+        .proposal(for: .session(session().id)))
 
     #expect(proposal.memoryBytes == 500)
   }
@@ -76,7 +100,8 @@ struct CleanupProposerTests {
   @Test func `a Session without a title is called by its Project`() throws {
     let untitled = session(title: nil)
 
-    let proposal = try #require(proposer([root], sessions: [untitled]).ending(untitled.id))
+    let proposal = try #require(
+      proposer([root], sessions: [untitled]).proposal(for: .session(untitled.id)))
 
     #expect(proposal.title == "End the Session \"alpha\"?")
   }
@@ -84,7 +109,8 @@ struct CleanupProposerTests {
   @Test func `ending a Session offers the command that reopens it`() throws {
     let resumable = session(resume: "claude --resume s1")
 
-    let proposal = try #require(proposer([root], sessions: [resumable]).ending(resumable.id))
+    let proposal = try #require(
+      proposer([root], sessions: [resumable]).proposal(for: .session(resumable.id)))
 
     #expect(
       proposal.resume == [
@@ -107,30 +133,33 @@ struct CleanupProposerTests {
   {
     let busy = session(state)
 
-    let proposal = try #require(proposer([root], sessions: [busy]).ending(busy.id))
+    let proposal = try #require(
+      proposer([root], sessions: [busy]).proposal(for: .session(busy.id)))
 
-    #expect(proposal.cautions == [caution])
+    #expect(proposal.cautions.map(\.text) == [caution])
   }
 
   @Test func `a working Session is not described by when it was last active`() throws {
     let busy = session(.working)
 
-    let proposal = try #require(proposer([root], sessions: [busy]).ending(busy.id))
+    let proposal = try #require(
+      proposer([root], sessions: [busy]).proposal(for: .session(busy.id)))
 
     #expect(proposal.message == "Claude Code in alpha.")
   }
 
   @Test func `there is nothing to propose for a Session that is not there`() {
-    #expect(proposer([bystander]).ending(session().id) == nil)
+    #expect(proposer([bystander]).proposal(for: .session(session().id)) == nil)
   }
 
   @Test func `what must not be ended is listed as left alone`() throws {
+    let foreign = ProcessRecord.make(101, parent: 100, path: "/opt/bin/sudo", user: 0)
     let proposal = try #require(
-      proposer([root, server, worker], sessions: [session()], protected: [100])
-        .ending(session().id))
+      proposer([root, foreign, worker], sessions: [session()])
+        .proposal(for: .session(session().id)))
 
-    #expect(proposal.refused == [CleanupPlan.Refusal(process: root.key, reason: .protected)])
-    #expect(proposal.targets.map(\.process.pid) == [101, 102])
+    #expect(proposal.refused == [CleanupPlan.Refusal(process: foreign.key, reason: .notYours)])
+    #expect(proposal.targets.map(\.process.pid) == [100, 102])
   }
 
   // MARK: Cleaning up findings
@@ -141,7 +170,7 @@ struct CleanupProposerTests {
       session: session().id, [server])
 
     let proposal = try #require(
-      proposer([root, server, worker], sessions: [session()]).cleaningUp([idle]))
+      cleaningUp([idle], among: [root, server, worker], sessions: [session()]))
 
     #expect(proposal.title == "Clean up \"node\"?")
     #expect(proposal.message == "Idle dev server in alpha: no CPU use for 3h 0m.")
@@ -159,7 +188,7 @@ struct CleanupProposerTests {
       processes: [beta.key], memoryBytes: 0)
 
     let proposal = try #require(
-      proposer([root, server, worker, beta], sessions: [session()]).cleaningUp([first, second]))
+      cleaningUp([first, second], among: [root, server, worker, beta], sessions: [session()]))
 
     #expect(proposal.title == "Clean up 2 findings?")
     #expect(proposal.message == "In 2 Projects.")
@@ -182,13 +211,13 @@ struct CleanupProposerTests {
     let (one, first) = helper(600)
     let (other, second) = helper(601)
     let inProject = finding(.idleDevServer, .serverIdle(since: epoch), [server])
-    let proposer = proposer([root, server, one, other], sessions: [session()])
+    func message(_ findings: StaleFinding...) -> String? {
+      cleaningUp(findings, among: [root, server, one, other], sessions: [session()])?.message
+    }
 
-    #expect(
-      proposer.cleaningUp([first])?.message
-        == "Idle helper: no work for 2h 5m, the next adb command starts it.")
-    #expect(proposer.cleaningUp([first, second])?.message == "They belong to no Project.")
-    #expect(proposer.cleaningUp([first, inProject])?.message == "In 1 Project.")
+    #expect(message(first) == "Idle helper: no work for 2h 5m, the next adb command starts it.")
+    #expect(message(first, second) == "They belong to no Project.")
+    #expect(message(first, inProject) == "In 1 Project.")
   }
 
   @Test func `ending a virtual machine is said to end everything in it`() throws {
@@ -198,12 +227,13 @@ struct CleanupProposerTests {
       .forgottenInducedLoad, .projectQuiet(since: epoch), title: machine.name, [machine])
 
     let proposal = try #require(
-      proposer([root, machine], sessions: [session()]).cleaningUp([forgotten]))
+      cleaningUp([forgotten], among: [root, machine], sessions: [session()]))
 
     #expect(
       proposal.cautions == [
-        "Everything that runs in the virtual machine ends with it, and what is not saved there "
-          + "is lost."
+        Caution(
+          key: "containers",
+          text: "Everything that runs in the virtual machine stops at once, as in a power cut.")
       ])
   }
 
@@ -215,6 +245,9 @@ struct CleanupProposerTests {
     let started = ProcessRecord.make(731, parent: 730, path: "/opt/bin/podman", cwd: "/work/alpha")
     let helper = ProcessRecord.make(740, path: "/opt/bin/adb")
     let inHelper = ProcessRecord.make(741, parent: 740, path: "/opt/bin/docker")
+    let app = ProcessRecord.make(
+      750, path: "/work/alpha/Example.app/Contents/MacOS/Example", cwd: "/work/alpha")
+    let inApp = ProcessRecord.make(751, parent: 750, path: "/opt/bin/docker", cwd: "/work/alpha")
     let left = StaleFinding.Reason.orphan(formerSession: nil, since: epoch)
     let idle = finding(.idleDevServer, .serverIdle(since: epoch), [server])
     let findings = [
@@ -223,14 +256,17 @@ struct CleanupProposerTests {
       finding(.ownerlessLeftover, left, [command]),
       // What it has started ends with it, whether the finding names that or not.
       finding(.ownerlessLeftover, left, [script]),
+      finding(.ownerlessLeftover, left, [app]),
       // These two belong to no Project.
       finding(.idleHelper, .helperIdle(since: epoch, startsAgain: "it starts again"), [helper]),
       idle,
     ]
 
     let proposer = proposer(
-      [root, server, worker, zombie, machine, command, script, started, helper, inHelper],
-      sessions: [session()])
+      [
+        root, server, worker, zombie, machine, command, script, started, helper, inHelper, app,
+        inApp,
+      ], sessions: [session()])
 
     #expect(proposer.cleanableTogether(findings) == [idle])
   }
@@ -239,10 +275,11 @@ struct CleanupProposerTests {
     let zombie = ProcessRecord.make(105, parent: 100, path: "node", zombie: true)
     let stuck = finding(.ownerlessLeftover, .zombie(parent: 100), [zombie], canCleanUp: false)
     let idle = finding(.idleDevServer, .serverIdle(since: epoch), [server])
-    let proposer = proposer([root, server, zombie], sessions: [session()])
+    let processes = [root, server, zombie]
 
-    #expect(proposer.cleaningUp([stuck]) == nil)
-    let proposal = try #require(proposer.cleaningUp([stuck, idle]))
+    #expect(cleaningUp([stuck], among: processes, sessions: [session()]) == nil)
+    let proposal = try #require(
+      cleaningUp([stuck, idle], among: processes, sessions: [session()]))
     #expect(proposal.title == "Clean up \"node\"?")
     #expect(proposal.asked == [server.key])
   }
@@ -254,10 +291,13 @@ struct CleanupProposerTests {
       title: "fix the build", session: waiting.id, [root, server, worker])
 
     let proposal = try #require(
-      proposer([root, server, worker], sessions: [waiting]).cleaningUp([idle]))
+      cleaningUp([idle], among: [root, server, worker], sessions: [waiting]))
 
     #expect(proposal.message == "Idle session in alpha: no activity for 1d 1h.")
-    #expect(proposal.cautions == ["The Session \"fix the build\" is waiting for your answer."])
+    #expect(
+      proposal.cautions.map(\.text) == [
+        "The Session \"fix the build\" is waiting for your answer."
+      ])
     #expect(proposal.resume.map(\.command) == ["claude --resume s1"])
   }
 
@@ -268,16 +308,19 @@ struct CleanupProposerTests {
       .ownerlessLeftover, .olderDuplicate(of: 150), session: session().id, [server])
 
     let proposal = try #require(
-      proposer([root, server], sessions: [session(.working)]).cleaningUp([older]))
+      cleaningUp([older], among: [root, server], sessions: [session(.working)]))
 
     #expect(
       proposal.cautions == [
-        "A newer copy of \"node\" runs in the same Session, so the older one is probably left "
-          + "behind. If the Session still uses it, what it offers stops working there."
+        Caution(
+          key: "duplicate:150",
+          text: "A newer copy of \"node\" runs in the same Session, so the older one is probably "
+            + "left behind. If the Session still uses it, what it offers stops working there."),
+        Self.mayContinue,
       ])
   }
 
-  @Test func `the same caution is given once, however many findings it is about`() throws {
+  @Test func `the same sentence is shown once, however many findings it is about`() throws {
     let other = ProcessRecord.make(103, parent: 100, path: "/opt/bin/node")
     let first = finding(
       .ownerlessLeftover, .olderDuplicate(of: 150), session: session().id, [server])
@@ -285,9 +328,14 @@ struct CleanupProposerTests {
       .ownerlessLeftover, .olderDuplicate(of: 151), session: session().id, [other])
 
     let proposal = try #require(
-      proposer([root, server, other], sessions: [session()]).cleaningUp([first, second]))
+      cleaningUp([first, second], among: [root, server, other], sessions: [session()]))
 
-    #expect(proposal.cautions.count == 1)
+    // Each of them has a key of its own, so that the end of one does not make the other new.
+    #expect(
+      proposal.cautions.map(\.key) == [
+        "duplicate:150", "duplicate:151", "mayContinue:claude-code:s1",
+      ])
+    #expect(proposal.sentences.count == 2)
   }
 
   // MARK: Culprits
@@ -299,7 +347,7 @@ struct CleanupProposerTests {
       kind: .pages(application: "com.example.app"), project: nil, cpuPercent: 120, memoryBytes: 0,
       processes: [helper.key])
 
-    let proposal = try #require(proposer([helper, bystander]).ending(culprit))
+    let proposal = try #require(ending(culprit, among: [helper, bystander]))
 
     #expect(culprit.cleanupCommand == "End…")
     #expect(proposal.title == "End \"Web content of Example\"?")
@@ -308,8 +356,10 @@ struct CleanupProposerTests {
     #expect(proposal.targets.first?.kind == nil)
     #expect(
       proposal.cautions == [
-        "The pages go blank or load again, depending on the application. "
-          + "What was typed into a page and not saved is lost."
+        Caution(
+          key: "pages",
+          text: "The pages go blank or load again, depending on the application. "
+            + "What was typed into a page and not saved is lost.")
       ])
   }
 
@@ -321,7 +371,7 @@ struct CleanupProposerTests {
       kind: .simulator(device: device), project: nil, cpuPercent: 300, memoryBytes: 0,
       processes: [launchd.key])
 
-    let proposal = try #require(proposer([launchd]).ending(culprit))
+    let proposal = try #require(ending(culprit, among: [launchd]))
 
     #expect(culprit.cleanupCommand == "Shut Down…")
     #expect(proposal.title == "Shut down \"iOS Simulator · Phone 99\"?")
@@ -329,18 +379,14 @@ struct CleanupProposerTests {
     #expect(proposal.targets.map(\.process.pid) == [800])
   }
 
-  @Test(arguments: [
-    LoadGroup.Kind.simulator(device: nil), .virtualMachine(tool: "Docker Desktop"),
-    .virtualMachine(tool: nil), .engine(.openCode), .application, .program,
-  ])
-  func `nothing is proposed for load that can only be shown`(kind: LoadGroup.Kind) {
-    let process = ProcessRecord.make(800, path: "/usr/libexec/something")
+  @Test func `nothing is proposed for a simulator whose device is not known`() {
+    let process = ProcessRecord.make(800, path: "/Library/CoreSimulator/launchd_sim")
     let culprit = LoadGroup(
-      id: "machine:x", title: "something", kind: kind, project: nil, cpuPercent: 300,
-      memoryBytes: 0, processes: [process.key])
+      id: "machine:x", title: "something", kind: .simulator(device: nil), project: nil,
+      cpuPercent: 300, memoryBytes: 0, processes: [process.key])
 
     #expect(culprit.cleanupCommand == nil)
-    #expect(proposer([process]).ending(culprit) == nil)
+    #expect(ending(culprit, among: [process]) == nil)
   }
 
   @Test func `a Culprit that is a Session is ended as that Session`() throws {
@@ -348,91 +394,10 @@ struct CleanupProposerTests {
     let culprit = LoadGroup(
       id: "session:\(busy.id)", title: "fix the build", kind: .session(busy.id), project: alpha,
       cpuPercent: 200, memoryBytes: 0, processes: [root.key, server.key])
-    let proposer = proposer([root, server, worker], sessions: [busy])
+    let proposer = proposer([root, server, worker], sessions: [busy], groups: [culprit])
 
     #expect(culprit.cleanupCommand == "End Session…")
-    let asSession = try #require(proposer.ending(busy.id))
-    #expect(proposer.ending(culprit) == asSession)
-  }
-
-  // MARK: Cleanup requests
-
-  func request(_ targets: [ProcessRecord], by requester: SessionID? = nil) -> CleanupRequest {
-    CleanupRequest(
-      id: "r1", createdAt: epoch, requester: requester, reason: "not needed any more",
-      targets: targets.map(\.key))
-  }
-
-  @Test func `a request is proposed with who asked and with what its targets started`() {
-    let request = request([server], by: session().id)
-
-    let proposal = proposer([root, server, worker], sessions: [session()]).answering(request)
-
-    #expect(proposal.title == "Approve Cleanup request r1?")
-    #expect(proposal.message == "Asked for by the Session \"fix the build\", Claude Code in alpha.")
-    #expect(
-      proposer([root, server, worker], sessions: [session()]).origin(of: request)
-        == proposal.message)
-    #expect(proposal.request == request)
-    #expect(proposal.targets.map(\.process.pid) == [101, 102])
-    #expect(proposal.cautions.isEmpty)
-  }
-
-  @Test func `a request can come from a Session that has ended, or from outside any`() {
-    let gone = SessionID(harness: .codex, value: "gone")
-    let proposer = proposer([bystander])
-
-    #expect(
-      proposer.answering(request([bystander], by: gone)).message
-        == "Asked for by a Session that has ended.")
-    #expect(
-      proposer.answering(request([bystander])).message == "Asked for from outside any Session.")
-  }
-
-  @Test func `a request that would end a whole Session says so, with what the Session is doing`() {
-    let busy = session(.working, resume: "claude --resume s1")
-
-    let proposal = proposer([root, server], sessions: [busy]).answering(request([root]))
-
-    // The Session can be reopened, so the command for that is offered as when a person ends it.
-    #expect(proposal.resume.map(\.command) == ["claude --resume s1"])
-
-    #expect(
-      proposal.cautions == [
-        "This ends the whole Session \"fix the build\".",
-        "The Session \"fix the build\" is working right now. "
-          + "Ending it stops that work in the middle.",
-      ])
-  }
-
-  @Test func `a request for another Session's processes says whose they are`() {
-    let otherRoot = ProcessRecord.make(200, path: "/opt/bin/codex", terminal: true)
-    let other = Session.make("s2", root: otherRoot, harness: .codex, title: "the other one")
-
-    let proposal = proposer([root, server, otherRoot], sessions: [session(), other])
-      .answering(request([server], by: other.id))
-
-    #expect(
-      proposal.cautions == [
-        "Processes of the Session \"fix the build\" are among these, and it is not the one asking."
-      ])
-    #expect(proposal.resume.isEmpty)
-  }
-
-  @Test func `a request for what belongs to no Project or Session says so`() {
-    let other = ProcessRecord.make(901, path: "/usr/libexec/another")
-
-    let one = proposer([bystander]).answering(request([bystander]))
-    let two = proposer([bystander, other]).answering(request([bystander, other]))
-
-    #expect(one.cautions == ["1 of these processes belongs to no Project or Session."])
-    #expect(two.cautions == ["2 of these processes belong to no Project or Session."])
-  }
-
-  @Test func `a request whose processes are gone has nothing left to end`() {
-    let proposal = proposer([bystander]).answering(request([server]))
-
-    #expect(!proposal.canProceed)
-    #expect(proposal.refused == [CleanupPlan.Refusal(process: server.key, reason: .gone)])
+    let asSession = try #require(proposer.proposal(for: .session(busy.id)))
+    #expect(proposer.proposal(for: .group(culprit.id)) == asSession)
   }
 }

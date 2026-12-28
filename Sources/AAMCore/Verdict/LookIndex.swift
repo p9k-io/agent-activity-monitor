@@ -85,6 +85,11 @@ final class LookIndex {
 
   func place(of process: ProcessRecord) -> Place? { places[process.pid] }
 
+  /// The process with this identity. Nil when it is gone, also when another one has its number.
+  func running(_ key: ProcessRecord.Key) -> ProcessRecord? {
+    tree.process(key.pid).flatMap { $0.key == key ? $0 : nil }
+  }
+
   private lazy var loadByHolder = Dictionary(
     facts.inducedLoad.compactMap { load in load.holder.map { ($0, load) } },
     uniquingKeysWith: { first, _ in first })
@@ -152,7 +157,11 @@ final class LookIndex {
 
   // MARK: Sessions
 
-  private lazy var sessions = reading.inventory.projects.flatMap { $0.sessions.map(\.session) }
+  /// Every live Session with what is attributed to it.
+  private(set) lazy var groups = reading.inventory.projects.flatMap(\.sessions)
+  private lazy var sessions = groups.map(\.session)
+
+  func session(_ id: SessionID) -> Session? { sessions.first { $0.id == id } }
 
   /// The Sessions with a window below a process. Most processes have none, so each is counted
   /// from its windows upwards.

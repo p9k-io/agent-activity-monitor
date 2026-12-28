@@ -56,6 +56,16 @@ public struct SessionInventory: Sendable, Equatable, Identifiable {
   }
 
   public var id: SessionID { session.id }
+
+  /// What ends when a person ends the Session: everything attributed to it.
+  ///
+  /// Of one that an engine works for it is only the windows with what they have started. The
+  /// engine goes on, and the end of a command it runs would wake the agent up, which would then
+  /// work on without a window.
+  var endingWithIt: [AttributedProcess] {
+    session.engines.isEmpty && session.branches.isEmpty
+      ? processes : processes.filter { $0.evidence == .tree }
+  }
 }
 
 /// A Project, its Sessions, and the processes that belong to the Project but to no single Session.

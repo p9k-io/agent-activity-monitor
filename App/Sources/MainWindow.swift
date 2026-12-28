@@ -76,7 +76,7 @@ struct OverviewView: View {
           TableColumn("") { tracked in
             // Only what can be cleaned up gets a command. The rest is shown, nothing more.
             if let command = tracked.culprit.cleanupCommand {
-              Button(command) { model.propose { $0.ending(tracked.culprit) } }
+              Button(command) { model.propose(.group(tracked.culprit.id)) }
                 .buttonStyle(.link)
                 .accessibilityIdentifier("culprit.clean-up")
             }

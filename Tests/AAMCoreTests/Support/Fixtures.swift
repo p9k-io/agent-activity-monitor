@@ -6,9 +6,12 @@ let epoch = Date(timeIntervalSince1970: 1_800_000_000)
 
 extension ProcessRecord {
   /// A synthetic process. Nothing here comes from a real machine.
+  ///
+  /// - Parameter group: Who leads its process group. Without it, that is the process itself.
   static func make(
     _ pid: Int32,
     parent: Int32 = 1,
+    group: Int32? = nil,
     path: String = "/usr/local/bin/tool",
     arguments: [String] = [],
     cwd: String? = nil,
@@ -22,13 +25,14 @@ extension ProcessRecord {
     zombie: Bool = false,
     terminal: Bool = false,
     markers: [String: String] = [:],
+    ignoresPoliteRequest: Bool = false,
     countsChildrenTwice: Bool = false,
     inDock: Bool = false
   ) -> ProcessRecord {
     ProcessRecord(
       pid: pid,
       parentPID: parent,
-      groupID: pid,
+      groupID: group ?? pid,
       userID: user,
       startedAt: epoch.addingTimeInterval(seconds),
       executablePath: path,
@@ -42,6 +46,7 @@ extension ProcessRecord {
       collectedCPUTime: collected,
       footprintBytes: footprint,
       disk: disk,
+      ignoresPoliteRequest: ignoresPoliteRequest,
       countsChildrenTwice: countsChildrenTwice,
       isInDock: inDock
     )

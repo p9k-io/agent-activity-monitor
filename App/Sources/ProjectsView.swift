@@ -72,12 +72,11 @@ private struct SessionRow: View {
           .monospacedDigit()
           .foregroundStyle(.secondary)
           .frame(width: 36, alignment: .trailing)
-        Button("End…") { model.propose { $0.ending(group.session.id) } }
+        Button("End…") { model.propose(.session(group.session.id)) }
           .buttonStyle(.link)
           .disabled(!group.session.ownsRoot)
           .help(
-            group.session.ownsRoot
-              ? "End this Session and everything it started" : "It has no window to close."
+            group.session.cannotEndReason ?? "End this Session. You see first what ends with it."
           )
           .accessibilityLabel("End Session")
           .accessibilityIdentifier("session.end")
@@ -86,7 +85,7 @@ private struct SessionRow: View {
         if let place = model.place(of: group.session.id) {
           Button("Show in \(place.host)") { model.show(place) }
         }
-        Button("End Session…") { model.propose { $0.ending(group.session.id) } }
+        Button("End Session…") { model.propose(.session(group.session.id)) }
           .disabled(!group.session.ownsRoot)
         if let command = group.session.resumeCommand {
           Button("Copy Resume Command") { Pasteboard.copy(command) }

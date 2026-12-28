@@ -237,6 +237,27 @@ struct CommandLineTests {
     #expect(table.contains("3 exited."))
   }
 
+  @Test func `who has filed a Cleanup request is told as far as anybody can tell`() throws {
+    let connection = try Store(url: store)
+    let session = SessionID(harness: .claudeCode, value: "s1")
+    for (id, requester, engine) in [
+      ("first", session, nil), ("second", nil, HarnessID.openCode), ("third", nil, nil),
+    ] {
+      try connection.add(
+        CleanupRequest(
+          id: id, createdAt: Date(), requester: requester, engine: engine, reason: "", targets: []))
+    }
+
+    let rows = try #require(try json("requests", "--json")["requests"] as? [[String: Any]])
+
+    #expect(rows.map { $0["requester"] as? String } == ["claude-code:s1", nil, nil])
+    #expect(rows.map { $0["engine"] as? String } == [nil, "opencode", nil])
+    let table = String(decoding: try run("requests").output, as: UTF8.self)
+    let lines = table.split(separator: "\n").dropFirst()
+    #expect(lines.map { $0.contains("claude-code:s1") } == [true, false, false])
+    #expect(lines.map { $0.contains("opencode service") } == [false, true, false])
+  }
+
   // MARK: Reports
 
   @Test func `where CPU time went is reported from what the store holds`() throws {

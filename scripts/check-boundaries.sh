@@ -1,9 +1,11 @@
 #!/bin/sh
 # Enforces docs/adr/0001: only the app ends processes.
 #   1. The module that sends signals is imported by nothing but the app and its own tests.
-#   2. No source outside that module sends a signal to a process, or starts a tool that does.
-#   3. launchd, which can end and restart processes as well, is only asked what it runs.
-#   4. Nothing the command line tool is built from depends on that module.
+#   2. No source outside that module sends a signal to a process, asks another application to
+#      quit, or starts a tool that does.
+#   3. No source outside that module changes how fast a process runs.
+#   4. launchd, which can end and restart processes as well, is only asked what it runs.
+#   5. Nothing the command line tool is built from depends on that module.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -21,13 +23,26 @@ if [ -n "$importers" ]; then
   failed=1
 fi
 
+# The app may quit itself, with `terminate(nil)`. An application somebody else has started takes no
+# argument, and a function can also be passed on without calling it.
 signals=$(
-  grep -rnE '(^|[^[:alnum:]_])(kill|killpg|proc_terminate)\(|SIGKILL|SIGTERM|SIGINT|SIGHUP|\.terminate\(\)|\.interrupt\(\)|forceTerminate|"(/bin/|/usr/bin/)?(kill|pkill|killall)"' \
+  grep -rnE '(^|[^[:alnum:]_])(kill|killpg|proc_terminate)\(|SIGKILL|SIGTERM|SIGINT|SIGHUP|\.terminate(\(\)|[^([:alnum:]_]|$)|\.interrupt\(\)|forceTerminate|"(/bin/|/usr/bin/)?(kill|pkill|killall)"' \
     Sources App/Sources | grep -v '^Sources/AAMCleanup/' || true
 )
 if [ -n "$signals" ]; then
-  echo "Only Sources/AAMCleanup may send a signal to a process:"
+  echo "Only Sources/AAMCleanup may send a signal to a process or ask an application to quit:"
   echo "$signals"
+  failed=1
+fi
+
+# Whoever slows a process down has to know how it gets back to full speed, so that is in one place.
+speeds=$(
+  grep -rnE 'setpriority|taskpolicy|"(/usr/bin/)?renice"' Sources App/Sources \
+    | grep -v '^Sources/AAMCleanup/' || true
+)
+if [ -n "$speeds" ]; then
+  echo "Only Sources/AAMCleanup may change how fast a process runs:"
+  echo "$speeds"
   failed=1
 fi
 

@@ -83,7 +83,7 @@ struct OpenCodeSession {
       // The conversation kept here may be a copy of the one on the other server.
       state: isElsewhere ? .unknown : state,
       lastActivityAt: lastActivityAt,
-      resumeCommand: isElsewhere ? nil : resumeCommand,
+      resumeCommand: isElsewhere ? nil : command(opening: conversation),
       markers: markers,
       ownsRoot: window != nil,
       otherWindows: windows.dropFirst().map(\.process.key),
@@ -91,7 +91,9 @@ struct OpenCodeSession {
       engines: engines,
       isOpenInApp: isOpenInApp,
       mayShow: mayShow.map {
-        OtherConversation(id: SessionID(harness: .openCode, value: $0.id), title: $0.title)
+        OtherConversation(
+          id: SessionID(harness: .openCode, value: $0.id), title: $0.title,
+          resumeCommand: command(opening: $0.id))
       })
   }
 
@@ -106,9 +108,9 @@ struct OpenCodeSession {
       .map(\.root)
   }
 
-  /// Nil when nobody can tell the conversation, or when a shell might take its identifier for
-  /// something else. OpenCode makes none like that.
-  private var resumeCommand: String? {
+  /// Opens a conversation the way the window was opened. Nil when nobody can tell which one, or
+  /// when a shell might take its identifier for something else. OpenCode makes none like that.
+  private func command(opening conversation: String?) -> String? {
     guard let conversation,
       conversation.allSatisfy({ $0 == "_" || $0.isASCII && ($0.isLetter || $0.isNumber) })
     else { return nil }

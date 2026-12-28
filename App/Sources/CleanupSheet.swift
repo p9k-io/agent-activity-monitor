@@ -6,6 +6,9 @@ import SwiftUI
 /// Everything here that comes from a process or from whoever filed a request is shown as plain
 /// text, never interpreted.
 struct CleanupSheet: View {
+  /// More cautions than this scroll, so that the buttons stay on the screen.
+  private static let cautionsAtOnce = 6
+
   @Environment(AppModel.self) private var model
 
   var body: some View {
@@ -46,10 +49,32 @@ struct CleanupSheet: View {
 
   @ViewBuilder
   private func cautions(_ proposal: CleanupProposal) -> some View {
-    ForEach(proposal.cautions, id: \.self) { caution in
+    if proposal.sentences.count > Self.cautionsAtOnce {
+      ScrollView {
+        VStack(alignment: .leading, spacing: 8) { sentences(proposal) }
+          .frame(maxWidth: .infinity, alignment: .leading)
+      }
+      .frame(height: 180)
+    } else {
+      sentences(proposal)
+    }
+  }
+
+  private func sentences(_ proposal: CleanupProposal) -> some View {
+    // The sentence about a virtual machine ends with a colon when there is a command.
+    let announcing = proposal.cautions.first { $0.key == "containers" }?.text
+    return ForEach(proposal.sentences, id: \.self) { sentence in
       Label {
-        Text(verbatim: caution)
-          .fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: 4) {
+          Text(verbatim: sentence)
+            .fixedSize(horizontal: false, vertical: true)
+          if let command = proposal.command, sentence == announcing {
+            CommandRow(
+              command: command, label: "Copy Stop Command", identifier: "cleanup.copy-stop"
+            )
+            .help(command)
+          }
+        }
       } icon: {
         Image(systemName: "exclamationmark.triangle.fill")
           .foregroundStyle(.orange)
@@ -64,13 +89,13 @@ struct CleanupSheet: View {
       if proposal.canProceed {
         ScrollView {
           LazyVStack(alignment: .leading, spacing: 4) {
-            ForEach(proposal.targets) { target in
+            ForEach(proposal.ending) { target in
               TargetRow(target: target)
             }
           }
           .padding(8)
         }
-        .frame(height: min(220, CGFloat(proposal.targets.count) * 20 + 14))
+        .frame(height: min(220, CGFloat(proposal.ending.count) * 20 + 14))
         .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
       }
     }
@@ -78,7 +103,7 @@ struct CleanupSheet: View {
 
   private func summary(_ proposal: CleanupProposal) -> String {
     guard proposal.canProceed else { return "Nothing is left to end." }
-    let count = proposal.targets.count
+    let count = proposal.ending.count
     return "\(count) \(count == 1 ? "process" : "processes") using "
       + Format.memory(proposal.memoryBytes)
   }
@@ -112,18 +137,11 @@ struct CleanupSheet: View {
         ScrollView {
           VStack(alignment: .leading, spacing: 4) {
             ForEach(proposal.resume) { resume in
-              HStack {
-                Text(verbatim: resume.command)
-                  .font(.system(.callout, design: .monospaced))
-                  .lineLimit(1)
-                  .truncationMode(.middle)
-                  .textSelection(.enabled)
-                  .help(resume.title)
-                Spacer()
-                Button("Copy") { Pasteboard.copy(resume.command) }
-                  .accessibilityLabel("Copy Resume Command")
-                  .accessibilityIdentifier("cleanup.copy-resume")
-              }
+              CommandRow(
+                command: resume.command, label: "Copy Resume Command",
+                identifier: "cleanup.copy-resume"
+              )
+              .help(resume.title)
             }
           }
         }
@@ -174,9 +192,12 @@ struct CleanupSheet: View {
   private func explanation(_ proposal: CleanupProposal) -> String {
     switch proposal.means {
     case .endProcesses:
-      let seconds = model.terminator.grace.components.seconds
-      return "Each process is asked to exit. What has not exited after \(seconds) seconds "
-        + "is ended by force."
+      let late =
+        "has not exited after \(model.terminator.grace.components.seconds) seconds is ended by force."
+      if proposal.applications.isEmpty { return "Each process is asked to exit. What \(late)" }
+      if proposal.targets.isEmpty { return "Nothing is ended by force." }
+      return
+        "Applications are asked to quit. Every other process is asked to exit, and what \(late)"
     case .shutDownSimulator:
       return "Uses Xcode's own tool."
     }
@@ -185,10 +206,33 @@ struct CleanupSheet: View {
   private func confirmation(_ proposal: CleanupProposal) -> String {
     switch proposal.means {
     case .endProcesses:
-      let count = proposal.targets.count
+      if proposal.canProceed, proposal.targets.isEmpty { return "Quit" }
+      let count = proposal.ending.count
       return count == 1 ? "End 1 Process" : "End \(count) Processes"
     case .shutDownSimulator:
       return "Shut Down"
+    }
+  }
+}
+
+/// A command for a person to copy. The app never runs it.
+private struct CommandRow: View {
+  let command: String
+  /// What the button copies, for whoever cannot see the command.
+  let label: String
+  let identifier: String
+
+  var body: some View {
+    HStack {
+      Text(verbatim: command)
+        .font(.system(.callout, design: .monospaced))
+        .lineLimit(1)
+        .truncationMode(.middle)
+        .textSelection(.enabled)
+      Spacer()
+      Button("Copy") { Pasteboard.copy(command) }
+        .accessibilityLabel(label)
+        .accessibilityIdentifier(identifier)
     }
   }
 }

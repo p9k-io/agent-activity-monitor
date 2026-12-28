@@ -33,6 +33,7 @@ struct CleanupRequestFilerTests {
 
     #expect(filed.request.targets == [server.key])
     #expect(filed.request.requester == SessionID(harness: .claudeCode, value: "s-100"))
+    #expect(filed.request.engine == nil)
     #expect(filed.request.reason == "not needed")
     #expect(filed.request.createdAt == epoch)
     #expect(filed.request.status == .pending)
@@ -44,6 +45,7 @@ struct CleanupRequestFilerTests {
     let filed = try filer().file(pids: [101], reason: "", in: reading, caller: 900, now: epoch)
 
     #expect(filed.request.requester == nil)
+    #expect(filed.request.engine == nil)
   }
 
   @Test func `a process named twice is asked for once`() throws {
@@ -111,9 +113,85 @@ struct CleanupRequestFilerTests {
 
     #expect(reading.inventory.session(owning: 31)?.id.value == "ses_a")
     #expect(filed.request.requester == nil)
+    // Whoever decides about it is told as much as can be told.
+    #expect(filed.request.engine == .openCode)
+    #expect(try store.requests() == [filed.request])
     #expect(filed.request.targets.map(\.pid) == [30])
     #expect(filed.refused.map(\.process.pid) == [20])
     #expect(filed.refused.map(\.reason) == [.unattributed])
+  }
+
+  @Test func `a Session with a window in a shared server asks in its own name`() throws {
+    let service = ProcessRecord.make(20, path: "/opt/bin/opencode")
+    let window = ProcessRecord.make(100, parent: 20, path: "/opt/bin/claude")
+    let engine = Engine(root: service.key, harness: .openCode, comesBack: true)
+    let snapshot = Snapshot.of(service, window, server, asker)
+    let session = ClaudeLike().read(snapshot, remembering: .empty).sessions
+    let reading = Reading(
+      snapshot: snapshot, sessions: session,
+      inventory: Attributor().inventory(of: snapshot, sessions: session, engines: [engine]))
+
+    let filed = try filer().file(pids: [101], reason: "", in: reading, caller: 102)
+
+    #expect(filed.request.requester == SessionID(harness: .claudeCode, value: "s-100"))
+    #expect(filed.request.engine == nil)
+  }
+
+  /// Only the application is asked for. What it has started ends with it, and the dialog says so.
+  @Test func `an application a Session has started can be asked for`() throws {
+    let application = ProcessRecord.make(
+      110, parent: 100, path: "/work/alpha/Example.app/Contents/MacOS/Example")
+    let below = ProcessRecord.make(111, parent: 110, path: "/opt/bin/node")
+    let reading = Observer(
+      source: ScriptedSource([.of(root, server, asker, application, below)]),
+      adapters: [ClaudeLike()]
+    ).observe()
+
+    #expect(
+      try filer().file(pids: [110], reason: "", in: reading, caller: 102).request.targets
+        == [application.key])
+    #expect(
+      try filer().file(pids: [111, 110, 101], reason: "", in: reading, caller: 102)
+        .request.targets == [server.key, application.key, below.key])
+  }
+
+  /// A plan counts whatever an application has started among what goes, because it ends with it.
+  @Test func `what is refused is not asked for below an application either`() throws {
+    let application = ProcessRecord.make(
+      110, parent: 100, path: "/work/alpha/Example.app/Contents/MacOS/Example")
+    let needed = ProcessRecord.make(111, parent: 110, path: "/usr/libexec/lsd")
+    let reading = Observer(
+      source: ScriptedSource([.of(root, server, asker, application, needed)]),
+      adapters: [ClaudeLike()]
+    ).observe()
+
+    let filed = try filer().file(pids: [110, 111], reason: "", in: reading, caller: 102)
+
+    #expect(filed.request.targets == [application.key])
+    #expect(
+      filed.refused == [CleanupPlan.Refusal(process: needed.key, reason: .protected)])
+  }
+
+  /// The app runs in a terminal that somebody uses for a Session as well.
+  @Test func `what must never be ended cannot be asked for either`() throws {
+    let app = ProcessRecord.make(
+      110, parent: 100,
+      path: "/work/alpha/Agent Activity Monitor.app/Contents/MacOS/Agent Activity Monitor")
+    let needed = ProcessRecord.make(111, parent: 100, path: "/usr/libexec/lsd")
+    let login = ProcessRecord.make(
+      112, parent: 100,
+      path: "/System/Library/CoreServices/loginwindow.app/Contents/MacOS/loginwindow")
+    let reading = Observer(
+      source: ScriptedSource([.of(root, server, asker, app, needed, login)]),
+      adapters: [ClaudeLike()]
+    ).observe()
+
+    let filed = try filer().file(
+      pids: [100, 101, 110, 111, 112], reason: "", in: reading, caller: 102)
+
+    #expect(filed.request.targets == [server.key])
+    #expect(filed.refused.map(\.process.pid).sorted() == [100, 110, 111, 112])
+    #expect(filed.refused.allSatisfy { $0.reason == .protected })
   }
 
   @Test func `a request with nothing left to ask for is refused and not stored`() throws {

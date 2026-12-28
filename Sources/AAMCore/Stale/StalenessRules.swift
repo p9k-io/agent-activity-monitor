@@ -101,7 +101,7 @@ private struct Pass {
     return finding(
       .idleSession, .sessionIdle(since: since),
       title: session.title ?? session.project.name,
-      project: session.project, session: session.id, group.processes.map(\.process))
+      project: session.project, session: session.id, group.endingWithIt.map(\.process))
   }
 
   /// Since when a Session has not worked. Nil while it does, and when nobody can tell.

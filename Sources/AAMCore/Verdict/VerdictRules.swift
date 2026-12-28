@@ -116,6 +116,12 @@ enum VerdictRules {
       .comesBack, "A background item starts it again \(when): \(job.label).", on: judged)
   }
 
+  /// What tells that a scheduled item is in the middle of its work, or that nobody knows. Nil for
+  /// one that rests, and for everything that runs on no schedule.
+  static func scheduledWork(of judged: JudgedProcess) -> String? {
+    isOnSchedule(judged).flatMap { $0.kind == .inUse ? $0.reason : nil }
+  }
+
   private static func comesBackByItself(_ judged: JudgedProcess) -> Verdict? {
     guard let note = judged.note, note.comesBack == .byItself, let startsAgain = note.startsAgain
     else { return nil }
@@ -126,8 +132,15 @@ enum VerdictRules {
 
   private static func isOfEngine(_ judged: JudgedProcess) -> Verdict? {
     guard let engine = judged.place?.engine else { return nil }
-    let sessions = judged.look.sessions(in: engine)
-    let isItself = engine.root == judged.process.key
+    return verdict(
+      judged.look.sessions(in: engine).isEmpty ? .yourCall : .inUse,
+      need(of: engine, for: judged.process, in: judged.look), on: judged)
+  }
+
+  /// Who needs an engine, as it is said about a process of it.
+  static func need(of engine: Engine, for process: ProcessRecord, in look: LookIndex) -> String {
+    let sessions = look.sessions(in: engine)
+    let isItself = engine.root == process.key
     let place = isItself ? "it" : "that"
     let text =
       switch sessions.count {
@@ -135,9 +148,7 @@ enum VerdictRules {
       case 1: "the Session \"\(sessions[0].displayTitle)\" runs in \(place)"
       default: "\(sessions.count) Sessions run in \(place)"
       }
-    return verdict(
-      sessions.isEmpty ? .yourCall : .inUse,
-      isItself ? text.asSentence : "It is part of the \(engine.title), and \(text).", on: judged)
+    return isItself ? text.asSentence : "It is part of the \(engine.title), and \(text)."
   }
 
   private static func restsInBusySession(_ judged: JudgedProcess) -> Verdict? {
@@ -228,18 +239,7 @@ enum VerdictRules {
   }
 
   private static func anythingElse(_ judged: JudgedProcess) -> Verdict {
-    let now = judged.look.now
-    let work = judged.work
-    let text =
-      if let since = work.busySince {
-        "Working without a break for \(Format.span(from: since, to: now))"
-      } else if work.isBusy {
-        "Working right now"
-      } else if let rest = work.rest {
-        "Idle for \(rest.isExact ? "" : "at least ")\(Format.span(from: rest.since, to: now))"
-      } else {
-        "Nobody has watched whether it works"
-      }
+    let text = judged.work.text ?? "Nobody has watched whether it works"
     return verdict(
       .yourCall, text + (judged.summary == nil ? ", and nothing says what it is for." : "."),
       on: judged)

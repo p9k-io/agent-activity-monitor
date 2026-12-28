@@ -34,6 +34,7 @@ struct VerdictScene: Sendable {
   var protected: Set<Int32> = []
   var projects: any ProjectResolver = DirectoryAsProject()
   var usage = Usage([:])
+  var requests: [CleanupRequest] = []
 
   /// The same Mac with something changed.
   func with(_ change: (inout VerdictScene) -> Void) -> VerdictScene {
@@ -77,17 +78,76 @@ struct VerdictScene: Sendable {
   ) -> ProcessProfiler {
     ProcessProfiler(
       reading: reading, usage: usage, memory: knownMemory, findings: given ?? findings,
-      facts: MachineFacts(
-        inducedLoad: inducedLoad, sockets: sockets, foreign: foreign, launch: launch,
-        signatures: signatures, keepAwake: keepAwake, slowed: slowed, kept: kept,
-        oddities: oddities),
-      planner: CleanupPlanner(ownUser: 501, protected: protected), now: Self.now,
-      projects: projects, places: places)
+      facts: facts, planner: planner, now: Self.now, projects: projects, places: places)
   }
+
+  var facts: MachineFacts {
+    MachineFacts(
+      inducedLoad: inducedLoad, sockets: sockets, foreign: foreign, launch: launch,
+      signatures: signatures, keepAwake: keepAwake, slowed: slowed, kept: kept,
+      oddities: oddities)
+  }
+
+  var planner: CleanupPlanner { CleanupPlanner(ownUser: 501, protected: protected) }
 
   func profile(of pid: Int32) -> ProcessProfile? { profiler.profile(of: pid) }
 
   func verdict(of pid: Int32) -> Verdict? { profile(of: pid)?.verdict }
+
+  // MARK: What ending something would come to
+
+  /// Everything one look finds, worked out once for whoever asks more than one question.
+  struct Look {
+    let reading: Reading
+    let findings: [StaleFinding]
+    let groups: [LoadGroup]
+    let proposer: CleanupProposer
+  }
+
+  var look: Look { look() }
+
+  /// - Parameter given: What is Stale, instead of what the rules find.
+  func look(finding given: [StaleFinding]? = nil) -> Look {
+    let reading = reading
+    let memory = knownMemory
+    let findings =
+      given
+      ?? StalenessRules().findings(in: reading, memory: memory, launch: launch, now: Self.now)
+    let groups = CulpritRanker().groups(
+      in: reading.inventory, usage: usage, inducedLoad: inducedLoad, memory: memory)
+    return Look(
+      reading: reading, findings: findings, groups: groups,
+      proposer: CleanupProposer(
+        reading: reading, planner: planner, memory: memory, findings: findings, groups: groups,
+        requests: requests, facts: facts))
+  }
+
+  func proposal(
+    for subject: CleanupSubject, of given: [StaleFinding]? = nil
+  ) -> CleanupProposal? {
+    look(finding: given).proposer.proposal(for: subject)
+  }
+
+  /// What is proposed for one process with what it has started, or for that process alone.
+  func proposal(ending pid: Int32, alone: Bool = false) -> CleanupProposal? {
+    reading.tree.process(pid).flatMap {
+      proposal(for: .process($0.key, withWhatItStarted: !alone))
+    }
+  }
+
+  /// The id of the Session with this value.
+  func id(_ value: String) -> SessionID {
+    sessions.first { $0.id.value == value }!.id
+  }
+}
+
+extension CleanupProposal {
+  /// Whoever gets a signal, by identifier.
+  var signalled: [Int32] { targets.map(\.process.pid) }
+  var keys: [String] { cautions.map(\.key) }
+
+  /// What the caution with this key says.
+  func text(_ key: String) -> String? { cautions.first { $0.key == key }?.text }
 }
 
 // MARK: Who is on it

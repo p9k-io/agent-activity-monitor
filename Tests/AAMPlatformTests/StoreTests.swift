@@ -33,6 +33,18 @@ struct StoreTests {
     return memory
   }
 
+  /// What somebody switches on while they try out a build must not be on in the installed app.
+  @Test(
+    arguments: [
+      ([:], nil), (["AAM_STORE": ""], nil),
+      (["AAM_STORE": "/scratch/aam.sqlite"], "io.p9k.agent-activity-monitor.scratch"),
+    ] as [([String: String], String?)])
+  func `a store somewhere else has settings of its own`(
+    environment: [String: String], suite: String?
+  ) {
+    #expect(Store.settingsSuite(environment: environment) == suite)
+  }
+
   @Test func `a new store remembers nothing`() throws {
     #expect(try Store(url: url).loadMemory() == .empty)
   }
@@ -146,6 +158,19 @@ struct StoreTests {
     try store.add(anonymous)
 
     #expect(try store.requests() == [anonymous])
+  }
+
+  @Test func `a Cleanup request filed inside a shared service is found again with its Harness`()
+    throws
+  {
+    let store = try Store(url: url)
+    let shared = CleanupRequest(
+      id: "x", createdAt: epoch, requester: nil, engine: .openCode, reason: "", targets: [])
+
+    try store.add(shared)
+
+    #expect(try store.requests() == [shared])
+    #expect(try store.requests().first?.requester == nil)
   }
 
   // MARK: History

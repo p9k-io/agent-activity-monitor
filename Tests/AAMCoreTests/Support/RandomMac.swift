@@ -1,0 +1,320 @@
+import AAMCore
+import Foundation
+
+/// Random numbers that are the same in every run.
+struct FixedRandom: RandomNumberGenerator {
+  private var state: UInt64
+
+  init(seed: UInt64) { state = seed }
+
+  mutating func next() -> UInt64 {
+    state &+= 0x9E37_79B9_7F4A_7C15
+    var mixed = state
+    mixed = (mixed ^ (mixed >> 30)) &* 0xBF58_476D_1CE4_E5B9
+    mixed = (mixed ^ (mixed >> 27)) &* 0x94D0_49BB_1331_11EB
+    return mixed ^ (mixed >> 31)
+  }
+
+  /// True in so many of a hundred cases.
+  mutating func hits(_ percent: Int) -> Bool { Int.random(in: 0..<100, using: &self) < percent }
+}
+
+/// A Mac nobody would set up by hand: whatever can hang below something does so somewhere.
+///
+/// It knows what each process is because it has made it that way, so a test need not ask the code
+/// it is about.
+struct RandomMac {
+  /// One process, in a form that can be changed.
+  struct Spec {
+    let pid: Int32
+    var parent: Int32
+    var group: Int32
+    var path: String
+    var arguments: [String] = []
+    var user: UInt32 = 501
+    var started: TimeInterval = 0
+    var isZombie = false
+    var isInDock = false
+    var ignoresRequest = false
+    var markers: [String: String] = [:]
+
+    var record: ProcessRecord {
+      .make(
+        pid, parent: parent, group: group, path: path, arguments: arguments,
+        cwd: VerdictScene.storefront, user: user, startedAfter: started, zombie: isZombie,
+        terminal: path == "/bin/zsh", markers: markers, ignoresPoliteRequest: ignoresRequest,
+        inDock: isInDock)
+    }
+
+    var key: ProcessRecord.Key { record.key }
+    /// Whether a person takes it for an application. None here starts from itself.
+    var isApplication: Bool { isInDock || path.hasPrefix("/Applications/") }
+    var isEngine: Bool { arguments == RandomMac.service }
+    var isWindow: Bool { RandomMac.harnesses.contains(path) && arguments.isEmpty }
+    /// Whether it is the machine the system has started for Docker Desktop.
+    var isDockers: Bool { path == RandomMac.machine }
+    var isDocker: Bool { path == RandomMac.docker }
+    /// Whether macOS needs it.
+    var isNeeded: Bool { path == VerdictRulesTests.lsd || path == VerdictRulesTests.loginwindow }
+  }
+
+  static let service = ["opencode", "serve", "--service"]
+  private static let app = "/Applications/Example.app/Contents/MacOS/Example"
+  fileprivate static let docker = "/Applications/Docker.app/Contents/MacOS/Docker Desktop"
+  fileprivate static let machine = BelongingTests.machine.executablePath
+  static let harnesses = ["/opt/bin/claude", "/opt/bin/codex", "/opt/bin/opencode"]
+  /// The first ones run most often.
+  private static let programs: [(path: String, arguments: [String])] = [
+    ("/bin/zsh", []), ("/opt/bin/worker", []), ("/opt/bin/node", ["node", "jobs/import.mjs"]),
+    ("/opt/bin/node", ["node", "/opt/bin/vite"]), ("/opt/bin/claude", []),
+    ("/opt/bin/opencode", []), ("/opt/bin/opencode", service), ("/opt/bin/codex", []),
+    (app, []), (app, []), ("/opt/bin/opencode", ["opencode", "serve", "--stdio"]),
+    ("/opt/bin/files-mcp", []), ("/opt/bin/gopls", []), ("/opt/bin/docker", ["docker", "run"]),
+    ("/opt/bin/vfkit", []), ("/opt/bin/limactl", ["limactl", "hostagent"]),
+    (docker, []), (machine, []),
+    ("/usr/libexec/exampled", []), (VerdictRulesTests.lsd, []), (VerdictRulesTests.loginwindow, []),
+  ]
+
+  private(set) var random: FixedRandom
+  var specs: [Spec] = []
+  var sessions: [Session] = []
+  var protected: Set<Int32> = []
+  private var idle: [Int32: IdleTime] = [:]
+  private var sockets: SocketTable? = SocketTable()
+  private var kept: [Kept] = []
+  private(set) var requests: [CleanupRequest] = []
+  /// What a dialog is about. Most of what changes later happens there.
+  var focus: Set<Int32> = []
+  private var nextPID: Int32 = 100
+
+  init(seed: UInt64) {
+    random = FixedRandom(seed: seed)
+    for _ in 0..<Int.random(in: 4...26, using: &random) { start() }
+    for spec in specs where spec.isWindow && random.hits(70) { open(spec) }
+    for spec in specs where spec.isEngine && random.hits(40) { runWindowless(in: spec) }
+    for _ in 0..<Int.random(in: 0...6, using: &random) { change(.activity) }
+    if random.hits(15) { change(.protection) }
+    requests = [
+      CleanupRequest(
+        id: "r1", createdAt: epoch, requester: sessions.randomElement(using: &random)?.id,
+        reason: "", targets: pick(upTo: 4))
+    ]
+  }
+
+  func spec(_ pid: Int32) -> Spec? { specs.first { $0.pid == pid } }
+
+  /// Who has started a process, who has started that one, and so on.
+  private func starters(of spec: Spec) -> [Spec] {
+    sequence(state: spec.parent) { next in
+      let above = self.spec(next)
+      next = above?.parent ?? 0
+      return above
+    }.map(\.self)
+  }
+
+  // MARK: Making it
+
+  private mutating func start(after seconds: TimeInterval = 0) {
+    let pid = nextPID
+    nextPID += 1
+    let half = Self.programs.count / 2
+    let program = Self.programs.prefix(random.hits(60) ? half : Self.programs.count)
+      .randomElement(using: &random)!
+    // Deep trees are where things go wrong, so what came last gets children most often. What has
+    // ended has none.
+    let living = specs.filter { !$0.isZombie }
+    let near = living.filter { focus.contains($0.pid) }.randomElement(using: &random)
+    let nearest =
+      random.hits(60) ? near ?? living.last : living.randomElement(using: &random)
+    // An application that another part of it has started is not the application.
+    let above = random.hits(75) && program.path != Self.docker ? nearest : nil
+    let isSameGroup = random.hits(50)
+    var spec = Spec(
+      pid: pid, parent: above?.pid ?? 1, group: isSameGroup ? above?.group ?? pid : pid,
+      path: program.path == Self.app
+        ? "/Applications/App\(pid).app/Contents/MacOS/App\(pid)" : program.path,
+      arguments: program.arguments, started: seconds)
+    if random.hits(8) { spec.user = random.hits(50) ? 0 : 502 }
+    spec.isZombie = random.hits(4)
+    spec.isInDock = random.hits(3) && !spec.isDockers
+    spec.ignoresRequest = random.hits(10)
+    if random.hits(25) { spec.markers = ["ID": random.hits(50) ? "gone" : "\(100 + pid % 20)"] }
+    specs.append(spec)
+  }
+
+  private mutating func open(_ window: Spec) {
+    guard !isOpen(window) else { return }
+    let isOpenCode = window.path == "/opt/bin/opencode"
+    let engines = specs.filter { $0.isEngine && isOpenCode && random.hits(60) }
+    let second = specs.last {
+      $0.isWindow && $0.path == window.path && $0.pid > window.pid && !isOpen($0)
+    }
+    let branches = specs.filter { spec in
+      !spec.isEngine && engines.contains { $0.pid == spec.parent } && random.hits(50)
+    }
+    let state = SessionState.allCases.randomElement(using: &random)!
+    sessions.append(
+      .make(
+        "\(window.pid)", root: window.record,
+        harness: isOpenCode ? .openCode : window.path == "/opt/bin/codex" ? .codex : .claudeCode,
+        project: VerdictScene.storefront, title: "Task \(window.pid)", state: state,
+        lastActivity: VerdictScene.ago(hours: [0, 2, 30].randomElement(using: &random)!),
+        resume: "resume \(window.pid)", markers: ["ID": ["\(window.pid)"]],
+        otherWindows: random.hits(40) ? [second?.record].compactMap(\.self) : [],
+        branches: branches.map(\.record), engines: engines.map(\.record)))
+  }
+
+  private func isOpen(_ window: Spec) -> Bool {
+    sessions.contains { $0.openWindows.contains(window.key) }
+  }
+
+  private mutating func runWindowless(in engine: Spec) {
+    let taken = Set(sessions.flatMap(\.branches))
+    let branches = specs.filter {
+      !$0.isEngine && $0.parent == engine.pid && !taken.contains($0.key) && random.hits(50)
+    }
+    sessions.append(
+      .make(
+        "w\(engine.pid)", root: engine.record, harness: .openCode, project: VerdictScene.storefront,
+        title: "Task in \(engine.pid)", state: random.hits(50) ? .working : .idle,
+        lastActivity: VerdictScene.now, ownsRoot: false, branches: branches.map(\.record),
+        engines: [engine.record]))
+  }
+
+  private mutating func pick(upTo count: Int) -> [ProcessRecord.Key] {
+    (0..<Int.random(in: 1...count, using: &random)).compactMap { _ in
+      specs.randomElement(using: &random)?.key
+    }
+  }
+
+  // MARK: What changes while a dialog is open
+
+  enum Change: CaseIterable {
+    case start, end, reuse, activity, open, state, dock, user, protection, engine
+  }
+
+  mutating func change(_ change: Change) {
+    let near = specs.indices.filter { focus.contains(specs[$0].pid) }
+    guard
+      let index = (random.hits(60) ? near.randomElement(using: &random) : nil)
+        ?? specs.indices.randomElement(using: &random)
+    else { return }
+    let spec = specs[index]
+    switch change {
+    case .start: start(after: VerdictScene.now.timeIntervalSince(epoch) + 1)
+    case .end: end(spec)
+    case .reuse:
+      // The system gives the number to somebody else.
+      end(spec)
+      var other = Spec(pid: spec.pid, parent: 1, group: spec.pid, path: "/opt/bin/worker")
+      other.started = 60
+      specs.append(other)
+    case .activity:
+      idle[spec.pid] = [
+        .busy(since: VerdictScene.ago(minutes: 1)), .notWatched,
+        .idle(since: VerdictScene.ago(minutes: 5), exactly: true),
+      ].randomElement(using: &random)!
+      if random.hits(30), let client = specs.randomElement(using: &random) {
+        sockets = random.hits(10) ? nil : .connecting([(client.pid, spec.pid)])
+      }
+      if random.hits(10) {
+        kept.append(Kept(key: spec.key, name: spec.record.name, since: VerdictScene.now))
+      }
+    case .open: if spec.isWindow { open(spec) }
+    case .state:
+      guard let place = sessions.indices.randomElement(using: &random) else { return }
+      sessions[place] = sessions[place].with(
+        state: SessionState.allCases.randomElement(using: &random)!)
+    case .dock: if !spec.isDockers { specs[index].isInDock.toggle() }
+    case .user: specs[index].user = 0
+    case .protection:
+      // The app runs in it.
+      protected = Set([spec.pid] + starters(of: spec).map(\.pid))
+    case .engine:
+      // A shell becomes the last program it runs.
+      guard spec.path == "/bin/zsh" else { return }
+      specs[index].path = "/opt/bin/opencode"
+      specs[index].arguments = Self.service
+      sessions = sessions.map { $0.with(branches: $0.branches.filter { $0 != spec.key }) }
+    }
+  }
+
+  /// Something starts or ends more often than anything else happens.
+  mutating func changeSomething() {
+    let changes = Change.allCases + [.start, .start, .start, .end, .end]
+    change(changes.randomElement(using: &random)!)
+  }
+
+  /// What a process has started goes on, and launchd is its parent then.
+  mutating func end(_ spec: Spec) {
+    specs.removeAll { $0.pid == spec.pid }
+    for index in specs.indices where specs[index].parent == spec.pid { specs[index].parent = 1 }
+    sessions.removeAll { $0.root == spec.key }
+  }
+
+  // MARK: What a look finds
+
+  /// The machine that works for a tool although it was not started by it.
+  var machineOfTool: (machine: Spec, tool: Spec)? {
+    guard let machine = specs.first(where: { $0.path == "/opt/bin/vfkit" }),
+      let tool = specs.last(where: { $0.path == "/opt/bin/limactl" }),
+      !starters(of: tool).contains(where: { $0.pid == machine.pid })
+    else { return nil }
+    return (machine, tool)
+  }
+
+  var machines: [Spec] { specs.filter { $0.isDockers || $0.path == "/opt/bin/vfkit" } }
+
+  var scene: VerdictScene {
+    VerdictScene(
+      processes: specs.map(\.record), sessions: sessions,
+      engines: specs.filter(\.isEngine).map {
+        Engine(root: $0.key, harness: .openCode, comesBack: $0.pid % 2 == 0)
+      }, idle: idle,
+      parents: machineOfTool.map { [$0.machine.pid: $0.tool.pid] } ?? [:],
+      inducedLoad: machines.filter(\.isDockers).map {
+        BelongingTests.load(
+          .virtualMachine(tool: "Docker Desktop"), of: "Docker Desktop", $0.record)
+      }, sockets: sockets, kept: kept, protected: protected, requests: requests
+    ).with { $0.remember("gone", endedAt: VerdictScene.ago(hours: 5)) }
+  }
+
+  /// Something a person may want to end on this Mac.
+  mutating func subject(in look: VerdictScene.Look) -> CleanupSubject? {
+    switch Int.random(in: 0..<7, using: &random) {
+    case 0: return sessions.randomElement(using: &random).map { .session($0.id) }
+    case 1, 2:
+      return specs.randomElement(using: &random).map {
+        .process($0.key, withWhatItStarted: random.hits(75))
+      }
+    case 3: return .processes(pick(upTo: 4))
+    case 4: return look.groups.randomElement(using: &random).map { .group($0.id) }
+    case 5: return .request("r1")
+    default:
+      var references = look.findings.map(FindingReference.init)
+      if random.hits(20) {
+        // One of which nobody can say where it came from.
+        references.append(
+          FindingReference(
+            kind: .ownerlessLeftover, title: "made up", processes: Set(pick(upTo: 5))))
+      }
+      return .findings(references.filter { _ in random.hits(60) })
+    }
+  }
+}
+
+extension Session {
+  /// Where a person sees it.
+  var openWindows: [ProcessRecord.Key] { (ownsRoot ? [root] : []) + otherWindows }
+
+  /// The same Session doing something else.
+  fileprivate func with(
+    state: SessionState? = nil, branches: [ProcessRecord.Key]? = nil
+  ) -> Session {
+    Session(
+      id: id, root: root, project: project, workingDirectory: workingDirectory, title: title,
+      state: state ?? self.state, lastActivityAt: lastActivityAt, resumeCommand: resumeCommand,
+      markers: markers, ownsRoot: ownsRoot, otherWindows: otherWindows,
+      branches: branches ?? self.branches, engines: engines)
+  }
+}

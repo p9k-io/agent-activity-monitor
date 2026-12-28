@@ -30,10 +30,9 @@ struct AgentActivityMonitorApp: App {
   /// `-showWindow YES`, and when the app is opened again while it runs. Otherwise the app lives
   /// in the menu bar.
   private let opensWindowAtLaunch: Bool = {
-    let defaults = UserDefaults.standard
-    let firstLaunch = !defaults.bool(forKey: "hasLaunchedBefore")
-    defaults.set(true, forKey: "hasLaunchedBefore")
-    return firstLaunch || defaults.bool(forKey: "showWindow")
+    let firstLaunch = !UserDefaults.app.bool(forKey: "hasLaunchedBefore")
+    UserDefaults.app.set(true, forKey: "hasLaunchedBefore")
+    return firstLaunch || UserDefaults.standard.bool(forKey: "showWindow")
   }()
 
   var body: some Scene {

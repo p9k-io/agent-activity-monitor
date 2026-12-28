@@ -2,16 +2,22 @@ import Foundation
 
 /// Shuts a simulator down the way Xcode's own tool does, instead of ending its processes.
 public struct SimulatorControl: Sendable {
+  private let onlyEnd: OnlyEnd
   private let run: @Sendable ([String]) -> Int32
 
   /// - Parameter run: Runs `xcrun` with the given arguments and returns its exit status.
-  public init(run: @escaping @Sendable ([String]) -> Int32 = SimulatorControl.xcrun) {
+  public init(
+    onlyEnd: OnlyEnd = OnlyEnd(),
+    run: @escaping @Sendable ([String]) -> Int32 = SimulatorControl.xcrun
+  ) {
+    self.onlyEnd = onlyEnd
     self.run = run
   }
 
-  /// Whether the simulator was shut down. Anything but a device identifier is refused.
+  /// Whether the simulator was shut down. Anything but a device identifier is refused, and so is
+  /// everything while only one program may be touched: a simulator runs many.
   public func shutDown(device: String) -> Bool {
-    guard UUID(uuidString: device) != nil else { return false }
+    guard onlyEnd.path == nil, UUID(uuidString: device) != nil else { return false }
     return run(["simctl", "shutdown", device]) == 0
   }
 

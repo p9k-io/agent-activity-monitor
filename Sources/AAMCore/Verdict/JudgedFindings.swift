@@ -37,7 +37,7 @@ struct JudgedFindings {
   init(_ findings: [StaleFinding], in look: LookIndex) {
     self.look = look
     let entries = findings.filter(\.canCleanUp).enumerated().map { index, finding in
-      let targets = look.planner.plan(for: finding.processes, in: look.tree).targets
+      let targets = look.planner.plan(for: finding.processes, in: look.tree).ending
       let pids = Set(targets.map(\.pid))
       return Entry(
         index: index, finding: finding, targets: targets, pids: pids,
@@ -71,6 +71,12 @@ struct JudgedFindings {
     findings(of: process).contains { entries[$0].isKept }
   }
 
+  /// What a person has chosen to keep in the findings that some processes are in.
+  func kept(with processes: [ProcessRecord]) -> Set<ProcessRecord.Key> {
+    let found = Set(processes.flatMap(findings)).map { entries[$0] }
+    return Set(found.filter(\.isKept).flatMap(\.finding.processes)).intersection(look.kept)
+  }
+
   /// Why the finding of a process cannot go, as a sentence. Nil when it can, and when there is
   /// none.
   func objection(to process: ProcessRecord) -> String? {
@@ -83,6 +89,23 @@ struct JudgedFindings {
   func reasonToGo(_ process: ProcessRecord) -> String? {
     guard isFree(process.pid), let first = findings(of: process).first else { return nil }
     return entries[first].finding.reason.text(now: look.now).asSentence
+  }
+
+  /// Whether nothing speaks against any finding a process is in. False when it is in none.
+  func canGo(_ pid: Int32) -> Bool { isFree(pid) }
+
+  /// Whether a process is in a finding, whatever speaks against that.
+  func isStale(_ process: ProcessRecord) -> Bool { !findings(of: process).isEmpty }
+
+  /// What has become of a finding somebody saw in an earlier look: every one that is still a part
+  /// of it. None when it is not Stale any more.
+  func findings(for reference: FindingReference) -> [StaleFinding] {
+    entries.map(\.finding).filter(reference.isOf)
+  }
+
+  /// Every finding some processes are in.
+  func findings(with processes: [ProcessRecord]) -> [StaleFinding] {
+    Set(processes.flatMap(findings)).sorted().map { entries[$0].finding }
   }
 
   /// The first process of the finding a process is in.
@@ -227,12 +250,7 @@ struct JudgedFindings {
   }
 
   private func isNewlyWatched(_ entry: Entry) -> Objection? {
-    guard let since = entry.work.watchedSince,
-      !RecentWork.isLongEnough(since: since, now: look.now)
-    else { return nil }
-    let isBrief = look.now.timeIntervalSince(since) < 60
-    let span = isBrief ? "less than a minute" : "only \(Format.minutes(from: since, to: look.now))"
-    return .but("the app has watched it for \(span)")
+    entry.work.tooBriefly.map { .but("the app has watched it for \($0)") }
   }
 
   private func mayHaveClient(_ entry: Entry) -> Objection? {

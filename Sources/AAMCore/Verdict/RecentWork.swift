@@ -58,6 +58,25 @@ struct RecentWork {
     rest.flatMap { Self.isLongEnough(since: $0.since, now: now) ? $0 : nil }
   }
 
+  /// Since when they have worked or done nothing, as a sentence without its full stop. Nil when
+  /// nobody can tell.
+  var text: String? {
+    if let busySince {
+      return "Working without a break for \(Format.span(from: busySince, to: now))"
+    }
+    if isBusy { return "Working right now" }
+    return rest.map {
+      "Idle for \($0.isExact ? "" : "at least ")\(Format.span(from: $0.since, to: now))"
+    }
+  }
+
+  /// For how long somebody has watched, when that is too short to tell anything: "only 3 min".
+  var tooBriefly: String? {
+    guard let watchedSince, !Self.isLongEnough(since: watchedSince, now: now) else { return nil }
+    return now.timeIntervalSince(watchedSince) < 60
+      ? "less than a minute" : "only \(Format.minutes(from: watchedSince, to: now))"
+  }
+
   static func isLongEnough(since date: Date, now: Date) -> Bool {
     now.timeIntervalSince(date) >= longEnough
   }

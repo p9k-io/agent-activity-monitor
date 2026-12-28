@@ -239,13 +239,20 @@ struct AttributorEngineTests {
 
   // MARK: Ending things
 
-  let planner = CleanupPlanner(ownUser: 501, protected: [])
+  /// What is proposed for a subject by a look that found this.
+  func propose(
+    _ subject: CleanupSubject, in reading: Reading, findings: [StaleFinding] = []
+  ) -> CleanupProposal? {
+    CleanupProposer(
+      reading: reading, planner: CleanupPlanner(ownUser: 501, protected: []), memory: .empty,
+      findings: findings, groups: [], requests: [], facts: MachineFacts()
+    ).proposal(for: subject)
+  }
 
   @Test func `ending the Session whose window started the engine leaves the engine alone`() throws {
     let reading = look(all, [shown(), windowless("ses_b", branches: [shellB])])
 
-    let proposal = try #require(
-      CleanupProposer(reading: reading, planner: planner).ending(shown().id))
+    let proposal = try #require(propose(.session(shown().id), in: reading))
 
     #expect(Set(proposal.targets.map(\.process.pid)).isDisjoint(with: [200, 201, 202, 220, 221]))
     #expect(proposal.targets.map(\.process.pid).contains(100))
@@ -264,7 +271,7 @@ struct AttributorEngineTests {
     #expect(found.session == idle.id)
     #expect(Set(found.processes.map(\.pid)).isDisjoint(with: [200, 201, 202, 220, 221]))
     let proposal = try #require(
-      CleanupProposer(reading: reading, planner: planner).cleaningUp(findings))
+      propose(.findings(findings.map(FindingReference.init)), in: reading, findings: findings))
     #expect(
       Set(proposal.targets.map(\.process.pid)).isDisjoint(with: [200, 201, 202, 220, 221]))
   }
@@ -274,7 +281,7 @@ struct AttributorEngineTests {
 
     let reading = look(all, [session])
 
-    #expect(CleanupProposer(reading: reading, planner: planner).ending(session.id) == nil)
+    #expect(propose(.session(session.id), in: reading) == nil)
   }
 
   @Test func `a Session without a window is no Idle session, and its tools are judged alone`()

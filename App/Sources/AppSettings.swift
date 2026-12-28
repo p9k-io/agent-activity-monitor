@@ -38,14 +38,14 @@ struct AppSettings: Codable, Equatable {
     alertAboveCPU = value(.alertAboveCPU, or: alertAboveCPU)
   }
 
-  static func load(from defaults: UserDefaults = .standard) -> AppSettings {
+  static func load(from defaults: UserDefaults) -> AppSettings {
     guard let data = defaults.data(forKey: key),
       let settings = try? JSONDecoder().decode(AppSettings.self, from: data)
     else { return AppSettings() }
     return settings
   }
 
-  func save(to defaults: UserDefaults = .standard) {
+  func save(to defaults: UserDefaults) {
     if let data = try? JSONEncoder().encode(self) {
       defaults.set(data, forKey: Self.key)
     }
@@ -60,4 +60,10 @@ struct AppSettings: Codable, Equatable {
         quietProject: .seconds(quietProjectHours * 3600)),
       culpritThreshold: culpritThreshold)
   }
+}
+
+extension UserDefaults {
+  /// What the app remembers from one launch to the next. With a store of its own it has settings
+  /// of its own as well. What comes from the command line is not among them.
+  static let app = Store.settingsSuite().flatMap { UserDefaults(suiteName: $0) } ?? .standard
 }

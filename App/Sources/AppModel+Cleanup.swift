@@ -30,9 +30,18 @@ extension AppModel {
   }
 
   /// Shows a proposal for a person to confirm. Nothing is ended by this.
-  func propose(_ make: (CleanupProposer) -> CleanupProposal?) {
-    guard let proposer, let proposal = make(proposer) else { return }
-    cleanup = CleanupFlow(proposal: proposal)
+  ///
+  /// It is made from a look of its own. What the views show may be seconds old, and who is
+  /// connected with whom is found out only when somebody needs to know.
+  func propose(_ subject: CleanupSubject) {
+    Task {
+      if !isDemo { await look(.sockets) }
+      // Another one may have opened meanwhile, and a person may be reading it.
+      guard let proposer, let proposal = await Self.proposal(for: subject, by: proposer),
+        cleanup == nil
+      else { return }
+      cleanup = CleanupFlow(proposal: proposal)
+    }
   }
 
   /// Carries out the Cleanup that is on show. Call it only from the button a person confirms
@@ -45,8 +54,7 @@ extension AppModel {
     switch proposal.means {
     case .endProcesses:
       // Exactly what the dialog listed, not what the same request would cover by now.
-      report = .processes(
-        await Self.end(proposal.targets.map(\.process.key), with: terminator))
+      report = .processes(await terminator.carryOut(proposal).outcome)
     case .shutDownSimulator(let device):
       report = .simulator(shutDown: await Self.shutDown(device))
     }
@@ -104,14 +112,14 @@ extension AppModel {
     try? store.usageReport(since: start)
   }
 
-  // Ending processes waits for them to exit and shutting a simulator down waits for a tool,
-  // so both are kept off the main thread.
+  // Working out a proposal takes a moment and shutting a simulator down waits for a tool, so both
+  // are kept off the main thread.
 
   @concurrent
-  nonisolated private static func end(
-    _ keys: [ProcessRecord.Key], with terminator: Terminator
-  ) async -> CleanupRequest.Outcome {
-    await terminator.end(keys).outcome
+  nonisolated private static func proposal(
+    for subject: CleanupSubject, by proposer: CleanupProposer
+  ) async -> CleanupProposal? {
+    proposer.proposal(for: subject)
   }
 
   @concurrent

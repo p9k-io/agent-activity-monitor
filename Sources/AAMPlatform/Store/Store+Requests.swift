@@ -7,7 +7,8 @@ extension Store {
       try database.run(
         "INSERT INTO requests VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         .text(request.id), .date(request.createdAt),
-        .optional(request.requester) { .text($0.harness.rawValue) },
+        // A Harness without an identifier means that somebody asked inside its engine.
+        .optional(request.requester?.harness ?? request.engine) { .text($0.rawValue) },
         .optional(request.requester) { .text($0.value) },
         .text(request.reason), .json(request.targets), .text(request.status.rawValue),
         .optional(request.decidedAt, Database.Value.date),
@@ -35,14 +36,15 @@ extension Store {
         FROM requests ORDER BY created_at, id
         """
       ) { row in
-        CleanupRequest(
+        let harness = row.optionalText(2).map(HarnessID.init)
+        let requester = harness.flatMap { harness in
+          row.optionalText(3).map { SessionID(harness: harness, value: $0) }
+        }
+        return CleanupRequest(
           id: row.text(0),
           createdAt: row.date(1),
-          requester: row.optionalText(2).flatMap { harness in
-            row.optionalText(3).map {
-              SessionID(harness: HarnessID(rawValue: harness), value: $0)
-            }
-          },
+          requester: requester,
+          engine: requester == nil ? harness : nil,
           reason: row.text(4),
           targets: row.json(5, as: [ProcessRecord.Key].self) ?? [],
           status: CleanupRequest.Status(rawValue: row.text(6)) ?? .pending,

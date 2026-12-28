@@ -45,10 +45,10 @@ final class AppModel {
     .flatMap { name in MainSection.allCases.first { $0.rawValue.lowercased() == name.lowercased() }
     }
     ?? .overview
-  var settings = AppSettings.load() {
+  var settings = AppSettings.load(from: .app) {
     didSet {
       guard settings != oldValue else { return }
-      settings.save()
+      settings.save(to: .app)
       let samplerSettings = settings.samplerSettings
       Task { await sampler.update(samplerSettings) }
     }
@@ -94,8 +94,8 @@ final class AppModel {
     #if DEBUG
       if isDemo {
         let sample = DemoData.sample()
-        show(sample)
         requests = DemoData.requests(for: sample)
+        show(sample)
         return
       }
     #endif
@@ -152,14 +152,15 @@ final class AppModel {
     }
   }
 
-  private func look() async {
-    let sample = await sampler.tick()
+  /// - Parameter detail: What to find out besides what every look does.
+  func look(_ detail: SampleDetail = []) async {
+    let sample = await sampler.tick(detail)
     guard !Task.isCancelled else { return }
-    show(sample)
-    thermalState = ProcessInfo.processInfo.thermalState
     if let store {
       requests = (try? store.requests()) ?? []
     }
+    show(sample)
+    thermalState = ProcessInfo.processInfo.thermalState
     alert(about: sample)
   }
 
@@ -186,7 +187,11 @@ final class AppModel {
 
   private func show(_ sample: Sample) {
     self.sample = sample
-    let proposer = CleanupProposer(reading: sample.observation, planner: terminator.planner)
+    let proposer = CleanupProposer(
+      reading: sample.observation,
+      planner: CleanupPlanner(ownUser: getuid(), protectingAppIn: sample.observation.tree),
+      memory: sample.memory, findings: sample.findings, groups: sample.groups, requests: requests,
+      facts: sample.facts)
     self.proposer = proposer
     cleanableTogether = proposer.cleanableTogether(sample.findings)
   }

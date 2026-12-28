@@ -50,27 +50,26 @@ struct TerminatorTests {
     #expect(helper.process.terminationStatus == SIGKILL)
   }
 
+  @Test func `without force, a process that ignores the request goes on`() async throws {
+    let helper = try Helper.start("ignore-term")
+    try await helper.untilItListens(\.ignoresPoliteRequest)
+    let key = try key(of: helper)
+    defer { stop(key) }
+
+    let result = await terminator(grace: .milliseconds(300)).end([key], byForce: false)
+
+    #expect(result.survived == [key])
+    #expect(result.ended.isEmpty && result.endedByForce.isEmpty)
+    #expect(Helper.isRunning(key))
+  }
+
   /// The process `helper` started, once it is there.
   func child(of helper: RunningHelper) async throws -> ProcessRecord {
-    for _ in 0..<30 {
-      if let child = source.snapshot(refreshingOtherUsers: false).processes
-        .first(where: { $0.parentPID == helper.pid })
-      {
-        return child
-      }
-      try await Task.sleep(for: .milliseconds(100))
-    }
-    throw Missing()
+    try #require(try await helper.family(of: 1).first)
   }
-
-  struct Missing: Error {}
 
   /// Ends a process a test started, and only if it is still that process.
-  func stop(_ key: ProcessRecord.Key) {
-    if source.record(for: key.pid)?.key == key {
-      kill(key.pid, SIGKILL)
-    }
-  }
+  func stop(_ key: ProcessRecord.Key) { Helper.stop(key) }
 
   @Test func `a target and what it started end when both were confirmed`() async throws {
     let helper = try Helper.start("tree")
@@ -96,6 +95,26 @@ struct TerminatorTests {
 
     #expect(result.ended == [parent])
     #expect(source.record(for: child.pid)?.key == child.key)
+  }
+
+  /// It may be what the program does to end cleanly.
+  @Test func `what a process starts when it is asked to end goes on, and is told`() async throws {
+    let helper = try Helper.start("tidy-up")
+    try await helper.untilItListens(\.ignoresPoliteRequest)
+    let key = try key(of: helper)
+    defer { stop(key) }
+    let before = Helper.look()
+    let shown = try Helper.proposal(for: .process(key, withWhatItStarted: true), in: before)
+
+    let result = await terminator().carryOut(shown)
+
+    let left = Aftermath.startedMeanwhile(
+      shown: shown, confirming: before, after: source.snapshot(refreshingOtherUsers: false))
+    defer { left.map(\.key).forEach(stop) }
+    #expect(result.ended == [key])
+    #expect(left.map(\.executablePath) == [shown.ending.first?.process.executablePath])
+    #expect(left.map(\.groupID) == [helper.pid])
+    #expect(left.map(\.key).allSatisfy(Helper.isRunning))
   }
 
   @Test func `an identifier that no longer names the same process is never signalled`()
@@ -133,16 +152,6 @@ struct CleanupResultTests {
 
     #expect(
       result.outcome == CleanupRequest.Outcome(ended: 3, endedByForce: 2, survived: 1, refused: 1))
-  }
-
-  @Test func `the Terminator plans with the rules it ends by`() throws {
-    let source = SystemProcessSource(markerNames: [])
-    let me = try #require(source.record(for: getpid()))
-
-    let plan = Terminator(source: source).planner
-      .plan(for: [me.key], in: ProcessTree([me]))
-
-    #expect(plan.refused == [CleanupPlan.Refusal(process: me.key, reason: .protected)])
   }
 }
 

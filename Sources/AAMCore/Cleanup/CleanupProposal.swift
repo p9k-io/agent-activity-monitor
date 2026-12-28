@@ -1,9 +1,12 @@
+import Foundation
+
 /// What a person is asked to confirm before a Cleanup: what would be ended, what would be left
 /// alone, and what they should know before saying yes.
 public struct CleanupProposal: Sendable, Equatable, Identifiable {
   /// How the Cleanup is carried out once it is confirmed.
   public enum Means: Sendable, Equatable {
-    /// The processes are asked to exit, and what does not exit is ended by force.
+    /// The processes are asked to exit, and what does not exit is ended by force. An application
+    /// is only asked.
     case endProcesses
     /// The simulator with this device identifier is shut down by Xcode's own tool.
     case shutDownSimulator(device: String)
@@ -42,29 +45,52 @@ public struct CleanupProposal: Sendable, Equatable, Identifiable {
     public var id: SessionID { session }
   }
 
+  /// How long a process that is asked to exit has for it before it is ended by force.
+  public static let patience = Duration.seconds(5)
+
   public let id: String
   /// What is proposed, as a question.
   public let title: String
   /// What it is about, in a sentence or two.
   public let message: String
   /// What a person must know before saying yes.
-  public let cautions: [String]
+  public let cautions: [Caution]
   public let means: Means
   /// The processes asked for. What they started is ended with them.
   public let asked: [ProcessRecord.Key]
-  /// What would be ended, each process before the processes it started.
+  /// Everything that would be gone, each process before the processes it started.
+  public let ending: [Target]
+  /// What of it gets a signal, in the same order.
   public let targets: [Target]
+  /// The main processes of the applications among it. They are asked to quit, and never forced.
+  public let applications: [ProcessRecord.Key]
+  /// What these applications have started. It ends with them and gets no signal.
+  public let leftToApplications: [ProcessRecord]
+  /// The targets that may ignore the request to exit.
+  public let stubborn: Set<ProcessRecord.Key>
+  /// What a Session that ends has started and what goes on without it.
+  public let staysRunning: [ProcessRecord]
   /// What was asked for and is left alone, with the reason.
   public let refused: [CleanupPlan.Refusal]
   public let resume: [Resume]
+  /// The command that stops a virtual machine in order. Ending it does not.
+  public let command: String?
   /// The Cleanup request the proposal answers, when it answers one.
   public let request: CleanupRequest?
+  /// When the look was taken the proposal was made from.
+  public let takenAt: Date
+
+  /// What the cautions say, each sentence once: several of them can say the same.
+  public var sentences: [String] {
+    var given: Set<String> = []
+    return cautions.map(\.text).filter { given.insert($0).inserted }
+  }
 
   /// The memory the Cleanup would free.
   public var memoryBytes: UInt64 {
-    targets.reduce(0) { $0 + $1.process.memoryBytes }
+    ending.reduce(0) { $0 + $1.process.memoryBytes }
   }
 
   /// False when nothing is left to end.
-  public var canProceed: Bool { !targets.isEmpty }
+  public var canProceed: Bool { !targets.isEmpty || !applications.isEmpty }
 }
