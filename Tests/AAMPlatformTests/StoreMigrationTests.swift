@@ -150,7 +150,7 @@ struct StoreMigrationTests {
     let before = try firstRows()
     #expect(before.mapValues(\.count).values.sorted() == [1, 2, 2, 2, 2, 3])
 
-    let store = try Store(url: url)
+    let store = try Store(url: url, upgrading: true)
 
     #expect(try number("PRAGMA user_version") == 2)
     #expect(try firstRows() == before)
@@ -193,7 +193,7 @@ struct StoreMigrationTests {
     stored: String, expected: [String: Set<String>]
   ) throws {
     try makeFirst(also: "UPDATE sessions SET markers = '\(stored)' WHERE id = 'running';")
-    let store = try Store(url: url)
+    let store = try Store(url: url, upgrading: true)
     let running = SessionID(harness: .claudeCode, value: "running")
 
     var memory = try store.loadMemory()
@@ -212,7 +212,7 @@ struct StoreMigrationTests {
   {
     try makeFirst()
 
-    let memory = try Store(url: url).loadMemory()
+    let memory = try Store(url: url, upgrading: true).loadMemory()
 
     #expect(memory.activity.isEmpty)
     #expect(memory.activityAwake == nil)
@@ -222,7 +222,7 @@ struct StoreMigrationTests {
     throws
   {
     try makeFirst()
-    let store = try Store(url: url)
+    let store = try Store(url: url, upgrading: true)
     let alpha = Project(root: "/work/alpha")
     let running = SessionID(harness: .claudeCode, value: "running")
     func peak(_ session: SessionID?, resident: UInt64, held: UInt64) -> UsagePeak {
@@ -247,7 +247,7 @@ struct StoreMigrationTests {
     try makeFirst()
     let started = Date()
 
-    _ = try Store(url: url)
+    _ = try Store(url: url, upgrading: true)
 
     let moved = try #require(try meta("migrated_at").flatMap(Double.init))
     let when = Date(timeIntervalSinceReferenceDate: moved)
@@ -267,7 +267,7 @@ struct StoreMigrationTests {
     try makeFirst()
     let new = scratch.url.appendingPathComponent("new.sqlite")
 
-    _ = (try Store(url: url), try Store(url: new))
+    _ = (try Store(url: url, upgrading: true), try Store(url: new))
 
     let schemas = try [url, new].map { url in
       try Database(url: url, access: .readOnly).rows(
@@ -289,7 +289,7 @@ struct StoreMigrationTests {
     try makeFirst(also: "CREATE TABLE dismissed (x);")
     let before = try firstRows()
 
-    #expect(throws: StoreError.self) { try Store(url: url) }
+    #expect(throws: StoreError.self) { try Store(url: url, upgrading: true) }
 
     #expect(try number("PRAGMA user_version") == 1)
     #expect(try firstRows() == before)
@@ -302,6 +302,40 @@ struct StoreMigrationTests {
     #expect(try firstRows() == before)
   }
 
+  /// What everybody but the app is told about such a file.
+  static let tooOld =
+    "an older version of the app has written it. "
+    + "Quit Agent Activity Monitor and open it again to bring it up to date"
+
+  /// Its tables would get columns version 0.1.1 knows nothing about. When that version is still
+  /// running, as it is after an update by Homebrew, it could not save anything from then on.
+  @Test func `only the app brings a file of version 0.1.1 up to date`() throws {
+    try makeFirst()
+    let running = try Database(url: url)
+    let before = (try Data(contentsOf: url), try firstRows())
+
+    let refusal = #expect(throws: StoreError.self) { try Store(url: url) }
+
+    #expect(refusal?.description == Self.tooOld)
+    #expect(try Data(contentsOf: url) == before.0)
+    #expect(try firstRows() == before.1)
+    // It does not name the columns it writes to.
+    try running.execute("INSERT INTO activity VALUES (4244, 821692803, 821692870)")
+    #expect(try number("SELECT count(*) FROM activity") == 3)
+  }
+
+  /// It was a new one a moment ago, so nobody has refused it yet.
+  @Test func `a file version 0.1.1 has made meanwhile is left to the app as well`() throws {
+    try makeFirst()
+
+    let refusal = #expect(throws: StoreError.self) {
+      try StoreSchema.bringUpToDate(Database(url: url), upgrading: false)
+    }
+
+    #expect(refusal?.description == Self.tooOld)
+    #expect(try number("PRAGMA user_version") == 1)
+  }
+
   @Test(arguments: [true, false])
   func `the app and the command line tool may open the file at the same moment`(isOld: Bool)
     throws
@@ -310,16 +344,20 @@ struct StoreMigrationTests {
     let before = isOld ? try firstRows() : [:]
     let url = url
 
-    let failures = Mutex<[String]>([])
-    DispatchQueue.concurrentPerform(iterations: 8) { _ in
+    let failures = Mutex<[Bool: Set<String>]>([:])
+    DispatchQueue.concurrentPerform(iterations: 8) { index in
+      let isApp = index < 2
       do {
-        _ = try Store(url: url).loadMemory()
+        _ = try Store(url: url, upgrading: isApp).loadMemory()
       } catch {
-        failures.withLock { $0.append("\(error)") }
+        failures.withLock { _ = $0[isApp, default: []].insert("\(error)") }
       }
     }
 
-    #expect(failures.withLock { $0 } == [])
+    // The command line tool may have been there first, and then an old file was still old.
+    let found = failures.withLock { $0 }
+    #expect(found[true] == nil)
+    #expect(found[false, default: []].subtracting(isOld ? [Self.tooOld] : []) == [])
     #expect(try number("PRAGMA user_version") == 2)
     #expect(try !isOld || firstRows() == before)
   }

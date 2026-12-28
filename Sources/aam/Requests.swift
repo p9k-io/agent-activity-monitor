@@ -22,15 +22,13 @@ struct RequestCleanup: ParsableCommand {
   @OptionGroup var output: OutputOptions
 
   func run() throws {
-    guard let store = try? Store(url: Store.defaultURL) else {
-      throw failure("aam: the store at \(Store.defaultURL.path) cannot be opened.")
-    }
-    let reading = Monitor(store: store).look().observation
     let filed: (request: CleanupRequest, refused: [CleanupPlan.Refusal])
     do {
+      let store = try Store.open()
+      let reading = Monitor(store: store).look().observation
       filed = try CleanupRequestFiler(store: store).file(pids: pids, reason: reason, in: reading)
-    } catch let refusal as CleanupRequestFiler.Refusal {
-      throw failure("aam: \(refusal)")
+    } catch {
+      throw failure("\(error)")
     }
 
     if output.json {
@@ -44,11 +42,6 @@ struct RequestCleanup: ParsableCommand {
       print("A person decides in the Agent Activity Monitor app. See it with: aam requests")
     }
   }
-
-  private func failure(_ message: String) -> ExitCode {
-    FileHandle.standardError.write(Data((message + "\n").utf8))
-    return ExitCode(1)
-  }
 }
 
 struct Requests: ParsableCommand {
@@ -58,7 +51,12 @@ struct Requests: ParsableCommand {
   @OptionGroup var output: OutputOptions
 
   func run() throws {
-    let requests = (try? Store(url: Store.defaultURL).requests()) ?? []
+    let requests: [CleanupRequest]
+    do {
+      requests = try Store.open().requests()
+    } catch {
+      throw failure("\(error)")
+    }
     let report = RequestsReport(requests: requests.map { RequestRow($0, refused: []) })
     if output.json {
       try printJSON(report)

@@ -14,8 +14,7 @@ struct Mine: ParsableCommand {
   func run() throws {
     let observation = Monitor.system().look().observation
     guard let group = observation.inventory.session(owning: getpid()) else {
-      FileHandle.standardError.write(Data("aam: this command is not running in a Session.\n".utf8))
-      throw ExitCode(1)
+      throw failure("this command is not running in a Session.")
     }
     let report = MineReport(takenAt: observation.snapshot.takenAt, group: group)
     if output.json {

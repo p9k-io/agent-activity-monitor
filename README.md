@@ -52,7 +52,7 @@ aam requests    # Cleanup requests and what was decided about them
 
 `aam` never ends a process. A Session that wants something gone files a Cleanup request, and a person decides about it in the app.
 
-What `aam` and the app remember is kept in `~/Library/Application Support/io.p9k.agent-activity-monitor/aam.sqlite`: which process belonged to which Session, when a Session ended, Cleanup requests, and the CPU time each Session used per minute. Set `AAM_STORE` to keep it somewhere else. History and decided requests are dropped after 30 days.
+What `aam` and the app remember is kept in `~/Library/Application Support/io.p9k.agent-activity-monitor/aam.sqlite`: which process belonged to which Session, when a Session ended, Cleanup requests, and the CPU time each Session used per minute. Set `AAM_STORE` to keep it somewhere else. History and decided requests are dropped after 30 days. When a new version changes the file, the app does that as it starts. Until then `aam` goes without it and says so: after an update by Homebrew, quit the app and open it again.
 
 ## History
 

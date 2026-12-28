@@ -50,9 +50,8 @@ public struct Monitor: Sendable {
     self.ownUser = ownUser
   }
 
-  /// A Monitor of this machine. By default it uses the store in its usual place when that can be
-  /// opened.
-  public static func system(store: Store? = try? Store(url: Store.defaultURL)) -> Monitor {
+  /// A Monitor of this machine. Without a store it knows only what it sees.
+  public static func system(store: Store?) -> Monitor {
     Monitor(SystemParts(), store: store)
   }
 

@@ -87,7 +87,7 @@ final class AppModel {
     #else
       updater = Updater(enabled: true)
     #endif
-    let store = isDemo ? nil : try? Store(url: Store.defaultURL)
+    let store = isDemo ? nil : try? Store(url: Store.defaultURL, upgrading: true)
     self.store = store
     let sampler = Sampler.system(store: store)
     self.sampler = sampler

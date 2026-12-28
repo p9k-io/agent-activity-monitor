@@ -59,6 +59,18 @@ extension CommandLineSuite {
     return (aam.terminationStatus, data)
   }
 
+  /// What `aam` tells whoever has started it, apart from its output.
+  func complaints(_ arguments: [String]) throws -> (status: Int32, text: String) {
+    let aam = aam(arguments, withoutNettop: false)
+    let errors = Pipe()
+    aam.standardError = errors
+    aam.standardOutput = FileHandle.nullDevice
+    try aam.run()
+    let data = errors.fileHandleForReading.readDataToEndOfFile()
+    aam.waitUntilExit()
+    return (aam.terminationStatus, String(decoding: data, as: UTF8.self))
+  }
+
   func json(_ arguments: String...) throws -> [String: Any] {
     let result = try run(arguments)
     #expect(result.status == 0)

@@ -10,20 +10,24 @@ enum StoreSchema {
   /// a step to `bringUpToDate`.
   static let version = 2
 
-  /// Says of a file a newer version of the app wrote that it cannot be used. It is left alone:
-  /// nobody can tell what its tables mean.
-  static func check(_ database: Database) throws {
-    _ = try found(in: database)
+  /// Says of a file that it cannot be used, before anything in it is touched.
+  ///
+  /// Nobody can tell what the tables of a newer version mean. Those of an older one are changed only
+  /// for whoever is upgrading.
+  static func check(_ database: Database, upgrading: Bool) throws {
+    _ = try found(in: database, upgrading: upgrading)
   }
 
   /// Gives a file the tables of this version, all at once or not at all.
   ///
   /// A new file takes the same steps as an old one, so both end up with the same tables.
-  static func bringUpToDate(_ database: Database, now: Date = Date()) throws {
-    guard try found(in: database) < version else { return }
+  static func bringUpToDate(
+    _ database: Database, upgrading: Bool, now: Date = Date()
+  ) throws {
+    guard try found(in: database, upgrading: upgrading) < version else { return }
     try database.transaction(.writing) {
       // Asked again: while this one waited for its turn, somebody else may have done it.
-      let found = try found(in: database)
+      let found = try found(in: database, upgrading: upgrading)
       if found < 1 {
         try database.execute(first)
       }
@@ -38,11 +42,15 @@ enum StoreSchema {
   }
 
   /// The version of the tables in a file: 0 in a new one.
-  private static func found(in database: Database) throws -> Int64 {
+  private static func found(in database: Database, upgrading: Bool) throws -> Int64 {
     let found = try database.rows("PRAGMA user_version") { $0.integer(0) }.first ?? 0
     guard found <= version else {
+      throw StoreError(description: "a newer version of the app has written it")
+    }
+    guard upgrading || found == 0 || found == version else {
       throw StoreError(
-        description: "the store was written by a newer version of the app and is left alone")
+        description: "an older version of the app has written it. "
+          + "Quit Agent Activity Monitor and open it again to bring it up to date")
     }
     return found
   }

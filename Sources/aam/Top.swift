@@ -35,8 +35,7 @@ struct Top: ParsableCommand {
 
   func run() throws {
     guard let report = TopReport(in: .system(), by: by, over: interval) else {
-      FileHandle.standardError.write(Data("aam: \(TopReport.nothingToTell)\n".utf8))
-      throw ExitCode(1)
+      throw failure(TopReport.nothingToTell)
     }
     if output.json {
       try printJSON(report)

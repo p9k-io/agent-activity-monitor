@@ -46,7 +46,7 @@ struct StoreCleanupTests {
     if version == 1 { try change(StoreMigrationTests.firstSchema) } else { _ = try Store(url: url) }
     let record = Self.record("a", .rule(.leftovers), held: 412 << 20)
 
-    let store = try Store(url: url)
+    let store = try Store(url: url, upgrading: true)
     #expect(try store.cleanups(since: .distantPast).isEmpty)
     #expect(try store.kept().isEmpty)
     try store.add(record)

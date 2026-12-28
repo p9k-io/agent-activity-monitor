@@ -16,8 +16,7 @@ struct Why: ParsableCommand {
 
   func run() throws {
     guard let report = WhyReport(pid: pid, in: .system()) else {
-      FileHandle.standardError.write(Data("aam: there is no process \(pid).\n".utf8))
-      throw ExitCode(1)
+      throw failure("there is no process \(pid).")
     }
     if output.json {
       try printJSON(report)

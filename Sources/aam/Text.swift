@@ -1,4 +1,5 @@
 import AAMCore
+import ArgumentParser
 import Foundation
 
 // Human-readable output. The JSON output is the stable one; this may change freely.
@@ -30,6 +31,17 @@ func printText(_ text: String) {
   print(
     text.split(separator: "\n", omittingEmptySubsequences: false)
       .map { ShellText.printable(String($0)) }.joined(separator: "\n"))
+}
+
+/// Tells whoever has started `aam` something that is no part of the answer.
+func complain(_ text: String) {
+  FileHandle.standardError.write(Data("aam: \(ShellText.printable(text))\n".utf8))
+}
+
+/// Tells why there is no answer. Throw what it returns, and `aam` ends with 1.
+func failure(_ reason: String) -> ExitCode {
+  complain(reason)
+  return ExitCode(1)
 }
 
 func memory(_ bytes: UInt64) -> String {

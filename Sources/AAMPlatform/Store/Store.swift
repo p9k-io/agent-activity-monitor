@@ -64,19 +64,24 @@ public final class Store: @unchecked Sendable {
     environment["AAM_STORE"].flatMap { $0.isEmpty ? nil : $0 }
   }
 
-  public init(url: URL) throws {
+  /// Opens the store in a file, and makes a new one when there is none.
+  ///
+  /// - Parameter upgrading: Whether a file of an older version gets the tables of this one. That is
+  ///   for the app alone. The version that wrote the file may still be running, as it is after
+  ///   Homebrew has replaced the app, and could save nothing from then on.
+  public init(url: URL, upgrading: Bool = false) throws {
     try FileManager.default.createDirectory(
       at: url.deletingLastPathComponent(), withIntermediateDirectories: true,
       attributes: [.posixPermissions: 0o700])
     database = try Database(url: url)
-    try StoreSchema.check(database)
+    try StoreSchema.check(database, upgrading: upgrading)
     // Before the first thing is written: SQLite gives the files it keeps beside this one the
     // same permissions.
     try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
     // The SQLite in macOS leaves it to the system when the log gets to the disk. The minutes
     // before a Mac freezes are the ones history is there for, so they do not wait.
     try database.execute("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL")
-    try StoreSchema.bringUpToDate(database)
+    try StoreSchema.bringUpToDate(database, upgrading: upgrading)
   }
 
   func locked<T>(_ body: (Database) throws -> T) rethrows -> T {

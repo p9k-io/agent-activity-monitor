@@ -130,9 +130,8 @@ public actor Sampler {
     builder.culpritThreshold = settings.culpritThreshold
   }
 
-  /// A Sampler of this machine. By default it keeps what it remembers in the store in its
-  /// usual place.
-  public static func system(store: Store? = try? Store(url: Store.defaultURL)) -> Sampler {
+  /// A Sampler of this machine. Without a store it forgets everything when the app quits.
+  public static func system(store: Store?) -> Sampler {
     Sampler(SystemParts(), store: store)
   }
 

@@ -47,12 +47,11 @@ struct Report: ParsableCommand {
   }
 
   private func read<Answer>(_ question: (Store) throws -> Answer) throws -> Answer {
-    guard let answer = try? question(Store(url: Store.defaultURL)) else {
-      FileHandle.standardError.write(
-        Data("aam: the store at \(Store.defaultURL.path) cannot be read.\n".utf8))
-      throw ExitCode(1)
+    do {
+      return try question(Store.open())
+    } catch {
+      throw failure("\(error)")
     }
-    return answer
   }
 
   private func show(_ report: some Encodable, _ text: String) throws {
