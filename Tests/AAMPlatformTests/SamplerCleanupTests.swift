@@ -370,4 +370,39 @@ struct SamplerCleanupTests {
     // The first look of the app clears up.
     #expect(try store.kept().map(\.key) == [script.key])
   }
+
+  // MARK: Slow Down
+
+  /// A person has slowed the script down, and it has let go of a daemon since.
+  @Test func `what a rule ends leaves nothing slow behind`() async throws {
+    let daemon = ProcessRecord.make(
+      103, path: "/opt/bin/worker", startedAfter: 600, terminal: false)
+    let end = Self.looksUntilOrder
+    let source = ScriptedSource(
+      (0...end + 5).map { minute in
+        let script = minute == 0 ? [Self.claude] + Self.script(below: 100) : Self.script()
+        return Snapshot(
+          takenAt: epoch.addingTimeInterval(Double(minute) * 60),
+          processes: (minute < end ? script : []) + (minute > 10 ? [daemon] : []))
+      })
+    let sampler = Sampler(
+      source: source, observer: Observer(source: source, adapters: [ClaudeLike()]),
+      launchItems: ScriptedLaunchItems([
+        LaunchState(readAt: epoch), LaunchState(readAt: epoch.addingTimeInterval(9 * Self.hour)),
+      ]), sockets: sockets, stillness: stillness, machineRights: DeclaredMachineRights(),
+      store: store, settings: Self.rules, ownUser: 501)
+    let script = Self.script().map(\.key)
+    let since = try #require(await look(5, with: sampler).last).takenAt
+    try store.save(Slowdown(root: script[0], name: "node", members: script, since: since))
+
+    let last = try #require(await look(end - 5, with: sampler).last)
+    #expect(last.facts.slowed == Set(script))
+    #expect(last.cleanup.order?.targets.map(\.key) == script)
+
+    let sample = try #require(await look(2, with: sampler).last)
+    #expect(sample.fullSpeed == [daemon.key])
+    await sampler.didGiveFullSpeed(to: sample.fullSpeed, at: sample.observation.snapshot.awake)
+    #expect(await look(2, with: sampler).map(\.fullSpeed) == [[], []])
+    #expect(try store.slowdowns().isEmpty)
+  }
 }

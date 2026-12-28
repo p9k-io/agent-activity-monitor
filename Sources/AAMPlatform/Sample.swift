@@ -57,6 +57,9 @@ public struct Sample: Sendable {
   /// What the Cleanup rules a person has switched on may end, and what they leave. Only a Sampler
   /// looks for long enough to tell.
   public var cleanup = AutomaticCleanup.Judgement()
+  /// Whom the app has to give their full speed back right after this look, the oldest first. They
+  /// were slowed down, or have inherited it. Only a Sampler tells.
+  public var fullSpeed: [ProcessRecord.Key] = []
 
   public init(
     observation: Reading, usage: Usage, memory: Memory, groups: [LoadGroup],

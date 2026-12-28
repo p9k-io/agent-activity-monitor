@@ -204,7 +204,8 @@ public struct Terminator: Sendable {
     return applications.filter(staying.contains)
   }
 
-  private static func selfAndAncestors() -> Set<Int32> {
+  /// The current process and those above it.
+  static func selfAndAncestors() -> Set<Int32> {
     var protected: Set<Int32> = []
     var next: Int32? = getpid()
     while let pid = next, pid > 1, protected.insert(pid).inserted {

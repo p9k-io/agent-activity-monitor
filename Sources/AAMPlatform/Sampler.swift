@@ -67,6 +67,7 @@ public actor Sampler {
   private(set) var builder: SampleBuilder
   var cleanup = AutomaticCleanup()
   var oddities = OddityMemory()
+  var slowdowns = SlowdownWatch()
   var history = HistoryRecorder()
   var programHistory = ProgramHistory()
   private var ticks = 0
@@ -204,10 +205,14 @@ public actor Sampler {
     facts.oddities = findOddities(in: observation, index: index)
     let kept = try? store?.kept(in: snapshot)
     facts.kept = kept ?? []
+    let slowdowns = followSlowdowns(in: observation)
+    facts.slowed = slowdowns.slowed
     let look = Look(
       observation: observation, memory: memory, usage: usage, thresholds: settings.thresholds)
     var (sample, needsYoungerLaunchState) = builder.sample(
       from: look, facts: facts, load: load, detail: detail)
+    sample.fullSpeed = slowdowns.fullSpeed
+    needsYoungerLaunchState = needsYoungerLaunchState || slowdowns.needsYoungerLaunchState
     keepHistory(of: sample, programs: builder.programs)
     let wanted = detail.union(judgeCleanup(at: &sample, kept: kept))
     findOut(for: sample, detail: wanted, needsYoungerLaunchState: needsYoungerLaunchState)

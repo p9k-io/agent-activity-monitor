@@ -45,6 +45,44 @@ public struct CleanupProposer: Sendable {
     ).proposal(for: subject)
   }
 
+  /// What slowing something down comes to. Nil when it is not there any more, for what cannot be
+  /// slowed down as a whole, and for what no Cleanup may touch either.
+  ///
+  /// It always takes along what a process has started. Whatever that starts from now on is slow in
+  /// any case.
+  public func slowdown(of subject: CleanupSubject) -> Slowdown? {
+    let asked = slowable(subject)
+    let members = planner.plan(for: asked, in: reading.tree).ending.filter {
+      planner.mayEnd($0) && !facts.slowed.contains($0.key)
+    }
+    let root = asked.lazy.compactMap { key in members.first { $0.key == key } }.first
+    guard let root else { return nil }
+    let names = ProcessNames(inducedLoad: facts.inducedLoad, catalog: catalog)
+    return Slowdown(
+      root: root.key, name: names.program(of: root).recordedName, members: members.map(\.key),
+      since: reading.snapshot.takenAt)
+  }
+
+  /// The processes a person means when they slow something down. Empty for what is no single thing.
+  private func slowable(_ subject: CleanupSubject) -> [ProcessRecord.Key] {
+    switch subject {
+    case .process(let key, withWhatItStarted: true): return [key]
+    case .session(let id):
+      let session = reading.sessions.first { $0.id == id }
+      guard let session, session.cannotSlowDownReason == nil else { return [] }
+      return proposal(for: subject)?.asked ?? []
+    case .group(let id):
+      guard let group = groups.first(where: { $0.id == id }) else { return [] }
+      switch group.kind {
+      case .session(let session): return slowable(.session(session))
+      // A person may be asked to quit an application to end these. That one is not what is busy.
+      case .virtualMachine, .simulator, .pages: return group.processes
+      case .engine, .application, .program: return proposal(for: subject)?.asked ?? []
+      }
+    case .process, .processes, .findings, .request: return []
+    }
+  }
+
   /// The findings a person can clean up with one confirmation. What runs a container or a virtual
   /// machine is left out: nobody can tell who uses what is in there, so each of them is a decision
   /// of its own.

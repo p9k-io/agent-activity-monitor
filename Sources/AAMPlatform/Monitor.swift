@@ -164,6 +164,8 @@ public struct Monitor: Sendable {
       in: after.observation, launch: facts.launch, index: AttributionIndex(memory: after.memory),
       history: store?.oddityHistory() ?? OddityHistory()
     ) { facts.signatures[$0.executablePath] }
+    facts.slowed =
+      store?.slowed(in: after.observation, launch: facts.launch, ownUser: ownUser) ?? []
     return builder.sample(from: after, facts: facts, load: load, detail: detail).sample
   }
 

@@ -31,6 +31,10 @@ import IOKit.pwr_mgt
 //                                            end without collecting it, and prints who it was
 //   aam-test-helper keep-awake <kind>        asks the system to stay awake, with this kind of
 //                                            power assertion
+//   aam-test-helper start <path>             starts the copy that lies there, which sleeps, and
+//                                            prints who it is
+//   aam-test-helper let-go <path>            the same the way a daemon is started: by a process
+//                                            that ends at once, and leading a group of its own
 //
 // These have sockets. The system picks the ports, so that no two of them collide. Whoever is
 // connected is a copy of the helper, and ends together with it.
@@ -48,15 +52,20 @@ import IOKit.pwr_mgt
 let megabyte = 1 << 20
 
 /// Starts a copy of this process, or the one that lies at `path`.
+///
+/// - Parameter isLeader: Whether it leads a process group, in a session of its own.
 func start(
   _ mode: String, _ argument: some CustomStringConvertible,
-  at path: String = CommandLine.arguments[0]
+  at path: String = CommandLine.arguments[0], isLeader: Bool = false
 ) -> pid_t {
   var child: pid_t = 0
   let arguments: [UnsafeMutablePointer<CChar>?] = [
     strdup(path), strdup(mode), strdup(argument.description), nil,
   ]
-  guard posix_spawn(&child, path, nil, nil, arguments, nil) == 0 else { exit(71) }
+  var attributes: posix_spawnattr_t?
+  posix_spawnattr_init(&attributes)
+  if isLeader { posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETSID)) }
+  guard posix_spawn(&child, path, nil, &attributes, arguments, nil) == 0 else { exit(71) }
   return child
 }
 
@@ -105,6 +114,15 @@ if arguments.count == 2, arguments[0] == "keep-awake" {
 if arguments.count == 2, arguments[0] == "run" {
   _ = start("tree", 30, at: arguments[1])
   sleep(30)
+  exit(0)
+}
+if arguments.count == 2, ["start", "let-go", "start-daemon"].contains(arguments[0]) {
+  let path = arguments[1]
+  switch arguments[0] {
+  case "start": workWhenAsked { print(start("sleep", 30, at: path)) }
+  case "let-go": workWhenAsked { waitpid(start("start-daemon", path), nil, 0) }
+  default: print(start("sleep", 30, at: path, isLeader: true))
+  }
   exit(0)
 }
 guard arguments.count == 2, let amount = UInt32(arguments[1]) else {
