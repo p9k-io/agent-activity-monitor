@@ -101,6 +101,10 @@ extension ProgramCatalog {
     service("CoreLocationAgent", "Asks whether an app may know where you are."),
     service("SoftwareUpdateNotificationManager", "Shows messages about updates of macOS."),
     service(
+      "UserNotificationCenter",
+      "Usually shows messages and questions of programs that have no window."),
+    service("AppleIDSettings", "Usually shows the settings of your Apple Account."),
+    service(
       "AccessibilityVisualsAgent", "Draws the accessibility features that you see on screen."),
     service(
       "AXVisualSupportAgent",
@@ -185,6 +189,11 @@ extension ProgramCatalog {
       busyWhen: "disks are connected or removed"),
     service(
       "apfsd", "Looks after the volumes of your disks, including encryption and defragmentation."),
+    service("fskitd", "Opens disks whose file system is a program of its own."),
+    service(
+      "com.apple.quicklook.ThumbnailsAgent",
+      "Usually makes the small pictures that show what is in a file.",
+      busyWhen: "a folder with many new files is opened"),
   ]
 
   // MARK: Photos, sound, video and AI
@@ -293,5 +302,23 @@ extension ProgramCatalog {
       "Usually signs you in to the apps and websites of a company or a school."),
     service(
       "dmd", "Usually applies the settings of a company or a school that manages this Mac."),
+    service(
+      "ManagedClient", "Applies the settings and profiles of a company or a school to this Mac."),
+    service(
+      "mdmclient", "Takes profiles and commands from the company or school that manages this Mac."),
+    service(
+      "coreauthd", files: ["coreauthd", "coreautha"],
+      "Asks for your fingerprint or password when an app wants to be sure that it is you."),
+    service("SecurityAgent", "Shows the window in which macOS asks for your password."),
+    service("authd", "Usually decides who may do what only an administrator may."),
+    service(
+      "sandboxd",
+      "Works for the part of macOS that keeps apps to what they may reach, and logs the rest."),
+    service("secinitd", "Sets the limits for a program that starts."),
+    service(
+      "swcd", "Usually checks which websites belong to an app, for its links and your passwords."),
+    service(
+      "com.apple.Safari.SafeBrowsing.Service",
+      "Usually compares websites with lists of dangerous ones for Safari."),
   ]
 }

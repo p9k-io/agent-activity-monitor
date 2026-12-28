@@ -3,21 +3,33 @@ import Foundation
 
 // Human-readable output. The JSON output is the stable one; this may change freely.
 
-/// Lays rows out in left-aligned columns, as wide as their widest cell.
+/// Lays rows out in left-aligned columns, as wide as their widest cell. A cell can hold any name,
+/// and stays in its place whatever that is.
 func columns(_ header: [String], _ rows: [[String]]) -> String {
-  let widths = header.indices.map { column in
-    ([header] + rows).map { $0[column].count }.max() ?? 0
-  }
-  return ([header] + rows)
-    .map { row in
-      row.enumerated()
-        .map { index, cell in
-          index == row.count - 1
-            ? cell : cell.padding(toLength: widths[index], withPad: " ", startingAt: 0)
-        }
-        .joined(separator: "  ")
+  let lines = ([header] + rows).map { $0.map(ShellText.printable) }
+  let widths = header.indices.map { column in lines.map { $0[column].count }.max() ?? 0 }
+  return lines.map { cells in
+    zip(cells, widths).enumerated().map { place, cell in
+      place == cells.count - 1 ? cell.0 : cell.0.padded(to: cell.1)
     }
-    .joined(separator: "\n")
+    .joined(separator: "  ")
+  }
+  .joined(separator: "\n")
+}
+
+extension String {
+  /// The text with as many spaces after it as it takes to be this wide.
+  func padded(to width: Int) -> String {
+    self + String(repeating: " ", count: max(0, width - count))
+  }
+}
+
+/// Prints what a person reads. Every line of it shows what it is and controls nothing, whatever
+/// names there are in it.
+func printText(_ text: String) {
+  print(
+    text.split(separator: "\n", omittingEmptySubsequences: false)
+      .map { ShellText.printable(String($0)) }.joined(separator: "\n"))
 }
 
 func memory(_ bytes: UInt64) -> String {
@@ -47,11 +59,17 @@ extension ProcessesReport {
   var text: String {
     var lines: [String] = []
     for project in projects {
-      lines.append("\(project.name)  \(project.root)")
+      lines.append(ShellText.printable("\(project.name)  \(project.root)"))
       for detail in project.sessions {
         let session = detail.session
-        lines.append("  \(session.harness)  \(session.state)  \(session.title ?? session.id)")
+        lines.append(
+          ShellText.printable(
+            "  \(session.harness)  \(session.state)  \(session.title ?? session.id)"))
         lines.append(Self.table(detail.processes))
+      }
+      if !project.loose.isEmpty {
+        lines.append("  in no Session")
+        lines.append(Self.table(project.loose))
       }
     }
     for engine in engines {
@@ -70,13 +88,21 @@ extension ProcessesReport {
 
   private static func table(_ processes: [ProcessRow]) -> String {
     let rows = processes.map { process in
-      [
-        "    \(process.pid)", process.evidence ?? "-",
-        process.isZombie ? "\(process.name) (zombie)" : process.name,
-        memory(process.memoryBytes),
-      ]
+      ["    \(process.pid)", process.evidence ?? "-", process.label, memory(process.memoryBytes)]
     }
     return columns(["    PID", "EVIDENCE", "NAME", "MEMORY"], rows)
+  }
+}
+
+extension ProcessRow {
+  /// Its name with what a person has to know about it.
+  fileprivate var label: String {
+    let notes = [
+      (isZombie, "zombie"), (isOrphan == true, "left behind"),
+      (isOwnerUnknown == true, "Session unknown"),
+    ]
+    .filter(\.0).map(\.1)
+    return notes.isEmpty ? name : "\(name) (\(notes.joined(separator: ", ")))"
   }
 }
 
@@ -117,12 +143,12 @@ extension MineReport {
     ]
     let rows = processes.map { process in
       [
-        String(process.pid), process.evidence ?? "-",
-        process.isZombie ? "\(process.name) (zombie)" : process.name,
-        memory(process.memoryBytes),
+        String(process.pid), process.evidence ?? "-", process.label, memory(process.memoryBytes),
       ]
     }
-    return (header + ["", columns(["PID", "EVIDENCE", "NAME", "MEMORY"], rows)])
+    return
+      (header.map(ShellText.printable)
+      + ["", columns(["PID", "EVIDENCE", "NAME", "MEMORY"], rows)])
       .joined(separator: "\n")
   }
 }

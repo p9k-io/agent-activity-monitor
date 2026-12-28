@@ -25,6 +25,19 @@ extension ProgramCatalog {
     service(
       "apsd", "Receives push notifications from Apple for apps.",
       lost: "Push notifications are late."),
+    service("wifip2pd", "Sets up direct Wi-Fi connections to devices near this Mac."),
+    service(
+      "WirelessRadioManagerd", "Keeps Wi-Fi, Bluetooth and other radios from disturbing each other."
+    ),
+    service("nehelper", "Keeps the settings of VPNs and other additions to the network."),
+    service(
+      "neagent",
+      "Runs what apps add to the network, such as VPN connections and content filters.",
+      lost: "VPN connections may drop."),
+    service("networkserviceproxy", "Usually runs iCloud Private Relay."),
+    Entry(
+      "nettop", "Shows the network connections of this Mac and how much goes through each.",
+      lost: "Whoever asked for them gets no answer."),
   ]
 
   // MARK: iCloud, devices and sharing
@@ -81,6 +94,25 @@ extension ProgramCatalog {
     service(
       "com.apple.geod", "Usually loads maps and finds addresses for apps.",
       busyWhen: "an app shows a map"),
+    service(
+      "searchpartyd", files: ["searchpartyd", "searchpartyuseragent"],
+      "Usually finds devices and things through the Find My network."),
+    service("findmylocateagent", "Usually tells the app Find My where people and things are."),
+    service(
+      "com.apple.iCloudHelper", "Usually signs macOS and its apps in to your iCloud account."),
+    service("familycircled", "Usually looks after Family Sharing."),
+    service("dataaccessd", "Syncs your calendars with calendar servers."),
+    service("postersyncd", "Syncs the posters and other pictures of your contacts."),
+    service(
+      "contactsdonationagent",
+      "Remembers email addresses, phone numbers and places you used lately and suggests them again."
+    ),
+    service(
+      "IMDPersistenceAgent", "Usually stores the conversations of the app Messages on this Mac."),
+    service("CMFSyncAgent", "Usually keeps the list of people you blocked in sync."),
+    service(
+      "CallHistorySyncHelper",
+      "Usually keeps the list of your calls in sync with your other devices."),
   ]
 
   // MARK: Siri and suggestions
@@ -99,7 +131,8 @@ extension ProgramCatalog {
       "duetexpertd", "Powers the personal suggestions macOS makes to you.",
       busyWhen: "it learns your habits", lost: "Suggestions pause."),
     service(
-      "triald", "Usually fetches settings and trial features that Apple switches on remotely.",
+      "triald", files: ["triald", "triald_system"],
+      "Usually fetches settings and trial features that Apple switches on remotely.",
       busyWhen: "it downloads something", lost: "Nothing you would notice."),
     service(
       "suggestd",
@@ -119,6 +152,11 @@ extension ProgramCatalog {
     service(
       "liveactivitiesd", "Usually keeps Live Activities up to date, such as a running timer.",
       lost: "Live Activities pause."),
+    service("linkd", "Lets Siri and Shortcuts work with apps."),
+    service("siriknowledged", "Usually keeps what Siri has learned."),
+    service(
+      "BiomeAgent", "Usually passes on what happens in apps to the features that learn from it."),
+    service("routined", "Learns which places you visit and when you may go there again."),
   ]
 
   // MARK: Logs and reports
@@ -162,6 +200,16 @@ extension ProgramCatalog {
       "sysmond",
       "Usually collects figures about running processes for tools such as Activity Monitor.",
       busyWhen: "such a tool is open", lost: "The figures pause."),
+    service("logd_helper", "Helps to store the log messages of macOS and apps."),
+    service(
+      "diagnosticd", "Passes on log messages the moment they are written, for example to Console.",
+      busyWhen: "somebody follows the log"),
+    service(
+      "ReportMemoryException", "Writes a report when a program used more memory than it may.",
+      lost: "The current report is missing."),
+    service(
+      "Problem Reporter",
+      "Usually says that an app quit unexpectedly and offers to send a report to Apple."),
   ]
 
   // MARK: Services
@@ -196,6 +244,7 @@ extension ProgramCatalog {
     service(
       "backupd", "Makes your Time Machine backups.", busyWhen: "a backup runs",
       lost: "The current backup stops."),
+    service("backupd-helper", "Plans your Time Machine backups and starts them."),
     service(
       "distnoted", "Passes short notices between running apps.",
       busyWhen: "an app sends too many of them", lost: "Notices are missing until it is back.",
@@ -219,6 +268,19 @@ extension ProgramCatalog {
       "containermanagerd", "Manages the separate folders in which apps keep their own data.",
       busyWhen: "apps are installed or removed"),
     service("pkd", "Manages the extensions that apps bring along."),
+    service(
+      "deleted", files: ["deleted", "deleted_helper"],
+      "Makes room on a full disk by having macOS and apps delete what they can do without.",
+      busyWhen: "the disk is nearly full"),
+    service("smd", "Sets up the helpers that apps want to have started by themselves."),
+    service(
+      "backgroundtaskmanagementd",
+      "Keeps the list of what may start at login or run in the background."),
+    service("clocksyncd", "Manages sources of exact time and lets apps use them."),
+    service("thermalmonitord", "Usually watches how hot this Mac gets."),
+    service("ScreenTimeAgent", "Runs Screen Time."),
+    service("UsageTrackingAgent", "Watches the limits you set in Screen Time."),
+    service("studentd", "Runs Classroom for students. It can be there without any class."),
     service(
       "caffeinate", "Keeps this Mac from going to sleep, usually while another command runs.",
       lost: "The Mac may go to sleep.", again: nil),

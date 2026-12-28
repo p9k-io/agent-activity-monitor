@@ -1,31 +1,31 @@
 import Foundation
 
-/// What `ps` knows about a process that nothing else tells an unprivileged caller about the
-/// processes of other users.
+/// What is known about a process of another user. Nothing but `ps` tells an unprivileged caller
+/// what it uses.
 public struct PsFacts: Sendable, Equatable {
   public let residentBytes: UInt64
   public let cpuTime: Duration
-  public let executablePath: String
+  /// The file of its program, as the kernel knows it. `ps` would only say what the process calls
+  /// itself, and many write into that what they were started with.
+  public internal(set) var executablePath: String?
 }
 
 /// Reads the output of `ps`, the only public way to see the CPU time and memory of processes
 /// of other users.
 public enum PsOutput {
-  /// The columns `parse` expects, in order. `comm` is last because it may contain spaces. The
-  /// list is short on purpose: `ps` takes four times as long when asked for more.
-  public static let columns = "pid=,rss=,time=,comm="
+  /// The columns `parse` expects, in order. The list is short on purpose: `ps` takes far longer
+  /// when asked for more.
+  public static let columns = "pid=,rss=,time="
 
   /// Lines that do not have the expected shape are skipped.
   public static func parse(_ output: String) -> [Int32: PsFacts] {
     var facts: [Int32: PsFacts] = [:]
     for line in output.split(separator: "\n") {
-      let fields = line.split(maxSplits: 3, omittingEmptySubsequences: true) { $0 == " " }
-      guard fields.count == 4, let pid = Int32(fields[0]), let kilobytes = UInt64(fields[1]),
+      let fields = line.split(separator: " ")
+      guard fields.count == 3, let pid = Int32(fields[0]), let kilobytes = UInt64(fields[1]),
         let cpuTime = duration(fields[2])
       else { continue }
-      facts[pid] = PsFacts(
-        residentBytes: kilobytes * 1024, cpuTime: cpuTime,
-        executablePath: fields[3].trimmingCharacters(in: .whitespaces))
+      facts[pid] = PsFacts(residentBytes: kilobytes * 1024, cpuTime: cpuTime)
     }
     return facts
   }
@@ -55,14 +55,15 @@ public enum PsOutput {
 
 /// Runs `/bin/ps`, which is setuid root and therefore sees every process.
 enum PsRunner {
-  /// The facts about the processes of the given users. Asking only about them costs a
-  /// fraction of asking about everyone.
+  /// The facts about the processes that run as one of the given users, whoever started them: a
+  /// `login` in a terminal runs as root. Asking only about them costs a fraction of asking about
+  /// everyone.
   static func facts(ofUsers users: Set<UInt32>) -> [Int32: PsFacts] {
     guard !users.isEmpty else { return [:] }
     let ps = Process()
     ps.executableURL = URL(fileURLWithPath: "/bin/ps")
     ps.arguments = [
-      "-x", "-U", users.sorted().map(String.init).joined(separator: ","), "-o", PsOutput.columns,
+      "-x", "-u", users.sorted().map(String.init).joined(separator: ","), "-o", PsOutput.columns,
     ]
     // Number formats must not depend on the user's locale.
     ps.environment = ["LC_ALL": "C"]
@@ -76,6 +77,8 @@ enum PsRunner {
     }
     let data = output.fileHandleForReading.readDataToEndOfFile()
     ps.waitUntilExit()
-    return PsOutput.parse(String(decoding: data, as: UTF8.self))
+    var facts = PsOutput.parse(String(decoding: data, as: UTF8.self))
+    for pid in facts.keys { facts[pid]?.executablePath = Libproc.executablePath(of: pid) }
+    return facts
   }
 }

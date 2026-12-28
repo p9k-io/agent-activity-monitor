@@ -21,7 +21,7 @@ struct Mine: ParsableCommand {
     if output.json {
       try printJSON(report)
     } else {
-      print(report.text(now: observation.snapshot.takenAt))
+      printText(report.text(now: observation.snapshot.takenAt))
     }
   }
 }

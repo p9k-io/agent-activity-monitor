@@ -45,7 +45,7 @@ jobs:
       - run: scripts/check-coverage.sh
       # Beside all the other tests the tools of macOS may run out of time, so the tests that ask
       # them are left out above. Here they are alone and have to answer.
-      - run: swift test --skip-build --filter "NettopRunnerTests|LaunchdItemsTests"
+      - run: swift test --skip-build --filter "NettopRunnerTests|LaunchdItemsTests|CommandLinePortsTests"
         env:
           AAM_TOOLS_MUST_ANSWER: "1"
 

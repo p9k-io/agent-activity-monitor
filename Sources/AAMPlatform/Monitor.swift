@@ -18,6 +18,9 @@ public struct Look: Sendable {
 public struct Monitor: Sendable {
   /// How long an ended Session is remembered.
   private static let retention: TimeInterval = 30 * 24 * 3600
+  /// How long to leave the kernel alone before it is asked again whether it has counted on. All
+  /// programs share the few fresh answers it gives in a second.
+  private static let pause: TimeInterval = 0.25
 
   private let observer: Observer
   private let machine: (any MachineSource)?
@@ -63,18 +66,17 @@ public struct Monitor: Sendable {
   /// - Parameter previous: The look before this one. With it, usage is measured, and what works
   ///   right now is known to.
   public func look(after previous: Reading? = nil) -> Look {
-    look(after: previous) { _ in }
+    look { snapshot in previous.map { Usage(previous: $0.snapshot, current: snapshot) } }
   }
 
-  /// - Parameter measure: Done right after the processes were listed, so that both are about the
-  ///   same moment.
-  private func look(after previous: Reading?, alongside measure: (Snapshot) -> Void) -> Look {
+  /// - Parameter measure: Says what was used since the look before, when there was one. It is asked
+  ///   right after the processes were listed, so that all it reads is about the same moment.
+  private func look(measuring measure: (Snapshot) -> Usage?) -> Look {
     var memory = (try? store?.loadMemory()) ?? .empty
-    let snapshot = observer.snapshot()
-    measure(snapshot)
+    let snapshot = list()
+    let usage = measure(snapshot)
     let observation = observer.observe(
       snapshot, remembering: memory, index: AttributionIndex(memory: memory))
-    let usage = previous.map { Usage(previous: $0.snapshot, current: snapshot) }
     memory.absorb(observation)
     memory.forget(sessionsEndedBefore: snapshot.takenAt.addingTimeInterval(-Self.retention))
     // The app watches all the time, so what it saved about activity is worth more than a look.
@@ -86,6 +88,16 @@ public struct Monitor: Sendable {
     return Look(
       observation: observation, memory: memory, usage: usage,
       thresholds: (try? store?.staleThresholds()) ?? StaleThresholds())
+  }
+
+  /// Lists the processes.
+  ///
+  /// Which applications have an icon in the Dock AppKit hears through the run loop of the main
+  /// thread, and a command has nobody else who runs that. Without it a server that stays open would
+  /// go on with the icons it saw first.
+  private func list() -> Snapshot {
+    if Thread.isMainThread { RunLoop.main.run(mode: .default, before: Date()) }
+    return observer.snapshot()
   }
 
   /// What is Stale by the thresholds a person chose in the app. It waits for launchd to say what
@@ -101,28 +113,47 @@ public struct Monitor: Sendable {
   /// It waits for whatever was asked for. Only one look is worth having here, while the app has
   /// the next one a moment later.
   ///
-  /// - Parameter interval: How long to measure, in seconds.
-  public func sample(over interval: TimeInterval, detail: SampleDetail = []) -> Sample {
+  /// - Parameters:
+  ///   - interval: How long to measure, in seconds.
+  ///   - patience: How much longer to go on when the kernel has not counted on by then, in
+  ///     seconds. Without that there is no telling what the whole Mac did.
+  public func sample(
+    over interval: TimeInterval, waitingForMachine patience: TimeInterval = 0,
+    detail: SampleDetail = []
+  ) -> Sample {
     var builder = SampleBuilder(
       observer: observer, sockets: sockets, stillness: stillness, signatures: signatures,
       machineRights: machineRights, ownUser: ownUser)
+    // A list takes a while to make. A process that ends meanwhile is not in it, and all it ever used
+    // would pass for what its parent does now. Whoever is in the list before that one is known.
+    var meter = UsageMeter(cores: ProcessInfo.processInfo.processorCount)
+    _ = meter.measure(list())
     var first: MachineCounters?
-    let before = look(after: nil) { _ in first = machine?.counters() }
+    _ = look { snapshot in
+      first = machine?.counters()
+      _ = meter.measure(snapshot)
+      return nil
+    }
     Thread.sleep(forTimeInterval: interval)
+    if let first, patience > 0 { waitForMachine(since: first, atMost: patience) }
     var load: MachineLoad?
     var facts = MachineFacts()
-    let after = look(after: before.observation) { snapshot in
+    let after = look { snapshot in
       let second = machine?.counters()
       load = first.flatMap { first in
         second.flatMap { MachineLoad(previous: first, current: $0) }
       }
       facts = builder.facts(for: snapshot, detail: detail)
       facts.kept = (try? store?.kept(in: snapshot)) ?? []
+      return meter.measure(snapshot)
     }
 
     let snapshot = after.observation.snapshot
     if detail.contains(.foreignPorts) {
-      facts.foreign = sockets?.foreignListeners(besides: Set(snapshot.pids(of: ownUser)))
+      // A process whose sockets could not be read is a stranger too. Its port would be missing
+      // from both answers otherwise, and pass for a free one.
+      let own = Set(snapshot.pids(of: ownUser)).subtracting(facts.sockets?.unreadable ?? [])
+      facts.foreign = sockets?.foreignListeners(besides: own)
     }
     if detail.contains(.signatures), let signatures {
       for path in snapshot.programs { facts.signatures[path] = signatures.read(path) }
@@ -130,6 +161,26 @@ public struct Monitor: Sendable {
     // After the processes, so that none of them is younger than the answer.
     facts.launch = launchItems?.state()
     return builder.sample(from: after, facts: facts, load: load, detail: detail).sample
+  }
+
+  /// Waits until the kernel has counted on since a reading. When programs ask it often, its answers
+  /// are up to a second old.
+  private func waitForMachine(since first: MachineCounters, atMost patience: TimeInterval) {
+    let clock = ContinuousClock()
+    let end = clock.now + .seconds(patience)
+    while clock.now < end {
+      if let now = machine?.counters(), MachineLoad(previous: first, current: now) != nil { return }
+      Thread.sleep(forTimeInterval: Self.pause)
+    }
+  }
+
+  /// Who signed the program of one process. The whole file is read for that. It is worth it for a
+  /// process somebody asks about, while a sample with `.signatures` reads those of all.
+  ///
+  /// Nil as well when nobody knows where the program lies. By its name alone another file would be
+  /// read, one that lies in the folder where somebody asks.
+  public func signature(of process: ProcessRecord) -> CodeSignature? {
+    process.executablePath.hasPrefix("/") ? signatures?.read(process.executablePath) : nil
   }
 
   /// The induced load among the processes of an observation.

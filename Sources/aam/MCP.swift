@@ -34,52 +34,135 @@ enum MCPTools {
     let description: String
   }
 
-  static let all: [MCPTool] = [
-    tool(
-      "list_sessions",
-      "List the AI coding agent Sessions running on this Mac, with Project, state, last "
-        + "activity, memory and the command that resumes each."
-    ) { _ in
-      try json(SessionsReport(Monitor.system().look().observation))
-    },
-    tool(
-      "my_session",
-      "Show the Session this server runs in and every process attributed to it. The Session "
-        + "is found from the process tree."
-    ) { _ in
-      let observation = Monitor.system().look().observation
-      guard let group = observation.inventory.session(owning: getpid()) else {
-        throw Failure(description: "This server is not running in a Session.")
-      }
-      return try json(MineReport(takenAt: observation.snapshot.takenAt, group: group))
-    },
-    tool(
-      "list_culprits",
-      "Rank what is using CPU right now and say which Session or Project it belongs to, "
-        + "including load outside any Session such as simulators and browser content. "
-        + "Measures for one second."
-    ) { _ in
-      let monitor = Monitor.system()
-      let before = monitor.look()
-      Thread.sleep(forTimeInterval: 1)
-      let after = monitor.look(after: before.observation).observation
-      let culprits = CulpritRanker().culprits(
-        in: after.inventory,
-        usage: Usage(previous: before.observation.snapshot, current: after.snapshot),
-        inducedLoad: monitor.inducedLoad(in: after))
-      return try json(CulpritsReport(after, intervalSeconds: 1, culprits: culprits))
-    },
-    tool(
-      "list_stale",
-      "List what is no longer needed and why: idle Sessions, leftovers of Sessions that "
-        + "ended, older copies of servers, idle dev servers, idle helpers such as build "
-        + "servers, forgotten induced load."
-    ) { _ in
-      let monitor = Monitor.system()
-      let look = monitor.look()
-      return try json(
-        StaleReport(look.observation, findings: monitor.findings(in: look), memory: look.memory))
-    },
+  static let all = tools { Monitor.system() }
+
+  /// - Parameter monitor: What one call looks at the machine with.
+  static func tools(monitor: @escaping @Sendable () -> Monitor) -> [MCPTool] {
+    looking(with: monitor) + requesting
+  }
+
+  private static func looking(with monitor: @escaping @Sendable () -> Monitor) -> [MCPTool] {
+    [
+      tool(
+        "list_sessions",
+        "List the AI coding agent Sessions running on this Mac, with Project, state, last "
+          + "activity, memory and the command that resumes each."
+      ) { _ in
+        try jsonText(SessionsReport(monitor().look().observation))
+      },
+      tool(
+        "my_session",
+        "Show the Session this server runs in and every process attributed to it. The Session "
+          + "is found from the process tree."
+      ) { _ in
+        let observation = monitor().look().observation
+        guard let group = observation.inventory.session(owning: getpid()) else {
+          throw Failure(description: "This server is not running in a Session.")
+        }
+        return try jsonText(MineReport(takenAt: observation.snapshot.takenAt, group: group))
+      },
+      tool(
+        "list_culprits",
+        "Rank what is using CPU right now and say which Session or Project it belongs to, "
+          + "including load outside any Session such as simulators and browser content. "
+          + "Measures for one second."
+      ) { _ in
+        let monitor = monitor()
+        let before = monitor.look()
+        Thread.sleep(forTimeInterval: 1)
+        let after = monitor.look(after: before.observation).observation
+        let culprits = CulpritRanker().culprits(
+          in: after.inventory,
+          usage: Usage(previous: before.observation.snapshot, current: after.snapshot),
+          inducedLoad: monitor.inducedLoad(in: after))
+        return try jsonText(CulpritsReport(after, intervalSeconds: 1, culprits: culprits))
+      },
+      tool(
+        "list_stale",
+        "List what is no longer needed and why: idle Sessions, leftovers of Sessions that "
+          + "ended, older copies of servers, idle dev servers, idle helpers such as build "
+          + "servers, forgotten induced load."
+      ) { _ in
+        let monitor = monitor()
+        let look = monitor.look()
+        return try jsonText(
+          StaleReport(look.observation, findings: monitor.findings(in: look), memory: look.memory))
+      },
+      MCPTool(
+        name: "machine_load",
+        description: "Tell what this Mac is busy with: CPU, memory and disk of the whole Mac, the "
+          + "ten Sessions, applications and programs that take the most of it, and what none of "
+          + "all that run accounts for. CPU use is in percent of one core, only that of the Mac "
+          + "is in percent of all. Every group has a Verdict on what ending it would come to; "
+          + "explain_process gives the reason for one of its pids. Measures for one second, up to "
+          + "three when macOS has no new figures.",
+        inputSchema: schema([
+          "by": .object([
+            "type": .string("string"),
+            "enum": .array(Resource.allCases.map { .string($0.rawValue) }),
+            "description": .string("Of what the groups take the most. Left out, it is cpu."),
+          ])
+        ])
+      ) { arguments in
+        let resource = try arguments["by"].map { value in
+          guard let resource = value.string.flatMap(Resource.init(rawValue:)) else {
+            throw Failure(description: "by must be cpu, memory or disk.")
+          }
+          return resource
+        }
+        guard let report = TopReport(in: monitor(), by: resource ?? .cpu) else {
+          throw Failure(description: TopReport.nothingToTell)
+        }
+        return try jsonText(report.shortened(to: 10))
+      },
+      MCPTool(
+        name: "explain_process",
+        description: "Explain one process: what the program is for, which Session, Project or "
+          + "application it belongs to, who started it, what it uses, who is connected to it, and "
+          + "the Verdict on what ending it would come to: canGo, yourCall, inUse, comesBack or "
+          + "leaveIt, with the reason. A key that is missing is not known. Measures for one "
+          + "second.",
+        inputSchema: schema(
+          [
+            "pid": .object([
+              "type": .string("integer"),
+              "description": .string("The identifier of the process."),
+            ])
+          ], required: ["pid"])
+      ) { arguments in
+        guard let pid = arguments["pid"]?.integer.flatMap(Int32.init(exactly:)) else {
+          throw Failure(description: "pid must be the identifier of a process.")
+        }
+        guard let report = WhyReport(pid: pid, in: monitor()) else {
+          throw Failure(description: "There is no process \(pid).")
+        }
+        return try jsonText(report)
+      },
+      MCPTool(
+        name: "list_ports",
+        description: "List the TCP ports that are taken on this Mac: which program holds each, "
+          + "whom that belongs to, whether others in the network can reach it and how many are "
+          + "connected. Ask for one port to find out whether it is free. It is only when none is "
+          + "returned and foreignPortsRead is true: otherwise another user may hold it.",
+        inputSchema: schema([
+          "port": .object([
+            "type": .string("integer"), "minimum": .integer(1), "maximum": .integer(65535),
+            "description": .string("Only this port. Leave it out to list all that are taken."),
+          ])
+        ])
+      ) { arguments in
+        let port = try arguments["port"].map { value in
+          guard let port = value.integer.flatMap(UInt16.init(exactly:)), port > 0 else {
+            throw Failure(description: "port must be a number from 1 to 65535.")
+          }
+          return port
+        }
+        return try jsonText(PortsReport(port: port, in: monitor()))
+      },
+    ]
+  }
+
+  private static let requesting: [MCPTool] = [
     MCPTool(
       name: "request_cleanup",
       description: "Ask for processes to be cleaned up. Nothing is ended by this call: the "
@@ -110,7 +193,7 @@ enum MCPTools {
       let reading = Monitor(store: store).look().observation
       let filed = try CleanupRequestFiler(store: store).file(
         pids: pids, reason: arguments["reason"]?.string ?? "", in: reading)
-      return try json(RequestRow(filed.request, refused: filed.refused))
+      return try jsonText(RequestRow(filed.request, refused: filed.refused))
     },
     MCPTool(
       name: "get_request",
@@ -130,7 +213,7 @@ enum MCPTools {
       guard let request = try openStore().requests().first(where: { $0.id == id }) else {
         throw Failure(description: "There is no Cleanup request \(id).")
       }
-      return try json(RequestRow(request, refused: []))
+      return try jsonText(RequestRow(request, refused: []))
     },
   ]
 
@@ -157,12 +240,5 @@ enum MCPTools {
     } catch {
       throw Failure(description: "The store at \(Store.defaultURL.path) cannot be opened.")
     }
-  }
-
-  private static func json(_ value: some Encodable) throws -> String {
-    let encoder = JSONEncoder()
-    encoder.dateEncodingStrategy = .iso8601
-    encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-    return String(decoding: try encoder.encode(value), as: UTF8.self)
   }
 }

@@ -58,10 +58,13 @@ struct MonitorSampleTests {
   let sockets = DeclaredSockets(table, foreign: [listener])
   let signatures = DeclaredSignatures()
 
-  /// A Mac that is looked at twice, two seconds apart. The server used half a core.
+  /// A Mac that is looked at twice, two seconds apart. The server used half a core. Shortly before
+  /// that its processes are listed for the first time.
   func monitor(launch: LaunchState? = LaunchState(readAt: epoch)) -> Monitor {
+    let before = [Self.window, Self.server(), Self.daemon]
     let source = ScriptedSource([
-      Snapshot(takenAt: epoch, processes: [Self.window, Self.server(), Self.daemon]),
+      Snapshot(takenAt: epoch.addingTimeInterval(-0.1), processes: before),
+      Snapshot(takenAt: epoch, processes: before),
       Snapshot(
         takenAt: epoch.addingTimeInterval(2),
         processes: [Self.window, Self.server(cpu: .seconds(1)), Self.daemon]),
@@ -126,7 +129,7 @@ struct MonitorSampleTests {
   @Test func `launchd is asked last, so that no process is younger than its answer`() {
     _ = monitor().sample(over: 0)
 
-    #expect(order.asked == ["processes", "processes", "launchd"])
+    #expect(order.asked == ["processes", "processes", "processes", "launchd"])
   }
 
   // MARK: Findings

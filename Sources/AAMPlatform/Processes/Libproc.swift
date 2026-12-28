@@ -3,7 +3,7 @@ import Darwin
 import Foundation
 
 /// What libproc tells about a process of the current user. For processes of other users it
-/// answers `EPERM`.
+/// answers `EPERM`, except when it is asked for the path.
 struct Libproc: Sendable {
   /// The facts that change all the time.
   struct Vitals {
@@ -65,13 +65,13 @@ struct Libproc: Sendable {
   func origin(of pid: pid_t, buffer: inout [UInt8]) -> Origin {
     let arguments = arguments(of: pid, buffer: &buffer)
     return Origin(
-      executablePath: executablePath(of: pid) ?? arguments?.executablePath,
+      executablePath: Self.executablePath(of: pid) ?? arguments?.executablePath,
       arguments: arguments?.arguments ?? [],
       markers: arguments?.markers ?? [:],
       workingDirectory: workingDirectory(of: pid))
   }
 
-  private func executablePath(of pid: pid_t) -> String? {
+  static func executablePath(of pid: pid_t) -> String? {
     var buffer = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
     let length = proc_pidpath(pid, &buffer, UInt32(buffer.count))
     guard length > 0 else { return nil }

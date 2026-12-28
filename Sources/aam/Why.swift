@@ -1,0 +1,69 @@
+import AAMCore
+import AAMPlatform
+import ArgumentParser
+import Foundation
+
+struct Why: ParsableCommand {
+  static let configuration = CommandConfiguration(
+    abstract: "Explain one process: what it is, whom it belongs to and what ending it comes to.",
+    discussion: "It measures for one second. It ends with 1 when no such process runs."
+  )
+
+  @Argument(help: "The identifier of the process.")
+  var pid: Int32
+
+  @OptionGroup var output: OutputOptions
+
+  func run() throws {
+    guard let report = WhyReport(pid: pid, in: .system()) else {
+      FileHandle.standardError.write(Data("aam: there is no process \(pid).\n".utf8))
+      throw ExitCode(1)
+    }
+    if output.json {
+      try printJSON(report)
+    } else {
+      printText(report.text)
+    }
+  }
+}
+
+/// What `aam why` tells. Its JSON is the row of the process.
+struct WhyReport: Encodable {
+  private let row: ProfileRow
+  /// The same for a person.
+  let text: String
+
+  /// Nil when no such process runs.
+  ///
+  /// - Parameter interval: How long to measure what it uses, in seconds.
+  init?(pid: Int32, in monitor: Monitor, over interval: TimeInterval = 1) {
+    // Who is connected to it, whether it keeps the Mac awake and whether a virtual machine may run
+    // in it come with the sockets. A Verdict without them would not be the one the app shows.
+    let sample = monitor.sample(over: interval, detail: [.sockets, .profiles])
+    guard var profile = sample.profiles.first(where: { $0.process.pid == pid }) else { return nil }
+    profile.signature = monitor.signature(of: profile.process)
+    row = ProfileRow(profile, names: ProfileRow.names(of: sample.profiles))
+
+    let facts =
+      [ProcessFact("What it is", profile.summary ?? "Nothing is known about this program.")]
+      + profile.facts(
+        among: sample.profiles, in: sample.observation.tree, now: sample.takenAt)
+    let width = facts.map(\.label.count).max() ?? 0
+    let head = ["\(profile.program.label) (\(pid))"] + profile.verdict.lines
+    text = (head + [""] + facts.map { "\($0.label.padded(to: width))  \($0.text)" })
+      .joined(separator: "\n")
+  }
+
+  func encode(to encoder: any Encoder) throws {
+    try row.encode(to: encoder)
+  }
+}
+
+extension Verdict {
+  /// The Verdict in words, with what would be lost and what is better than ending it.
+  fileprivate var lines: [String] {
+    ["\(kind.label). \(reason)"]
+      + [lost, command.map { "Better than ending it: \($0)" }]
+      .compactMap(\.self)
+  }
+}

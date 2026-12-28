@@ -35,7 +35,7 @@ struct Culprits: ParsableCommand {
     if output.json {
       try printJSON(report)
     } else {
-      print(report.table)
+      printText(report.table)
     }
   }
 }

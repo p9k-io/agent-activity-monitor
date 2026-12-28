@@ -73,6 +73,7 @@ public struct ProcessProfiler {
       signature: facts.signatures[process.executablePath],
       launchItem: judged.item,
       isSlowed: facts.slowed.contains(process.key),
+      isKept: look.kept.contains(process.key),
       oddities: facts.oddities.filter {
         $0.process == process.key || $0.item.map { $0 == label } == true
       },

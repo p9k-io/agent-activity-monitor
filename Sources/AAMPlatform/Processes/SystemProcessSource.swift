@@ -8,8 +8,8 @@ import Synchronization
 /// Identity comes from the kernel's process table. For the current user's processes, CPU time,
 /// memory and disk traffic come from libproc on every snapshot, while the path, the arguments,
 /// the markers and the working directory are read once and kept until the process replaces its
-/// program. For everyone else's processes the path, CPU time and memory come from `ps`, which
-/// costs far more, so a caller that samples often asks for them only now and then.
+/// program. For everyone else's processes CPU time and memory come from `ps`, which costs far
+/// more, so a caller that samples often asks for them only now and then.
 public final class SystemProcessSource: ProcessSource {
   private struct Remembered: Sendable {
     var origins: [ProcessRecord.Key: (shortName: String, origin: Libproc.Origin)] = [:]

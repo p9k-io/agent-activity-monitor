@@ -12,8 +12,8 @@ struct AAMCommand: ParsableCommand {
       """,
     version: AAM.version,
     subcommands: [
-      Sessions.self, Processes.self, Culprits.self, Stale.self, Mine.self, RequestCleanup.self,
-      Requests.self, Report.self, MCP.self,
+      Top.self, Why.self, Ports.self, Sessions.self, Processes.self, Culprits.self, Stale.self,
+      Mine.self, RequestCleanup.self, Requests.self, Report.self, MCP.self,
     ]
   )
 }

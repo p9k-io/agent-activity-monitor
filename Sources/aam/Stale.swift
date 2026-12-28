@@ -21,7 +21,7 @@ struct Stale: ParsableCommand {
     if output.json {
       try printJSON(report)
     } else {
-      print(report.text(now: look.observation.snapshot.takenAt))
+      printText(report.text(now: look.observation.snapshot.takenAt))
     }
   }
 }

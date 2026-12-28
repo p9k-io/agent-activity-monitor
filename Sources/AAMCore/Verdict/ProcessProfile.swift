@@ -22,12 +22,15 @@ public struct ProcessProfile: Sendable, Equatable, Identifiable {
   /// Whom it is connected with. Nil when nobody asked, and for the process of another user.
   public let peers: Peers?
   public let verdict: Verdict
-  /// Who signed its program. Nil until the file was read.
-  public let signature: CodeSignature?
+  /// Who signed its program. Nil until the file was read, which whoever shows one process alone
+  /// does for that one.
+  public var signature: CodeSignature?
   /// The background item launchd runs it for.
   public let launchItem: LaunchItem?
   /// Whether a person has slowed it down.
   public let isSlowed: Bool
+  /// Whether a person has chosen to keep it.
+  public let isKept: Bool
   public let oddities: [Oddity]
   /// What uses the virtual machine right now, when it is one.
   public let commands: [ContainerCommand]

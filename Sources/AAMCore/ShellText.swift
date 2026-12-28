@@ -1,4 +1,10 @@
-/// Puts names into commands that a person copies into a terminal.
+import Foundation
+
+/// Puts names into what a terminal shows and into commands that a person copies into one.
+///
+/// A process, a Session or a Project can be called anything, also what a terminal takes for a
+/// command of its own: to change colours, to go back over what it has shown, to give the window
+/// another title.
 public enum ShellText {
   /// A text as one word of a command. Nil when a terminal would not show what it is.
   public static func quoted(_ text: String) -> String? {
@@ -7,12 +13,59 @@ public enum ShellText {
     return "'" + text.replacing("'", with: #"'\''"#) + "'"
   }
 
+  /// A text in one line that shows what it is and does nothing else. What a terminal would take
+  /// for a command is left out.
+  public static func printable(_ text: String) -> String {
+    guard !text.unicodeScalars.allSatisfy(isShown) else { return text }
+    var printable = String.UnicodeScalarView()
+    for character in text.replacing(command, with: "").unicodeScalars {
+      if isShown(character) {
+        printable.append(character)
+      } else if character.properties.isWhitespace {
+        printable.append(" ")
+      }
+    }
+    return String(printable)
+  }
+
+  /// JSON that can be shown in a terminal. Whatever would not show there is written as its number,
+  /// so whoever reads the JSON gets the same as before.
+  public static func escapedJSON(_ json: String) -> String {
+    guard !json.unicodeScalars.allSatisfy(isShownInJSON) else { return json }
+    var escaped = ""
+    for character in json.unicodeScalars {
+      if isShownInJSON(character) {
+        escaped.unicodeScalars.append(character)
+      } else {
+        for unit in String(character).utf16 { escaped += String(format: "\\u%04x", unit) }
+      }
+    }
+    return escaped
+  }
+
+  /// Between two values a new line is only layout. Inside of one the encoder has escaped it.
+  private static func isShownInJSON(_ character: Unicode.Scalar) -> Bool {
+    character == "\n" || isShown(character)
+  }
+
   /// Whether a character stands for itself, and neither ends the line nor hides or turns around
   /// what is next to it.
   private static func isShown(_ character: Unicode.Scalar) -> Bool {
-    switch character.properties.generalCategory {
+    if character.isASCII { return (0x20..<0x7F).contains(character.value) }
+    return switch character.properties.generalCategory {
     case .control, .format, .lineSeparator, .paragraphSeparator: false
     default: true
     }
+  }
+
+  /// What a terminal takes for one command, up to its end: one for colours and the cursor, one
+  /// that comes with a text, and any other.
+  private static var command: some RegexComponent {
+    #/
+      (?: \x1B\[ | \x9B ) [0-?]* [\ -\/]* [@-~]
+      | (?: \x1B[\]PX^_] | [\x90\x98\x9D-\x9F] ) [^\x07\x1B\x9C]* (?: \x07 | \x1B\\ | \x9C )
+      | \x1B [\ -\/]* [0-~]
+    /#
+    .matchingSemantics(.unicodeScalar)
   }
 }

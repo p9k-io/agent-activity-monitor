@@ -50,11 +50,12 @@ public struct ProgramCatalog: Sendable {
   /// so too, and about those nobody guesses.
   public static let processManagers: Set<String> = ["PM2", "supervisord", "forever"]
 
-  public static let standard = ProgramCatalog(system: systemPrograms, developer: developerPrograms)
+  public static let standard = ProgramCatalog(
+    system: systemPrograms, developer: developerPrograms + applicationPrograms)
 
   /// Programs of macOS. A file of the same name anywhere else is not one of them.
   public let system: [Entry]
-  /// Helpers of developers, wherever they were installed.
+  /// Helpers of developers and of applications, wherever they were installed.
   public let developer: [Entry]
 
   private let systemByFile: [String: Entry]

@@ -154,6 +154,48 @@ struct ProgramCatalogEntriesTests {
     #expect(catalog.note(on: .make(1, path: "/opt/bin/" + name, arguments: [name])) != nil)
   }
 
+  /// What took CPU time on a Mac where agents work and nobody could say what it was for.
+  @Test(arguments: [
+    "wifip2pd", "nehelper", "neagent", "WirelessRadioManagerd", "networkserviceproxy",
+    "dataaccessd", "searchpartyd", "searchpartyuseragent", "findmylocateagent", "postersyncd",
+    "contactsdonationagent", "IMDPersistenceAgent", "CMFSyncAgent", "CallHistorySyncHelper",
+    "com.apple.iCloudHelper", "familycircled", "linkd", "siriknowledged", "BiomeAgent", "routined",
+    "triald_system", "diagnosticd", "logd_helper", "ReportMemoryException", "Problem Reporter",
+    "deleted", "deleted_helper", "clocksyncd", "smd", "backgroundtaskmanagementd",
+    "backupd-helper", "thermalmonitord", "ScreenTimeAgent", "UsageTrackingAgent", "studentd",
+    "fskitd", "com.apple.quicklook.ThumbnailsAgent", "UserNotificationCenter", "AppleIDSettings",
+    "coreauthd", "coreautha", "SecurityAgent", "mdmclient", "ManagedClient", "sandboxd", "secinitd",
+    "authd", "swcd", "com.apple.Safari.SafeBrowsing.Service", "nettop",
+  ])
+  func `a program of macOS that shows up near the top is explained`(file: String) {
+    #expect(catalog.note(on: .make(1, path: "/usr/libexec/" + file)) != nil)
+  }
+
+  static let xcode = "/Applications/Xcode.app/Contents/Developer"
+  static let swift = "\(xcode)/Toolchains/XcodeDefault.xctoolchain/usr"
+  static let devices = "/Library/Developer/PrivateFrameworks/CoreDevice.framework/Versions/A"
+  static let tailscale = "io.tailscale.ipn.macsys.network-extension"
+  static let google = "/Users/me/Library/Application Support/Google/GoogleUpdater/1.0"
+  static let ofOthers: [String] = [
+    "\(swift)/bin/swift-package", "\(swift)/bin/swift-driver", "\(swift)/bin/swift-format",
+    "\(swift)/libexec/swift/pm/swiftpm-testing-helper",
+    "\(swift)/libexec/swift/pm/swiftpm-xctest-helper",
+    "\(xcode)/Platforms/MacOSX.platform/Developer/usr/bin/swift-plugin-server",
+    "\(devices)/XPCServices/CoreDeviceService.xpc/Contents/MacOS/CoreDeviceService",
+    "/Library/SystemExtensions/0/\(tailscale).systemextension/Contents/MacOS/\(tailscale)",
+    "/Library/PrivilegedHelperTools/pritunl-client/pritunl-service",
+    "/Library/Application Support/Checkpoint/Endpoint Connect/TracSrvWrapper",
+    "\(google)/GoogleUpdater.app/Contents/MacOS/GoogleUpdater",
+    // All that is known of it when it belongs to another user.
+    "GoogleUpdater",
+  ]
+
+  /// Where these lie, the place says nothing about them.
+  @Test(arguments: ofOthers)
+  func `a program of others that shows up near the top is explained where it lies`(path: String) {
+    #expect(catalog.note(on: .make(1, path: path)) != nil)
+  }
+
   private func label(_ entry: ProgramCatalog.Entry) -> String {
     entry.part.map { "\(entry.name) · \($0)" } ?? entry.name
   }

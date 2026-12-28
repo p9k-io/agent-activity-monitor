@@ -63,7 +63,7 @@ struct Requests: ParsableCommand {
     if output.json {
       try printJSON(report)
     } else {
-      print(report.table(now: Date()))
+      printText(report.table(now: Date()))
     }
   }
 }

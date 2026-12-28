@@ -59,6 +59,11 @@ struct ProcessRow: Encodable {
   let residentBytes: UInt64
   let isZombie: Bool
   let startedAt: Date
+  /// Whether it outlived its Session. Only for what belongs to a Project and to none of its
+  /// Sessions, like the next one.
+  private(set) var isOrphan: Bool?
+  /// Whether it belongs to a Session and nobody can tell to which.
+  private(set) var isOwnerUnknown: Bool?
 
   init(_ process: ProcessRecord, evidence: Evidence?) {
     pid = process.pid
@@ -70,6 +75,12 @@ struct ProcessRow: Encodable {
     residentBytes = process.residentBytes
     isZombie = process.isZombie
     startedAt = process.startedAt
+  }
+
+  init(loose attributed: AttributedProcess) {
+    self.init(attributed.process, evidence: attributed.evidence)
+    isOrphan = attributed.isOrphan
+    isOwnerUnknown = attributed.isOwnerUnknown
   }
 }
 
@@ -99,6 +110,9 @@ struct ProjectRow: Encodable {
   let name: String
   let root: String
   let sessions: [SessionDetail]
+  /// What belongs to the Project and to none of these Sessions, such as what one of them left
+  /// behind.
+  let loose: [ProcessRow]
 }
 
 /// An engine and what it runs, without what it runs for a Session that is known.
@@ -134,7 +148,8 @@ struct ProcessesReport: Encodable {
       ProjectRow(
         name: project.project.name,
         root: project.project.root,
-        sessions: project.sessions.map(SessionDetail.init))
+        sessions: project.sessions.map(SessionDetail.init),
+        loose: project.loose.map(ProcessRow.init(loose:)))
     }
     engines = observation.engines.map(EngineRow.init)
     unattributedCount = observation.inventory.unattributed.count
@@ -318,8 +333,15 @@ extension Snapshot {
 }
 
 func printJSON(_ value: some Encodable) throws {
+  print(try jsonText(value, .prettyPrinted))
+}
+
+/// Every key in a fixed order, and nothing in it that would control a terminal.
+func jsonText(
+  _ value: some Encodable, _ layout: JSONEncoder.OutputFormatting = []
+) throws -> String {
   let encoder = JSONEncoder()
   encoder.dateEncodingStrategy = .iso8601
-  encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-  print(String(decoding: try encoder.encode(value), as: UTF8.self))
+  encoder.outputFormatting = layout.union([.sortedKeys, .withoutEscapingSlashes])
+  return ShellText.escapedJSON(String(decoding: try encoder.encode(value), as: UTF8.self))
 }

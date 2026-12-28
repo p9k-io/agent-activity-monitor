@@ -17,7 +17,7 @@ struct Processes: ParsableCommand {
     if output.json {
       try printJSON(report)
     } else {
-      print(report.text)
+      printText(report.text)
     }
   }
 }

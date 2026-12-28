@@ -3,26 +3,13 @@ import AAMPlatform
 import Foundation
 import Testing
 
-/// Runs the built `aam` against the machine the tests run on. Everything it does to the machine
-/// is read-only, what it remembers goes to a scratch store, and the home directory it is given
-/// is an empty one, so that it reads nothing of whoever runs the tests.
 @Suite(.timeLimit(.minutes(1)))
-struct CommandLineTests {
+struct CommandLineTests: CommandLineSuite {
   let scratch: TemporaryDirectory
-  var store: URL { scratch.url.appendingPathComponent("aam.sqlite") }
 
   init() throws {
     scratch = try TemporaryDirectory()
     try scratch.directory("home")
-  }
-
-  /// What `aam` is started with: the scratch store, and the scratch home in place of the
-  /// real one.
-  var environment: [String: String] {
-    [
-      "AAM_STORE": store.path,
-      "CFFIXED_USER_HOME": scratch.url.appendingPathComponent("home").path,
-    ]
   }
 
   /// What `aam` takes for a Claude Code Session, and the process that Session started.
@@ -72,30 +59,6 @@ struct CommandLineTests {
 
   func isRunning(_ process: ProcessRecord) -> Bool {
     SystemProcessSource(markerNames: []).record(for: process.pid)?.key == process.key
-  }
-
-  func run(_ arguments: String...) throws -> (status: Int32, output: Data) {
-    try run(arguments)
-  }
-
-  func run(_ arguments: [String]) throws -> (status: Int32, output: Data) {
-    let aam = Process()
-    aam.executableURL = Helper.url.deletingLastPathComponent().appendingPathComponent("aam")
-    aam.arguments = arguments
-    aam.environment = environment
-    let output = Pipe()
-    aam.standardOutput = output
-    aam.standardError = FileHandle.nullDevice
-    try aam.run()
-    let data = output.fileHandleForReading.readDataToEndOfFile()
-    aam.waitUntilExit()
-    return (aam.terminationStatus, data)
-  }
-
-  func json(_ arguments: String...) throws -> [String: Any] {
-    let result = try run(arguments)
-    #expect(result.status == 0)
-    return try #require(JSONSerialization.jsonObject(with: result.output) as? [String: Any])
   }
 
   @Test func `the version is printed`() throws {
@@ -300,34 +263,6 @@ struct CommandLineTests {
 
   // MARK: Model Context Protocol
 
-  /// Starts `aam mcp`, sends the messages one per line and returns the replies.
-  func converse(_ messages: [String]) throws -> [JSONValue] {
-    let aam = Process()
-    aam.executableURL = Helper.url.deletingLastPathComponent().appendingPathComponent("aam")
-    aam.arguments = ["mcp"]
-    aam.environment = environment
-    let input = Pipe()
-    let output = Pipe()
-    aam.standardInput = input
-    aam.standardOutput = output
-    aam.standardError = FileHandle.nullDevice
-    try aam.run()
-    input.fileHandleForWriting.write(Data((messages.joined(separator: "\n") + "\n").utf8))
-    try input.fileHandleForWriting.close()
-    let data = output.fileHandleForReading.readDataToEndOfFile()
-    aam.waitUntilExit()
-    #expect(aam.terminationStatus == 0)
-    return try data.split(separator: UInt8(ascii: "\n")).map {
-      try JSONDecoder().decode(JSONValue.self, from: Data($0))
-    }
-  }
-
-  /// The JSON a tool call answered with.
-  func toolResult(_ reply: JSONValue) throws -> JSONValue {
-    let text = try #require(reply["result"]?["content"]?.array?.first?["text"]?.string)
-    return try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8))
-  }
-
   @Test func `an agent can connect over stdio, list the tools and read the Sessions`() throws {
     let replies = try converse([
       #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"0"}}}"#,
@@ -343,8 +278,8 @@ struct CommandLineTests {
     }
     #expect(
       tools == [
-        "list_sessions", "my_session", "list_culprits", "list_stale", "request_cleanup",
-        "get_request",
+        "list_sessions", "my_session", "list_culprits", "list_stale", "machine_load",
+        "explain_process", "list_ports", "request_cleanup", "get_request",
       ])
     #expect(replies[2]["result"]?["isError"] == .bool(false))
     #expect(try toolResult(replies[2])["sessions"]?.array != nil)

@@ -19,6 +19,7 @@ struct ProcessProfileTests {
         "/opt/bin/node": signature, "/bin/zsh": .init(signer: .apple, identifier: nil),
       ]
       $0.slowed = [server.key]
+      $0.kept = [Kept(key: server.key, name: "node", since: Scene.ago(hours: 1))]
     }
 
     let profile = try #require(scene.profile(of: 200))
@@ -33,9 +34,11 @@ struct ProcessProfileTests {
     #expect(profile.idle == .idle(since: Scene.ago(hours: 3, minutes: 2), exactly: true))
     #expect(profile.signature == signature)
     #expect(profile.isSlowed)
+    #expect(profile.isKept)
     let shell = try #require(scene.profile(of: 90))
     #expect(shell.evidence == nil)
     #expect(!shell.isSlowed)
+    #expect(!shell.isKept)
     #expect(shell.usage == ProcessUsage())
   }
 

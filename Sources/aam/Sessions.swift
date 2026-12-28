@@ -14,7 +14,7 @@ struct Sessions: ParsableCommand {
     if output.json {
       try printJSON(report)
     } else {
-      print(report.table(now: observation.snapshot.takenAt))
+      printText(report.table(now: observation.snapshot.takenAt))
     }
   }
 }
