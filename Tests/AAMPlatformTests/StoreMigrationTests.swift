@@ -364,25 +364,21 @@ struct StoreMigrationTests {
 
   /// SQLite waits by itself for whoever writes, only not before it puts a file into another mode.
   @Test func `a new file somebody else is writing to is opened as soon as they are done`() throws {
-    let url = url
     nonisolated(unsafe) let other = try Database(url: url)
     try other.execute("BEGIN IMMEDIATE")
-    let failures = Mutex<[String]>([])
-
-    DispatchQueue.concurrentPerform(iterations: 2) { index in
-      do {
-        if index == 0 {
-          _ = try Store(url: url).loadMemory()
-        } else {
-          Thread.sleep(forTimeInterval: 0.3)
-          try other.execute("COMMIT")
-        }
-      } catch {
-        failures.withLock { $0.append("\(error)") }
-      }
+    let isDone = DispatchSemaphore(value: 0)
+    // A thread of its own. On a busy Mac a queue may begin with this only after the store has
+    // given up.
+    Thread.detachNewThread {
+      Thread.sleep(forTimeInterval: 0.2)
+      try? other.execute("COMMIT")
+      isDone.signal()
     }
 
-    #expect(failures.withLock { $0 } == [])
+    let opened = Result { try Store(url: url).loadMemory() }
+    isDone.wait()
+
+    #expect(throws: Never.self) { try opened.get() }
     #expect(try number("PRAGMA user_version") == 2)
   }
 
