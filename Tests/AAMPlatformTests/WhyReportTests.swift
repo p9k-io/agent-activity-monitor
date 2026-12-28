@@ -200,7 +200,7 @@ struct WhyReportTests {
     let manager = ProcessRecord.make(
       200, path: "/opt/bin/example-daemon", disk: .zero, startedAfter: -9 * Self.hour,
       terminal: false)
-    let label = "com.example.it's"
+    let label = "com.example.my sync"
     let item = LaunchItem(
       label: label, file: "/Users/me/Library/LaunchAgents/example.plist",
       program: "/opt/bin/example-daemon", restart: .always)

@@ -60,14 +60,17 @@ struct MachineImage: Sendable, Equatable {
       return nil
     }
     guard name != "colima" else { return setting + "colima stop" }
-    return ShellText.quoted(String(name.dropFirst("colima-".count))).map {
-      setting + "colima stop --profile " + $0
+    let profile = String(name.dropFirst("colima-".count))
+    // By these Colima means its first machine, or one in a folder with another name.
+    guard profile != "default", profile != "colima", !profile.hasPrefix("colima-") else {
+      return nil
     }
+    return word(for: profile).map { setting + "colima stop --profile " + $0 }
   }
 
   private static func stopCommand(ofLima name: String, in place: String, home: String) -> String? {
     guard let setting = setting("LIMA_HOME", to: place, unless: home + "/.lima") else { return nil }
-    return ShellText.quoted(name).map { setting + "limactl stop " + $0 }
+    return word(for: name).map { setting + "limactl stop " + $0 }
   }
 
   /// Podman calls the image after the machine. Without the name it would stop its default one.
@@ -76,23 +79,31 @@ struct MachineImage: Sendable, Equatable {
     guard
       let image = files.first(where: { $0.contains("/containers/podman/") && $0.hasSuffix(ending) })
     else { return nil }
-    return ShellText.quoted(String(split(image).name.dropLast(ending.count))).map {
+    return word(for: String(split(image).name.dropLast(ending.count))).map {
       "podman machine stop " + $0
     }
   }
 
+  /// The name of a machine as one word of a command. Nil for one that none of these tools would
+  /// give: anybody can call a folder like that, and an option or an empty name would stop another
+  /// machine.
+  private static func word(for name: String) -> String? {
+    ShellText.isPlainWord(name.replacing(".", with: "")) ? ShellText.quoted(name) : nil
+  }
+
   /// What has to stand before a command so that the tool looks in this folder. Nothing where it
-  /// looks by itself, and nil when a terminal would not show the folder as it is.
+  /// looks by itself, and nil when some shell could take the folder for anything else.
   private static func setting(
     _ name: String, to folder: String, unless usual: String
   ) -> String? {
     folder == usual ? "" : ShellText.quoted(folder).map { "\(name)=\($0) " }
   }
 
-  /// A path as the folder something lies in, and its name.
+  /// A path as the folder something lies in, and its name. macOS goes by bytes there, while to
+  /// Swift a slash can be one character with the letter in front of it.
   static func split(_ path: String) -> (folder: String, name: String) {
-    guard let slash = path.lastIndex(of: "/") else { return ("", path) }
+    guard let slash = path.utf8.lastIndex(of: UInt8(ascii: "/")) else { return ("", path) }
     let folder = path[..<slash]
-    return (folder.isEmpty ? "/" : String(folder), String(path[path.index(after: slash)...]))
+    return (folder.isEmpty ? "/" : String(folder), String(path[path.utf8.index(after: slash)...]))
   }
 }

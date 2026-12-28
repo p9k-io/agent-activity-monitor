@@ -153,14 +153,9 @@ struct VirtualMachineHolderTests {
     (
       "\(podman)/podman-machine-default-arm64.raw", "podman machine stop 'podman-machine-default'"
     ),
-    // A shell would take this mark for the end of the name.
+    // A person sees one character in the end of the folder and the slash. The folder ends there.
     (
-      "/Volumes/It's here/_lima/colima/cidata.iso",
-      #"COLIMA_HOME='/Volumes/It'\''s here' colima stop"#
-    ),
-    (
-      "/Volumes/It'\u{FE0F}s here/_lima/colima/cidata.iso",
-      "COLIMA_HOME='/Volumes/It'\\''\u{FE0F}s here' colima stop"
+      "/Volumes/a\u{D4E}/web/cidata.iso", "LIMA_HOME='/Volumes/a\u{D4E}' limactl stop 'web'"
     ),
   ]
 
@@ -192,6 +187,19 @@ struct VirtualMachineHolderTests {
     "/Volumes/Machines/disk.raw",
     // In a terminal it would not look like what it is.
     "/Volumes/Machines/web\u{1b}[2K/cidata.iso", "/Volumes/a\nb/_lima/colima/cidata.iso",
+    // Each shell has its own idea of what these do between two quotation marks.
+    "/Volumes/It's here/_lima/colima/cidata.iso", "/Volumes/a!b/web/cidata.iso",
+    "/Users/dev/.lima/web!#:0:s,limactl,',/cidata.iso",
+    // No tool calls a machine like that. It would be an option, or nothing, and then the command
+    // is about the machine that is there by default.
+    "/Users/dev/.lima/-f/cidata.iso", "/Users/dev/.lima/a b/cidata.iso",
+    "/Users/dev/.lima/žlutý/cidata.iso", "/Users/dev/.colima/_lima/colima-/cidata.iso",
+    "/Users/dev/.colima/_lima/colima--f/cidata.iso", "\(podman)/-arm64.raw",
+    // By these Colima means its first machine, and the one in the folder `colima-web`.
+    "/Users/dev/.colima/_lima/colima-default/cidata.iso",
+    "/Users/dev/.colima/_lima/colima-colima/cidata.iso",
+    "/Users/dev/.colima/_lima/colima-colima-web/cidata.iso",
+    "\(podman)/--all-arm64.raw",
   ])
   func `there is no command where it could be the wrong one`(file: String) {
     let load = Self.linker([30: [file]]).inducedLoad(in: .of(Self.machine(30)))

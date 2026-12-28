@@ -67,10 +67,14 @@ public struct LaunchItem: Sendable, Equatable, Identifiable {
   }
 
   /// The command that ends the item and keeps it from starting again. A person copies it into a
-  /// terminal, so there is none for a label that does not show there what it is. Nor is there one
+  /// terminal, so there is none for a label that could mean something else there. Nor is there one
   /// for a part of macOS: that is nothing to switch off.
   public var stopCommand: String? {
-    guard !isApple, let quoted = ShellText.quoted(label) else { return nil }
+    // `launchctl` ends the label at a slash. Without a label, the command would end everything that
+    // runs for the person.
+    guard !isApple, !label.isEmpty, !label.utf8.contains(UInt8(ascii: "/")),
+      let quoted = ShellText.quoted(label)
+    else { return nil }
     let rights = isSystemWide ? "sudo " : ""
     let domain = isSystemWide ? "system" : "gui/$(id -u)"
     return "\(rights)launchctl bootout \(domain)/\(quoted); "

@@ -6,22 +6,29 @@ import Foundation
 /// command of its own: to change colours, to go back over what it has shown, to give the window
 /// another title.
 public enum ShellText {
-  /// A text as one word of a command. Nil when a terminal would not show what it is.
+  /// A text as one word of a command. Nil when some shell could take it for anything else.
+  ///
+  /// Most shells take everything between two apostrophes as it is. But fish reads a backslash there
+  /// in a way of its own, tcsh an exclamation mark, and PowerShell ends the word at whatever looks
+  /// like an apostrophe. What is right in one shell is wrong in another, so nothing is escaped here:
+  /// only what no shell takes for more than itself gets into a command.
   public static func quoted(_ text: String) -> String? {
-    guard text.unicodeScalars.allSatisfy(isShown) else { return nil }
-    // A shell takes everything between two of these marks as it is, except for the mark itself, and
-    // the shell fish also the backslash. It does not know that a character can consist of more than
-    // one, so neither may this: together with an accent the mark would be another one.
-    var word = String.UnicodeScalarView("'".unicodeScalars)
-    for character in text.unicodeScalars {
-      if character == "'" || character == "\\" {
-        word.append(contentsOf: ["'", "\\", character, "'"])
-      } else {
-        word.append(character)
-      }
+    text.unicodeScalars.allSatisfy(isLiteral) ? "'\(text)'" : nil
+  }
+
+  /// Whether a character means nothing but itself to any shell, and a person sees it.
+  private static func isLiteral(_ character: Unicode.Scalar) -> Bool {
+    if character.isASCII {
+      return character.properties.isAlphabetic
+        || " ()+,-./0123456789:=@_".unicodeScalars.contains(character)
     }
-    word.append("'")
-    return String(word)
+    guard !character.properties.isDefaultIgnorableCodePoint else { return false }
+    return switch character.properties.generalCategory {
+    case .uppercaseLetter, .lowercaseLetter, .titlecaseLetter, .modifierLetter, .otherLetter,
+      .nonspacingMark, .spacingMark, .enclosingMark, .decimalNumber, .letterNumber, .otherNumber:
+      true
+    default: false
+    }
   }
 
   /// Whether every shell takes a text for one word without any quotes, and no command for an

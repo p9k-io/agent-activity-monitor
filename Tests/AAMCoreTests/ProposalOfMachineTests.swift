@@ -276,7 +276,7 @@ struct ProposalOfMachineTests {
   }
 
   @Test(arguments: [
-    ("Colima", "COLIMA_HOME='/work/it'\\''s here' colima stop --profile 'web'"),
+    ("Colima", "COLIMA_HOME='/work/machines' colima stop --profile 'web'"),
     ("Lima", "limactl stop 'web'"), ("Podman", "podman machine stop 'web'"),
   ])
   func `the command is the one of this very machine`(tool: String, command: String) throws {

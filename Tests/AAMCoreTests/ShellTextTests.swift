@@ -44,20 +44,31 @@ struct ShellTextTests {
     #expect(try JSONDecoder().decode([String].self, from: Data(text.utf8)) == [name])
   }
 
-  static let words: [(text: String, word: String)] = [
-    ("com.example.sync", "'com.example.sync'"), ("", "''"), ("two  words", "'two  words'"),
-    ("it's", #"'it'\''s'"#),
-    // The shell fish takes it for more than itself, also between two of these marks.
-    (#"a\"#, #"'a'\\''"#),
-    // A person sees one character in the mark and what belongs to it, and a shell sees the mark.
-    ("it'\u{FE0F}s", "'it'\\''\u{FE0F}s'"), ("a\u{D4E}'b", "'a\u{D4E}'\\''b'"),
-  ]
-
-  @Test(arguments: words)
-  func `a text is one word of a command, whatever is in it`(text: String, word: String) throws {
+  /// Nothing at all, letters with and without their accents, digits of other scripts, and every
+  /// other character that a real name has.
+  @Test(arguments: [
+    "", "com.example.sync", "two  words", "-w", "/Volumes/a_b-c.d:e@f+g,h=i(j)", "Příliš 漢字 ٣",
+    "Pr\u{30C}i\u{301}lis\u{30C}", "a\u{D4E}",
+  ])
+  func `a text is one word of a command`(text: String) throws {
     let quoted = try #require(ShellText.quoted(text))
 
-    #expect(Array(quoted.unicodeScalars) == Array(word.unicodeScalars))
+    #expect(Array(quoted.unicodeScalars) == Array("'\(text)'".unicodeScalars))
+  }
+
+  /// What some shell takes for more than itself between two quotation marks as well: the mark, in
+  /// PowerShell also whatever looks like one, the backslash in fish and the exclamation mark in
+  /// tcsh. The rest means something to a shell everywhere else, and no real name needs it. The last
+  /// ones do not show.
+  @Test(
+    arguments: (##"!"#$%&'*;<>?[\]^`{|}~"##
+      + "\u{2018}\u{2019}\u{201A}\u{201B}\u{201C}\u{201D}\u{201E}\u{AB}\u{2039}\u{FF07}\u{FF01}\u{2028}🚀"
+      + "\n\t\u{1B}\u{85}\u{200B}\u{202E}\u{3164}\u{FE0F}\u{34F}").unicodeScalars.map(String.init))
+  func `a text that a shell could read in a way of its own is put into no command`(
+    character: String
+  ) {
+    #expect(ShellText.quoted(character) == nil)
+    #expect(ShellText.quoted("a\(character)b") == nil)
   }
 
   @Test(arguments: ["a", "7", "11111111-aaaa-4bbb-8ccc-000000000001", "ses_A-1"])
