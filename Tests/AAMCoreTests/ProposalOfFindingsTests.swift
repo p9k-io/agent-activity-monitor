@@ -401,10 +401,10 @@ struct ProposalOfFindingsTests {
         == ["unwatched:import.mjs: Nobody has watched whether \"import.mjs\" still works."])
     #expect(
       try text { $0.idle[200] = .idle(since: Scene.ago(minutes: 3), exactly: false) }
-        == ["unwatched:import.mjs: The app has watched \"import.mjs\" for only 3 min."])
+        == ["unwatched:import.mjs: The app has seen \"import.mjs\" idle for only 3 min."])
     #expect(
       try text { $0.idle[200] = .idle(since: Scene.ago(minutes: 0.5), exactly: false) }
-        == ["unwatched:import.mjs: The app has watched \"import.mjs\" for less than a minute."])
+        == ["unwatched:import.mjs: The app has seen \"import.mjs\" idle for less than a minute."])
     #expect(
       try text {
         $0.keepAwake = nil

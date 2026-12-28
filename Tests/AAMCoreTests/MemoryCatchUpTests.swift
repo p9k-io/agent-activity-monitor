@@ -141,6 +141,34 @@ struct MemoryCatchUpTests {
         == worked(by: 14_400))
   }
 
+  /// The app has watched it for three days. That it worked at some moment since the last save is no
+  /// reason to say anything else.
+  @Test func `nobody says of what worked in the pause that it was hardly watched`() {
+    func leftover(cpu: Double) -> ProcessRecord {
+      .make(
+        200, path: "/opt/bin/node", arguments: ["node", "jobs/import.mjs"],
+        cwd: VerdictScene.storefront, cpu: .seconds(cpu), markers: VerdictScene.markerOfGone)
+    }
+    var memory = Memory.empty
+    memory.activity[leftover(cpu: 0).key] = Memory.Activity(
+      lastBusyAt: VerdictScene.ago(hours: 72), isExact: true, quiet: 0)
+    memory.activityAsOf = VerdictScene.ago(minutes: 3)
+    memory.activityAwake = .seconds(5000)
+    memory.catchUp(
+      with: Snapshot(
+        takenAt: VerdictScene.now, processes: [leftover(cpu: 10)], awake: .seconds(5180)))
+
+    // For a process it calls unwatched the scene leaves the memory as it is.
+    let scene = VerdictScene.leftBehind(leftover(cpu: 10)).with {
+      $0.memory.activity = memory.activity
+      $0.idle[200] = .notWatched
+    }
+
+    #expect(
+      scene.verdict(of: 200)?.reason
+        == "Its Session ended 5h 2m ago, but the app has seen it idle for less than a minute.")
+  }
+
   /// The Idle time of a server that works when somebody looks, and worked without a break until
   /// the app saved. The command line tool looks for a second.
   func working(after pause: TimeInterval, cpu used: Double) -> IdleTime {

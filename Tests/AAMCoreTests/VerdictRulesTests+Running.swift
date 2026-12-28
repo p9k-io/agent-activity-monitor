@@ -81,6 +81,38 @@ extension VerdictRulesTests {
         $0.idle[200] = busy(minutes: 1)
       }),
 
+    Case("a server that PM2 runs", .comesBack, "PM2 starts it again.", in: managed(in: pm2)),
+    Case(
+      "one that supervisord runs", .comesBack, "supervisord starts it again.",
+      in: managed(in: supervisord)),
+    Case(
+      "one that forever runs", .comesBack, "forever starts it again.", in: managed(in: forever)),
+    Case(
+      "one that PM2 runs through a package manager", .comesBack, "PM2 starts it again.",
+      in: throughNPM(pm2)),
+    Case(
+      "the package manager PM2 runs it through", .comesBack, "PM2 starts it again.", of: 61,
+      in: throughNPM(pm2)),
+    Case(
+      "one that PM2 runs and that somebody uses", .comesBack, "PM2 starts it again.",
+      in: managed(in: pm2, Scene.browser).with { $0.sockets = .connecting([(70, 200)]) }),
+    Case(
+      "one that PM2 runs for a Session that works", .comesBack, "PM2 starts it again.",
+      in: Scene.session(
+        .working, pm2,
+        .make(200, parent: 60, path: node, arguments: dev, markers: ["ID": "a"]))),
+    Case(
+      "one that somebody has added to the PM2 of a Session that has ended", .comesBack,
+      "PM2 starts it again.", of: 210, in: sharedPM2),
+    Case(
+      "one that PM2 runs while launchd always runs PM2", .comesBack, "PM2 starts it again.",
+      in: managed(in: pm2).with { $0.launch = Scene.item(pid: 60) }),
+    Case(
+      "one that is a server of a Harness and that PM2 runs", .comesBack, "PM2 starts it again.",
+      in: engine(
+        .make(200, parent: 60, path: "/opt/bin/opencode", arguments: opencode.arguments), runs: 2,
+        pm2)),
+
     Case(
       "a backup in the middle of its scheduled run", .inUse, scheduled,
       in: on(
@@ -211,6 +243,22 @@ extension VerdictRulesTests {
       "a language server of a background item", .comesBack, "The editor starts it again.",
       in: on(Scene.item(restart: .never), .make(200, path: "/opt/bin/gopls"))),
   ]
+
+  /// A server that nothing says is Stale, and the process manager a person has started it with.
+  static func managed(in manager: ProcessRecord, _ more: ProcessRecord...) -> Scene {
+    Scene(
+      processes: [manager, .make(200, parent: 60, path: node, arguments: ["node", "server.js"])]
+        + more)
+  }
+
+  /// The same with a script of its package in between.
+  static func throughNPM(_ manager: ProcessRecord) -> Scene {
+    Scene(processes: [
+      manager, .make(61, parent: 60, path: node, arguments: ["npm start"]),
+      .make(62, parent: 61, path: "/bin/sh", arguments: ["sh", "-c", "node server.js"]),
+      .make(200, parent: 62, path: node, arguments: ["node", "server.js"]),
+    ])
+  }
 
   /// A Session that launchd starts every ten minutes, with a server in it that has nothing to do.
   static let sessionOnSchedule = Scene.session(.working, .make(50, path: "/bin/sh"), server).with {

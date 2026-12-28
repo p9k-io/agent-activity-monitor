@@ -50,6 +50,9 @@ struct VerdictRulesTests {
   @Test(arguments: staying)
   func `what nobody starts again can go`(row: Case) { check(row) }
 
+  @Test(arguments: holdingTerminals)
+  func `what holds terminals may have a person in it`(row: Case) { check(row) }
+
   @Test(arguments: severalObjections)
   func `of several objections the one that says most is told`(row: Case) { check(row) }
 

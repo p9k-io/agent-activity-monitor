@@ -158,6 +158,12 @@ public struct SocketTable: Sendable, Equatable {
     contactsThroughPipes.peers(of: pids) { $0 != nil }
   }
 
+  /// Who reads from a pipe that these processes write into. It hears when nobody writes any more,
+  /// and many a program ends then.
+  public func readers(of pids: Set<Int32>) -> Peers {
+    contactsThroughPipes.peers(of: pids) { $0 == nil }
+  }
+
   /// Only those who connected to these processes, and so use what they offer.
   public func clients(of pids: Set<Int32>) -> Peers {
     contacts.peers(of: pids) { $0 != nil }

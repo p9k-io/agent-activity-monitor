@@ -202,9 +202,9 @@ struct ProposalOfProcessTests {
   // MARK: What it holds
 
   @Test func `what is in it and would be missed is told`() throws {
-    let docker = ProcessRecord.make(203, parent: 200, path: "/opt/bin/docker")
     let scene = Self.tree.with {
-      $0.processes.append(docker)
+      $0.processes.append(.make(203, parent: 200, path: "/opt/bin/docker"))
+      $0.processes.append(.make(204, parent: 200, path: "/opt/bin/tmux"))
       $0.keepAwake = [201]
       $0.kept = VerdictRulesTests.keeping(Self.worker)
     }
@@ -215,6 +215,9 @@ struct ProposalOfProcessTests {
         Caution(
           key: "containerCommand",
           text: "It runs a container, and nobody can tell whether something uses that."),
+        Caution(
+          key: "terminals",
+          text: "It holds terminals, and nobody can tell whether somebody works in them."),
         Caution(key: "awake", text: "It keeps this Mac awake."),
       ])
   }
@@ -255,9 +258,9 @@ struct ProposalOfProcessTests {
   func `what comes back by itself says so`(row: VerdictRulesTests.Case) throws {
     let text = try #require(try proposal(row.scene, ending: row.pid).text("comesBack"))
 
+    let startsWithName = ["macOS", "Unity", "PM2"].contains(where: row.reason.hasPrefix)
     let reason =
-      row.reason.hasPrefix("macOS") || row.reason.hasPrefix("Unity")
-      ? row.reason : row.reason.prefix(1).lowercased() + row.reason.dropFirst()
+      startsWithName ? row.reason : row.reason.prefix(1).lowercased() + row.reason.dropFirst()
     #expect(text == "It comes back: " + reason)
   }
 

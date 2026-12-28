@@ -214,11 +214,20 @@ struct ProposalOfMachineTests {
 
   @Test func `a program that may run a machine is ended with a warning, and only then`() throws {
     let sandbox = VerdictRulesTests.sandbox
+    let own = ProcessRecord.make(200, path: "/opt/bin/sandbox")
 
     #expect(try proposal(sandbox).cautions == [Self.mayRun(in: "sandbox")])
     #expect(try proposal(sandbox.with { $0.mayRunMachines = [] }).cautions == [])
-    // A person asked for it, and hears that nobody knows only about what the app has found.
-    #expect(try proposal(sandbox.with { $0.mayRunMachines = nil }).cautions == [])
+    // That nobody knows is told only about what the app has found.
+    let unknown = sandbox.with { $0.mayRunMachines = nil }
+    #expect(try proposal(unknown).keys == ["machinesUnknown"])
+    #expect(
+      try proposal(
+        unknown.with {
+          $0.memory = .empty
+          $0.processes = [own]
+        }
+      ).cautions == [])
   }
 
   @Test func `the application of another person is not asked`() throws {

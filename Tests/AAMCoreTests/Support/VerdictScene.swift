@@ -118,11 +118,14 @@ struct VerdictScene: Sendable {
         in: reading, memory: memory, launch: launch, now: Self.now)
     let groups = CulpritRanker().groups(
       in: reading.inventory, usage: usage, inducedLoad: inducedLoad, memory: memory)
+    // Quicker for whoever asks more than one question.
+    var catalog = ProgramCatalog.standard
+    catalog.learn(processes)
     return Look(
       reading: reading, findings: findings, groups: groups,
       proposer: CleanupProposer(
         reading: reading, planner: planner, memory: memory, findings: findings, groups: groups,
-        requests: requests, facts: facts))
+        requests: requests, facts: facts, catalog: catalog))
   }
 
   func proposal(

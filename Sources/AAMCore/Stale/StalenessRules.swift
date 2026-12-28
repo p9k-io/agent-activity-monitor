@@ -272,8 +272,17 @@ private struct Pass {
     return programs.compactMap { name, tops in
       finding(
         .ownerlessLeftover, reason, title: name, project: project, session: nil,
-        tops.flatMap { subtree(of: $0, within: members) }.sorted { $0.pid < $1.pid })
+        tops.flatMap { connected(to: $0, within: members) }.sorted { $0.pid < $1.pid })
     }
+  }
+
+  /// The process and what it started, down to whatever is not among `members`. What hangs below
+  /// that is a finding of its own, and nothing may be in two of them.
+  private func connected(
+    to process: ProcessRecord, within members: Set<Int32>
+  ) -> [ProcessRecord] {
+    let children = tree.children(of: process.pid).filter { members.contains($0.pid) }
+    return [process] + children.flatMap { connected(to: $0, within: members) }
   }
 
   /// Whether launchd has nothing to do with something that looks like nobody needs it. It is

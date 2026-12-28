@@ -162,11 +162,55 @@ struct VerdictDetailsTests {
     #expect(verdict?.command == nil)
   }
 
-  /// It would stop everything else that PM2 runs as well.
-  @Test func `the command that stops PM2 is not offered for what PM2 runs`() {
-    let scene = Scene.leftBehind(Rules.pm2, Rules.managed(by: 60))
+  /// The command that stops PM2 would stop everything else that runs in it as well. What PM2 and
+  /// supervisord call a program nobody can see from outside.
+  @Test(arguments: [
+    (Rules.pm2, "pm2 kill", "pm2 stop <name>"),
+    (Rules.supervisord, "supervisorctl shutdown", "supervisorctl stop <name>"),
+    (Rules.forever, "forever stopall", "forever stop 200"),
+  ])
+  func `what a process manager runs is stopped by that, whether it is Stale or not`(
+    manager: ProcessRecord, itself: String, only: String
+  ) {
+    let stale = Scene.leftBehind(manager, Rules.managed(by: 60))
 
-    #expect([60, 200].map { scene.verdict(of: $0)?.command } == ["pm2 kill", nil])
+    #expect([60, 200].map { stale.verdict(of: $0)?.command } == [itself, only])
+    #expect(
+      [60, 200].map { Rules.managed(in: manager).verdict(of: $0)?.command } == [itself, only])
+    // It would come back even after its own tool has stopped it.
+    let gradle = ProcessRecord.make(
+      200, parent: 60, path: Rules.gradle.executablePath, arguments: Rules.gradle.arguments)
+    #expect(Scene(processes: [manager, gradle]).verdict(of: 200)?.command == only)
+  }
+
+  /// forever knows the identifier of what it has started itself.
+  @Test func `what forever runs through a package manager is stopped by the number of that`() {
+    let scene = Rules.throughNPM(Rules.forever)
+
+    #expect(
+      [61, 62, 200].map { scene.verdict(of: $0)?.command }
+        == ["forever stop 61", "forever stop 61", "forever stop 61"])
+    let stale = scene.with {
+      $0.processes[3] = Rules.managed(by: 62)
+      $0.memory = Scene.leftBehind().memory
+    }
+    #expect(stale.verdict(of: 200)?.kind == .yourCall)
+    #expect(stale.verdict(of: 200)?.command == "forever stop 61")
+  }
+
+  @Test func `what PM2 runs is stopped by PM2, although launchd runs that`() {
+    let scene = Rules.managed(in: Rules.pm2).with { $0.launch = Scene.item(pid: 60) }
+
+    #expect(
+      [60, 200].map { scene.verdict(of: $0)?.command } == [Self.switchOff, "pm2 stop <name>"])
+  }
+
+  @Test func `one that a person keeps has the command as well`() {
+    let scene = Rules.managed(in: Rules.pm2)
+    let kept = scene.with { $0.kept = Rules.keeping($0.processes[1]) }
+
+    #expect(kept.verdict(of: 200)?.reason == "You chose to keep it.")
+    #expect(kept.verdict(of: 200)?.command == "pm2 stop <name>")
   }
 
   /// A machine of Colima, the process that holds it, and one that holds another.

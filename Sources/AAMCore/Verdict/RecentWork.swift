@@ -14,9 +14,9 @@ struct RecentWork {
   private(set) var busySince: Date?
   /// When the last of those that work no more was seen working.
   private(set) var seenWorkingAt: Date?
-  /// Since when somebody watches the one that has been watched for the shortest time and was not
-  /// seen working since. What it did before, nobody can tell.
-  private(set) var watchedSince: Date?
+  /// Since when all of those have been seen idle that nobody has seen stop working. What they did
+  /// before cannot be told: nobody watched them, or they worked while nobody looked.
+  private(set) var seenIdleSince: Date?
   /// Whether nobody watches one of them.
   private(set) var hasUnwatched = false
 
@@ -29,7 +29,7 @@ struct RecentWork {
         isBusy = true
         busySince = [busySince, since].compactMap(\.self).min()
       case .idle(let since, exactly: true): seenWorkingAt = max(seenWorkingAt ?? since, since)
-      case .idle(let since, exactly: false): watchedSince = max(watchedSince ?? since, since)
+      case .idle(let since, exactly: false): seenIdleSince = max(seenIdleSince ?? since, since)
       }
     }
   }
@@ -41,15 +41,15 @@ struct RecentWork {
 
   /// Whether nobody can tell that none of them works right now.
   var mayBeWorking: Bool {
-    hasUnwatched || watchedSince.map { now.timeIntervalSince($0) <= Self.justNow } ?? false
+    hasUnwatched || seenIdleSince.map { now.timeIntervalSince($0) <= Self.justNow } ?? false
   }
 
   /// Since when none of them has done anything, and whether that did not begin earlier. Nil while
   /// one of them works, and when nobody can tell.
   var rest: (since: Date, isExact: Bool)? {
     guard !isBusy, !hasUnwatched else { return nil }
-    guard let watchedSince else { return seenWorkingAt.map { ($0, true) } }
-    guard let seenWorkingAt, seenWorkingAt >= watchedSince else { return (watchedSince, false) }
+    guard let seenIdleSince else { return seenWorkingAt.map { ($0, true) } }
+    guard let seenWorkingAt, seenWorkingAt >= seenIdleSince else { return (seenIdleSince, false) }
     return (seenWorkingAt, true)
   }
 
@@ -70,11 +70,11 @@ struct RecentWork {
     }
   }
 
-  /// For how long somebody has watched, when that is too short to tell anything: "only 3 min".
+  /// For how long they have been seen idle, when that is too short to tell anything: "only 3 min".
   var tooBriefly: String? {
-    guard let watchedSince, !Self.isLongEnough(since: watchedSince, now: now) else { return nil }
-    return now.timeIntervalSince(watchedSince) < 60
-      ? "less than a minute" : "only \(Format.minutes(from: watchedSince, to: now))"
+    guard let seenIdleSince, !Self.isLongEnough(since: seenIdleSince, now: now) else { return nil }
+    return now.timeIntervalSince(seenIdleSince) < 60
+      ? "less than a minute" : "only \(Format.minutes(from: seenIdleSince, to: now))"
   }
 
   static func isLongEnough(since date: Date, now: Date) -> Bool {

@@ -398,6 +398,12 @@ extension VerdictRulesTests {
       "a known program nobody watches", .yourCall, "Nobody has watched whether it works.",
       in: Scene(processes: [.make(200, path: "/opt/bin/ffmpeg")], idle: [200: .notWatched])),
     Case(
+      "PM2 itself, which nobody starts again", .yourCall, "Idle for 3h 2m.", of: 60,
+      in: managed(in: pm2)),
+    Case(
+      "what a server that PM2 runs has started", .yourCall, "Idle for 3h 2m.", of: 201,
+      in: managed(in: pm2, .make(201, parent: 200, path: "/opt/bin/ffmpeg"))),
+    Case(
       "a program that has only called somebody else", .yourCall, "Idle for 3h 2m.",
       in: Scene(
         processes: [.make(200, path: "/opt/bin/ffmpeg")], sockets: .callingOut(200))),

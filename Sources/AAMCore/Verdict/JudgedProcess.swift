@@ -40,6 +40,9 @@ final class JudgedProcess {
   private(set) lazy var job = look.background.job(of: process)
   var isMainProcessOfItem: Bool { job?.process.pid == process.pid }
 
+  /// What a process manager does when it ends.
+  private(set) lazy var managed = look.managed([process])
+
   /// The item a person has to switch off to be rid of it.
   ///
   /// What a Session has started is there because of that Session, even when launchd runs the
@@ -82,9 +85,11 @@ final class JudgedProcess {
   }
 
   /// What takes care of it better than ending it does. What launchd runs has to be switched off,
-  /// because it would come back even after its own tool has stopped it.
+  /// and what a process manager runs has to be stopped by that, because it would come back even
+  /// after its own tool has stopped it.
   var command: String? {
-    if let item { return item.stopCommand }
-    return look.load(heldBy: process)?.stopCommand ?? note?.stopCommand
+    let own = look.load(heldBy: process)?.stopCommand ?? note?.stopCommand
+    if let managed { return managed.command(insteadOf: own) }
+    return item.map(\.stopCommand) ?? own
   }
 }

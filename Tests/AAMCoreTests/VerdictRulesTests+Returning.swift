@@ -92,14 +92,10 @@ extension VerdictRulesTests {
     Case(
       "one that supervisord runs", .yourCall,
       "No CPU use for 3h 2m, but supervisord starts it again.",
-      in: .leftBehind(
-        .make(60, path: "/opt/bin/python3", arguments: ["python3", "/opt/bin/supervisord"]),
-        managed(by: 60))),
+      in: .leftBehind(supervisord, managed(by: 60))),
     Case(
       "one that forever runs", .yourCall, "No CPU use for 3h 2m, but forever starts it again.",
-      in: .leftBehind(
-        .make(60, path: node, arguments: ["node", "/opt/bin/forever", "server.js"]),
-        managed(by: 60))),
+      in: .leftBehind(forever, managed(by: 60))),
     Case(
       "a leftover of two processes of which PM2 runs one", .yourCall,
       "Its Session ended 5h 2m ago, but PM2 starts it again.",
@@ -110,6 +106,13 @@ extension VerdictRulesTests {
       "an idle server that PM2 runs, which has ended with the Session as well", .yourCall,
       "No CPU use for 3h 2m, but PM2 starts it again.",
       in: .leftBehind(leftPM2, managed(by: 60))),
+    Case(
+      "PM2 that was left behind and runs a server for somebody else as well", .yourCall,
+      "Its Session ended 5h 2m ago, but invoices/server.js runs in it and would end too.", of: 60,
+      in: sharedPM2),
+    Case(
+      "the server of the Session in there", .yourCall,
+      "No CPU use for 3h 2m, but PM2 starts it again.", in: sharedPM2),
   ]
 
   /// What nobody starts again, although a program that does so with others is near.
@@ -117,6 +120,10 @@ extension VerdictRulesTests {
     Case(
       "PM2 itself, which was left behind with what it runs", .canGo, "Its Session ended 5h 2m ago.",
       of: 60, in: .leftBehind(leftPM2, managed(by: 60))),
+    Case(
+      "PM2 when what it runs has started something in turn", .canGo, "Its Session ended 5h 2m ago.",
+      of: 60,
+      in: .leftBehind(leftPM2, managed(by: 60), .make(201, parent: 200, path: "/opt/bin/esbuild"))),
     Case(
       "PM2 when something is connected to it that it starts again in part", .canGo,
       "Its Session ended 5h 2m ago.",
@@ -139,7 +146,11 @@ extension VerdictRulesTests {
   /// The daemon of PM2, which somebody has started long ago.
   static let pm2 = ProcessRecord.make(
     60, path: node, arguments: ["PM2 v5.4.2: God Daemon (/Users/me/.pm2)"])
-  /// The same one, started by the Session that has ended.
+  static let supervisord = ProcessRecord.make(
+    60, path: "/opt/bin/python3", arguments: ["python3", "/opt/bin/supervisord"])
+  static let forever = ProcessRecord.make(
+    60, path: node, arguments: ["node", "/opt/lib/node_modules/forever/bin/monitor", "server.js"])
+  /// The daemon of PM2, started by the Session that has ended.
   static let leftPM2 = ProcessRecord.make(
     60, path: node, arguments: pm2.arguments, markers: ofGone)
 
@@ -151,6 +162,13 @@ extension VerdictRulesTests {
       arguments: ["node /work/storefront/node_modules/.bin/vite"], cwd: Scene.storefront,
       markers: ofGone)
   }
+
+  /// The same, and a server from another Project that a person has added to it since.
+  static let sharedPM2 = Scene.leftBehind(
+    leftPM2, managed(by: 60),
+    .make(
+      210, parent: 60, path: node, arguments: ["node /work/invoices/server.js"],
+      cwd: "/work/invoices"))
 
   /// Two workers of another Session that has ended are one finding, and PM2 runs only the first of
   /// them.

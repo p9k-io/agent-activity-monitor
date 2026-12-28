@@ -300,13 +300,17 @@ extension ProgramCatalog {
     command("rsync", "Copies folders and keeps the copies up to date."),
     command("jq", "Picks out and rearranges data in the JSON format."),
     command("tail", "Shows the end of a file, and can wait for more to come."),
+    command("pino-pretty", isScript: true, "Makes the log of a server easier to read."),
+    command("bunyan", isScript: true, "Makes the log of a server easier to read."),
     command("sleep", "Does nothing for a set time, usually to make a script wait."),
   ]
 
   /// It does one thing and ends.
   private static func command(
-    _ name: String, files: [String]? = nil, _ summary: String
+    _ name: String, files: [String]? = nil, isScript: Bool = false, _ summary: String
   ) -> Entry {
-    Entry(name, files: files, summary, lost: "What it was started for is not finished.")
+    Entry(
+      name, files: files, isScript: isScript, summary,
+      lost: "What it was started for is not finished.")
   }
 }

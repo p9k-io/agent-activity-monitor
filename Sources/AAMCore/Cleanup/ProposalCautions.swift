@@ -30,8 +30,8 @@ struct ProposalCautions {
   var all: [Caution] {
     let cautions =
       draft.parts.compactMap(noLongerStale) + disturbed + kept + pages + machines
-      + containerCommands + applications + awake + appInside + alsoEnding + stubborn + returning
-      + unknown
+      + containerCommands + terminals + applications + awake + appInside + alsoEnding + stubborn
+      + returning + unknown
     // Two processes of one name can give the same.
     var given: Set<Caution> = []
     return cautions.filter { given.insert($0).inserted }
@@ -53,6 +53,20 @@ struct ProposalCautions {
     draft.parts.compactMap(foreign) + draft.parts.compactMap(unwatched)
       + (draft.engine == nil ? unknownClients : [])
       + unknownAwake + unknownMachines
+  }
+
+  // MARK: What is Stale
+
+  /// Whether what ends there is Stale. What has to stay can be so as well.
+  private func isStale(_ part: ProposalDraft.Part) -> Bool {
+    part.tops.contains { pids.contains($0.pid) && judged.isStale($0) }
+  }
+
+  /// What the app has said of that nobody needs it, now or when a person saw it. Then they have to
+  /// know what speaks against that, however the dialog was opened. Of anything else the app has
+  /// claimed nothing.
+  private var claimed: [ProposalDraft.Part] {
+    draft.parts.filter { $0.cause != .choice || isStale($0) }
   }
 
   // MARK: What it does and who uses it
@@ -134,14 +148,14 @@ struct ProposalCautions {
 
   /// Whether anybody can tell that something Stale does not work any more.
   private func unwatched(_ part: ProposalDraft.Part) -> Caution? {
-    guard part.cause == .stale else { return nil }
+    guard isStale(part) else { return nil }
     let work = look.work(of: part.members)
     let key = "unwatched:\(part.key)"
     if work.hasUnwatched {
       return Caution(key: key, text: "Nobody has watched whether \"\(part.name)\" still works.")
     }
     return work.tooBriefly.map {
-      Caution(key: key, text: "The app has watched \"\(part.name)\" for \($0).")
+      Caution(key: key, text: "The app has seen \"\(part.name)\" idle for \($0).")
     }
   }
 
@@ -260,6 +274,15 @@ struct ProposalCautions {
       ] : []
   }
 
+  private var terminals: [Caution] {
+    ending.contains(where: look.holdsTerminals)
+      ? [
+        Caution(
+          key: "terminals",
+          text: "It holds terminals, and nobody can tell whether somebody works in them.")
+      ] : []
+  }
+
   /// The applications among it. Nobody asks them when a simulator is shut down around them.
   private var applications: [Caution] {
     guard draft.means == .endProcesses else { return [] }
@@ -275,10 +298,13 @@ struct ProposalCautions {
   /// What is not Stale and ends with what is. A Session that ends and an application have said so
   /// themselves.
   private var alsoEnding: [Caution] {
-    guard draft.isAboutFindings else { return [] }
-    let told = Set(draft.asked + draft.plan.applications + draft.plan.leftToApplications.map(\.key))
+    // Whoever points at one process of a finding means whatever was found with it.
+    let found = judged.findings(with: claimed.filter { $0.cause == .choice }.flatMap(\.tops))
+    let told = Set(
+      draft.asked + found.flatMap(\.processes) + draft.plan.applications
+        + draft.plan.leftToApplications.map(\.key))
     let closing = Set(sessions.closing.map(\.id))
-    return ending.filter { process in
+    return claimed.flatMap(\.members).filter { process in
       !told.contains(process.key) && !judged.canGo(process.pid, endingWith: pids)
         && look.place(of: process)?.session.map { closing.contains($0.id) } != true
     }.map { process in
@@ -288,7 +314,7 @@ struct ProposalCautions {
   }
 
   private var appInside: [Caution] {
-    draft.isAboutFindings && draft.asked.contains { look.planner.holdsApp($0.pid) }
+    !claimed.isEmpty && draft.asked.contains { look.planner.holdsApp($0.pid) }
       ? [
         Caution(
           key: "app", text: "Agent Activity Monitor runs in it, so that part is left alone.")
@@ -301,7 +327,7 @@ struct ProposalCautions {
   }
 
   private var unknownAwake: [Caution] {
-    draft.isAboutFindings && look.facts.keepAwake == nil
+    !claimed.isEmpty && look.facts.keepAwake == nil
       ? [
         Caution(
           key: "awakeUnknown", text: "macOS does not say whether it keeps this Mac awake.")
@@ -309,7 +335,7 @@ struct ProposalCautions {
   }
 
   private var unknownMachines: [Caution] {
-    draft.isAboutFindings && look.facts.mayRunMachines == nil
+    !claimed.isEmpty && look.facts.mayRunMachines == nil
       ? [
         Caution(
           key: "machinesUnknown",
@@ -335,25 +361,29 @@ struct ProposalCautions {
   private var returning: [Caution] {
     guard draft.group == nil else { return [] }
     return draft.parts.flatMap { part in
-      part.tops.contains(where: judged.isStale)
-        ? [staleReturning(part)].compactMap(\.self) : part.tops.compactMap(returning)
+      if isStale(part) {
+        // The Verdict on it begins with why it is, so who starts it again is asked for itself.
+        // What a person ends need not be all that was found.
+        return [look.comeback(of: part.members, endingWith: pids)].compactMap(\.self).map(returning)
+      }
+      // What a process manager has started for a Session is told as well.
+      return [look.managed(part.members, endingWith: pids)].compactMap(\.self).map(returning)
+        + part.tops.compactMap(returning)
     }
   }
 
+  private func returning(_ comeback: Comeback) -> Caution {
+    let text = comeback.sentence
+    return Caution(
+      key: "comesBack", text: comeback.isCertain ? "It comes back: \(text.afterColon)" : text)
+  }
+
+  /// The Verdict knows nothing of what else ends, and the process manager may be among that.
   private func returning(_ process: ProcessRecord) -> Caution? {
-    let verdict = VerdictRules.verdict(on: JudgedProcess(process, in: look, findings: judged))
-    return verdict.kind == .comesBack
+    let judged = JudgedProcess(process, in: look, findings: judged)
+    let verdict = VerdictRules.verdict(on: judged)
+    return verdict.kind == .comesBack && judged.managed == nil
       ? Caution(key: "comesBack", text: "It comes back: \(verdict.reason.afterColon)") : nil
-  }
-
-  /// The Verdict on what is Stale begins with why it is, so who starts that again is asked for
-  /// itself. What a person ends need not be all that was found.
-  private func staleReturning(_ part: ProposalDraft.Part) -> Caution? {
-    look.comeback(of: part.members, endingWith: pids).map { comeback in
-      let text = comeback.text.asSentence
-      return Caution(
-        key: "comesBack", text: comeback.isCertain ? "It comes back: \(text.afterColon)" : text)
-    }
   }
 
   // MARK: Wording

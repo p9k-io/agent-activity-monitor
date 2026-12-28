@@ -108,6 +108,7 @@ private struct Sorter {
   private let index: AttributionIndex
 
   private var owned: [SessionID: [AttributedProcess]] = [:]
+  private var ownerByPID: [Int32: (session: SessionID, evidence: Evidence)] = [:]
   private var shared: [ProcessRecord.Key: [AttributedProcess]] = [:]
   private var loose: [Project: [AttributedProcess]] = [:]
   private var looseByPID: [Int32: (project: Project, attributed: AttributedProcess)] = [:]
@@ -222,15 +223,24 @@ private struct Sorter {
     return true
   }
 
-  /// Gives `process` the place of the nearest loose process above it, if there is one.
+  /// Gives `process` the place of the nearest process above it that has one, if there is one.
+  ///
+  /// A process manager runs things for everybody who asks. Whoever happened to start it first says
+  /// nothing about them, so their place comes from nobody at or above it.
   mutating func inherit(_ process: ProcessRecord) -> Bool {
     var isBehindTerminal = process.hasTerminal
-    for ancestor in tree.ancestors(of: process.pid) {
-      guard let found = looseByPID[ancestor.pid] else {
+    let ancestors = tree.ancestors(of: process.pid)
+    for (steps, ancestor) in ancestors.enumerated() {
+      let owner = ownerByPID[ancestor.pid]
+      let loose = looseByPID[ancestor.pid]
+      guard owner != nil || loose != nil else {
         isBehindTerminal = isBehindTerminal || ancestor.hasTerminal
         continue
       }
-      guard !isInApplication(process) else { return false }
+      guard !isInApplication(process), !ancestors[...steps].contains(where: isProcessManager)
+      else { return false }
+      if let owner { own(process, by: owner.session, evidence: owner.evidence) }
+      guard let found = loose else { return true }
       // An inference reaches only as far as its reasons do: what runs in another directory, on a
       // terminal or below one may be a person's own work, whatever started it.
       if found.attributed.evidence == .inferred {
@@ -310,6 +320,10 @@ private struct Sorter {
       rootAbove[pid] = .some(found)
     }
     return found
+  }
+
+  private func isProcessManager(_ process: ProcessRecord) -> Bool {
+    ProgramCatalog.processManagers.contains(catalog.program(of: process).name)
   }
 
   /// Whether the process is part of an application a person installed, or runs because of one.
@@ -412,6 +426,7 @@ private struct Sorter {
   private mutating func own(_ process: ProcessRecord, by session: SessionID, evidence: Evidence) {
     owned[session, default: []].append(
       AttributedProcess(process: process, evidence: evidence, kind: kind(of: process)))
+    ownerByPID[process.pid] = (session, evidence)
   }
 
   private mutating func orphan(

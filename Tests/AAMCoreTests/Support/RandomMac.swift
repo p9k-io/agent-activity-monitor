@@ -46,7 +46,9 @@ struct RandomMac {
         inDock: isInDock)
     }
 
-    var key: ProcessRecord.Key { record.key }
+    var key: ProcessRecord.Key {
+      .init(pid: pid, startedAt: epoch.addingTimeInterval(started))
+    }
     /// Whether a person takes it for an application. None here starts from itself.
     var isApplication: Bool { isInDock || path.hasPrefix("/Applications/") }
     var isEngine: Bool { arguments == RandomMac.service }
@@ -66,25 +68,42 @@ struct RandomMac {
     var mayRunMachine: Bool { path == RandomMac.sandbox || isDocker }
     /// Whether macOS needs it.
     var isNeeded: Bool { path == VerdictRulesTests.lsd || path == VerdictRulesTests.loginwindow }
+    /// Whether it only hands on what it reads, so that it has nothing to do once nobody writes.
+    var isFilter: Bool { path == RandomMac.tee }
+    /// Whether it is a program of a Harness, which reads what its tools print.
+    var isHarness: Bool { RandomMac.harnesses.contains(path) }
+    var isDevServer: Bool { arguments == ["node", "/opt/bin/vite"] }
+    /// Whether it has started since launchd was asked what it runs.
+    var isNew: Bool { key.startedAt > VerdictScene.now }
+    /// Whether it starts again whatever it has started.
+    var isManager: Bool { arguments == VerdictRulesTests.pm2.arguments }
+    /// Whether it only hands on what it was told to run.
+    var isShell: Bool { path == "/bin/zsh" }
+    /// Whether everything in it is on a terminal that somebody may look at.
+    var isTerminalServer: Bool { path == RandomMac.tmux }
   }
 
   static let service = ["opencode", "serve", "--service"]
   static let ownServer = ["opencode", "serve", "--stdio"]
   fileprivate static let sandbox = "/opt/bin/sandbox"
+  fileprivate static let tee = "/usr/bin/tee"
+  fileprivate static let tmux = "/opt/bin/tmux"
   private static let app = "/Applications/Example.app/Contents/MacOS/Example"
   fileprivate static let docker = "/Applications/Docker.app/Contents/MacOS/Docker Desktop"
   fileprivate static let machine = BelongingTests.machine.executablePath
   static let harnesses = ["/opt/bin/claude", "/opt/bin/codex", "/opt/bin/opencode"]
-  /// The first ones run most often.
+  /// The first ones run most often, and so does what is in here more than once.
   private static let programs: [(path: String, arguments: [String])] = [
     ("/bin/zsh", []), ("/opt/bin/worker", []), ("/opt/bin/node", ["node", "jobs/import.mjs"]),
     ("/opt/bin/node", ["node", "/opt/bin/vite"]), ("/opt/bin/claude", []),
     ("/opt/bin/opencode", []), ("/opt/bin/opencode", service), ("/opt/bin/codex", []),
-    (app, []), (app, []), ("/opt/bin/opencode", ownServer),
+    (app, []), (app, []), ("/opt/bin/opencode", ownServer), (tee, ["tee", "dev.log"]),
+    ("/opt/bin/node", VerdictRulesTests.pm2.arguments), (tmux, ["tmux", "new-session", "-d"]),
     ("/opt/bin/files-mcp", []), ("/opt/bin/gopls", []), ("/opt/bin/docker", ["docker", "run"]),
     ("/opt/bin/vfkit", []), ("/opt/bin/limactl", ["limactl", "hostagent"]),
-    ("/opt/bin/tart", ["tart", "run"]), (sandbox, []), (docker, []), (machine, []),
-    ("/usr/libexec/exampled", []), (VerdictRulesTests.lsd, []), (VerdictRulesTests.loginwindow, []),
+    ("/opt/bin/tart", ["tart", "run"]), (sandbox, []), (sandbox, []), (docker, []), (docker, []),
+    (docker, []), (machine, []), (machine, []), ("/usr/libexec/exampled", []),
+    (VerdictRulesTests.lsd, []), (VerdictRulesTests.loginwindow, []),
   ]
 
   private(set) var random: FixedRandom
@@ -92,7 +111,13 @@ struct RandomMac {
   var sessions: [Session] = []
   var protected: Set<Int32> = []
   private var idle: [Int32: IdleTime] = [:]
-  private var sockets: SocketTable? = SocketTable()
+  /// Who has connected to whom. Nil when macOS does not say.
+  private(set) var connections: [(client: Int32, server: Int32)]? = []
+  /// Each from whoever writes into it to whoever reads from it.
+  private(set) var pipes: [(from: Int32, to: Int32)] = []
+  /// Whether macOS says who keeps the Mac awake, and who may run virtual machines.
+  private(set) var tellsAwake = true
+  private(set) var tellsMachines = true
   private var kept: [Kept] = []
   private(set) var requests: [CleanupRequest] = []
   /// What a dialog is about. Most of what changes later happens there.
@@ -105,7 +130,10 @@ struct RandomMac {
     for spec in specs where spec.isWindow && random.hits(70) { open(spec) }
     for spec in specs where spec.isEngine && random.hits(40) { runWindowless(in: spec) }
     for _ in 0..<Int.random(in: 0...6, using: &random) { change(.activity) }
+    for _ in 0..<Int.random(in: 0...3, using: &random) { pipe() }
     if random.hits(15) { change(.protection) }
+    tellsAwake = random.hits(85)
+    tellsMachines = random.hits(85)
     requests = [
       CleanupRequest(
         id: "r1", createdAt: epoch, requester: sessions.randomElement(using: &random)?.id,
@@ -118,6 +146,11 @@ struct RandomMac {
   /// Whether a process is known to work right now. Nobody watches those of somebody else.
   func works(_ spec: Spec) -> Bool {
     if spec.user == 501, case .busy = idle[spec.pid] { true } else { false }
+  }
+
+  /// Whether nobody can tell what a process has done lately.
+  func isUnwatched(_ spec: Spec) -> Bool {
+    if spec.user == 501, case .notWatched? = idle[spec.pid] { true } else { spec.user != 501 }
   }
 
   /// Who has started a process, who has started that one, and so on.
@@ -198,6 +231,23 @@ struct RandomMac {
         engines: [engine.record]))
   }
 
+  /// What one process writes another one reads, and so does what that has started. A filter hands
+  /// it on to the next one.
+  private mutating func pipe() {
+    let living = specs.filter { !$0.isZombie }
+    let filters = living.filter(\.isFilter)
+    guard var writer = living.randomElement(using: &random) else { return }
+    repeat {
+      let isFiltered = random.hits(50) && !filters.isEmpty
+      let reader = (isFiltered ? filters : living).randomElement(using: &random)!
+      pipes.append((writer.pid, reader.pid))
+      for child in living where child.parent == reader.pid && random.hits(30) {
+        pipes.append((writer.pid, child.pid))
+      }
+      writer = reader
+    } while writer.isFilter && random.hits(75)
+  }
+
   private mutating func pick(upTo count: Int) -> [ProcessRecord.Key] {
     (0..<Int.random(in: 1...count, using: &random)).compactMap { _ in
       specs.randomElement(using: &random)?.key
@@ -232,7 +282,7 @@ struct RandomMac {
         .idle(since: VerdictScene.ago(minutes: 5), exactly: true),
       ].randomElement(using: &random)!
       if random.hits(30), let client = specs.randomElement(using: &random) {
-        sockets = random.hits(10) ? nil : .connecting([(client.pid, spec.pid)])
+        connections = random.hits(10) ? nil : [(client.pid, spec.pid)]
       }
       if random.hits(10) {
         kept.append(Kept(key: spec.key, name: spec.record.name, since: VerdictScene.now))
@@ -245,8 +295,8 @@ struct RandomMac {
     case .dock: if !spec.isDockers { specs[index].isInDock.toggle() }
     case .user: specs[index].user = 0
     case .protection:
-      // The app runs in it.
-      protected = Set([spec.pid] + starters(of: spec).map(\.pid))
+      // The app runs in it. Nothing runs in what has ended.
+      protected = Set(([spec] + starters(of: spec)).filter { !$0.isZombie }.map(\.pid))
     case .engine:
       // A shell becomes the last program it runs.
       guard spec.path == "/bin/zsh" else { return }
@@ -266,7 +316,9 @@ struct RandomMac {
   mutating func end(_ spec: Spec) {
     specs.removeAll { $0.pid == spec.pid }
     for index in specs.indices where specs[index].parent == spec.pid { specs[index].parent = 1 }
-    sessions.removeAll { $0.root == spec.key }
+    sessions = sessions.filter { $0.root != spec.key }.map { session in
+      session.with(otherWindows: session.otherWindows.filter { $0 != spec.key })
+    }
   }
 
   // MARK: What a look finds
@@ -282,6 +334,18 @@ struct RandomMac {
 
   var machines: [Spec] { specs.filter { $0.isDockers || $0.path == "/opt/bin/vfkit" } }
 
+  /// Whether nobody can see what a process holds open, because it runs for somebody else.
+  func isHidden(_ pid: Int32) -> Bool { spec(pid).map { $0.user != 501 } ?? false }
+
+  private var sockets: SocketTable? {
+    connections.map { pairs in
+      let connected = SocketTable.connecting(pairs)
+      return SocketTable(
+        listeners: connected.listeners, connections: connected.connections,
+        pipes: SocketTable.piping(pipes).pipes.filter { !isHidden($0.pid) })
+    }
+  }
+
   var scene: VerdictScene {
     VerdictScene(
       processes: specs.map(\.record), sessions: sessions,
@@ -292,8 +356,9 @@ struct RandomMac {
       inducedLoad: machines.filter(\.isDockers).map {
         BelongingTests.load(
           .virtualMachine(tool: "Docker Desktop"), of: "Docker Desktop", $0.record)
-      }, sockets: sockets,
-      mayRunMachines: Set(specs.filter(\.mayRunMachine).map(\.pid)), kept: kept,
+      }, sockets: sockets, keepAwake: tellsAwake ? [] : nil,
+      mayRunMachines: tellsMachines ? Set(specs.filter(\.mayRunMachine).map(\.pid)) : nil,
+      kept: kept,
       protected: protected, requests: requests
     ).with { $0.remember("gone", endedAt: VerdictScene.ago(hours: 5)) }
   }
@@ -333,12 +398,13 @@ extension Session {
 
   /// The same Session doing something else.
   fileprivate func with(
-    state: SessionState? = nil, branches: [ProcessRecord.Key]? = nil
+    state: SessionState? = nil, otherWindows: [ProcessRecord.Key]? = nil,
+    branches: [ProcessRecord.Key]? = nil
   ) -> Session {
     Session(
       id: id, root: root, project: project, workingDirectory: workingDirectory, title: title,
       state: state ?? self.state, lastActivityAt: lastActivityAt, resumeCommand: resumeCommand,
-      markers: markers, ownsRoot: ownsRoot, otherWindows: otherWindows,
+      markers: markers, ownsRoot: ownsRoot, otherWindows: otherWindows ?? self.otherWindows,
       branches: branches ?? self.branches, engines: engines)
   }
 }

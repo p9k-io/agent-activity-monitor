@@ -68,17 +68,18 @@ enum VerdictRules {
   }
 
   /// All processes of a finding have the same Verdict, so its first one tells what is lost. What
-  /// launchd would start again has to be switched off, whichever of them that is.
+  /// somebody would start again has to be stopped there, whichever of them that is.
   private static func verdict(
     _ kind: Verdict.Kind, _ reason: String, onFindingOf judged: JudgedProcess
   ) -> Verdict {
     let first = judged.findings.first(with: judged.process).map {
       JudgedProcess($0, in: judged.look, findings: judged.findings)
     }
-    let item = judged.findings.comeback(of: judged.process)?.item
+    let own = (first ?? judged).command
+    let comeback = judged.findings.comeback(of: judged.process)
     return Verdict(
       kind, reason, lost: (first ?? judged).lost,
-      command: item.map(\.stopCommand) ?? (first ?? judged).command)
+      command: comeback.map { $0.command(insteadOf: own) } ?? own)
   }
 
   // MARK: What comes back
@@ -89,9 +90,12 @@ enum VerdictRules {
     return verdict(.comesBack, startsAgain.asSentence, on: judged)
   }
 
+  /// What launchd or a process manager starts again whenever it ends.
   private static func isAlwaysRunning(_ judged: JudgedProcess) -> Verdict? {
-    guard let job = judged.job, job.keepsRunning(judged.process) else { return nil }
-    return verdict(.comesBack, job.comeback(of: judged.process).text.asSentence, on: judged)
+    let item = judged.job.flatMap {
+      $0.keepsRunning(judged.process) ? $0.comeback(of: judged.process) : nil
+    }
+    return (item ?? judged.managed).map { verdict(.comesBack, $0.sentence, on: judged) }
   }
 
   /// A scheduled item is judged with everything it runs. A backup into the network needs almost no
@@ -114,7 +118,7 @@ enum VerdictRules {
       return verdict(
         .inUse, "Nobody can tell whether it is doing its scheduled work right now.", on: judged)
     }
-    return verdict(.comesBack, job.comeback(of: judged.process).text.asSentence, on: judged)
+    return verdict(.comesBack, job.comeback(of: judged.process).sentence, on: judged)
   }
 
   /// What tells that a scheduled item is in the middle of its work, or that nobody knows. Nil for
@@ -233,7 +237,7 @@ enum VerdictRules {
       } else if case .backgroundItem(let label) = judged.belonging {
         label
       } else { String?.none }
-    return label.map { verdict(.yourCall, Comeback.possible($0).text.asSentence, on: judged) }
+    return label.map { verdict(.yourCall, Comeback.possible($0).sentence, on: judged) }
   }
 
   private static func anythingElse(_ judged: JudgedProcess) -> Verdict {

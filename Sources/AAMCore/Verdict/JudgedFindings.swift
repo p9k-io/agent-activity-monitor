@@ -93,11 +93,14 @@ struct JudgedFindings {
     return entries[first].finding.reason.text(now: look.now).asSentence
   }
 
-  /// Whether nothing speaks against any finding a process is in. False when it is in none.
+  /// Whether nothing speaks against any finding a process is in. False when it is in none, and
+  /// when it has to stay itself.
   ///
   /// - Parameter pids: What else ends at the same time.
   func canGo(_ pid: Int32, endingWith pids: Set<Int32> = []) -> Bool {
-    places[pid]?.allSatisfy { isFree(entries[$0], endingWith: pids) } == true
+    places[pid]?.allSatisfy {
+      entries[$0].pids.contains(pid) && isFree(entries[$0], endingWith: pids)
+    } == true
   }
 
   /// Whether a process is in a finding, whatever speaks against that.
@@ -135,10 +138,11 @@ struct JudgedFindings {
         || look.comeback(of: entry.targets, endingWith: entry.pids.union(pids)) == nil)
   }
 
-  /// Whether a process is no obstacle to a finding: it is in that one, or can go with it.
+  /// Whether a process is no obstacle to a finding: it ends with that one, or can go with it.
   private func isFree(_ pid: Int32, for judged: Entry) -> Bool {
     places[pid]?.allSatisfy {
-      $0 == judged.index || isFree(entries[$0], endingWith: judged.pids)
+      entries[$0].pids.contains(pid)
+        && ($0 == judged.index || isFree(entries[$0], endingWith: judged.pids))
     } == true
   }
 
@@ -149,12 +153,13 @@ struct JudgedFindings {
   private var known: [(Entry) -> Objection?] {
     [
       stillWorks, hasClient, needsPerson, holdsOpenSession, mayShowAnother, isOlderCopy,
-      runsContainer, runsMachine, mayRunMachine, keepsAwake, holdsApp, endsMore, runsForOthers,
+      runsContainer, runsMachine, mayRunMachine, holdsTerminals, keepsAwake, holdsApp, endsMore,
+      runsForOthers,
     ]
   }
 
   private var unknown: [(Entry) -> Objection?] {
-    [isUnwatched, isNewlyWatched, mayHaveClient, mayKeepAwake, mayHoldMachine]
+    [isUnwatched, restsTooBriefly, mayHaveClient, mayKeepAwake, mayHoldMachine]
   }
 
   private func objection(to entry: Entry, among objections: [(Entry) -> Objection?]) -> Objection? {
@@ -209,9 +214,11 @@ struct JudgedFindings {
   }
 
   private func holdsOpenSession(_ entry: Entry) -> Objection? {
+    // One that nobody has touched for a day was found for its windows.
+    let found = entry.finding.kind == .idleSession ? entry.finding.session : nil
     let sessions = entry.targets.compactMap { target in
       look.place(of: target)?.session.flatMap { session in
-        session.id != entry.finding.session && session.windows.contains(target.key) ? session : nil
+        session.id != found && session.windows.contains(target.key) ? session : nil
       }
     }
     guard let first = sessions.first else { return nil }
@@ -256,6 +263,13 @@ struct JudgedFindings {
       : nil
   }
 
+  /// A person can have come to a terminal there since, and the marker of a Session tells nothing
+  /// about that: all that runs in there has the environment of whoever came first.
+  private func holdsTerminals(_ entry: Entry) -> Objection? {
+    entry.targets.contains(where: look.holdsTerminals)
+      ? .but("it holds terminals, and nobody can tell whether somebody works in them") : nil
+  }
+
   private func keepsAwake(_ entry: Entry) -> Objection? {
     look.facts.keepAwake?.isDisjoint(with: entry.pids) == false
       ? .but("it keeps this Mac awake") : nil
@@ -289,8 +303,8 @@ struct JudgedFindings {
     entry.work.hasUnwatched ? .but("nobody has watched whether it still works") : nil
   }
 
-  private func isNewlyWatched(_ entry: Entry) -> Objection? {
-    entry.work.tooBriefly.map { .but("the app has watched it for \($0)") }
+  private func restsTooBriefly(_ entry: Entry) -> Objection? {
+    entry.work.tooBriefly.map { .but("the app has seen it idle for \($0)") }
   }
 
   private func mayHaveClient(_ entry: Entry) -> Objection? {

@@ -15,7 +15,8 @@ final class LookIndex {
     var engine: Engine?
   }
 
-  /// Who is connected to some processes, or writes to them, and does not end with them.
+  /// Who is connected to some processes, or needs them at the other end of a pipe, and does not end
+  /// with them.
   struct Clients {
     let known: Peers
     /// Whether there cannot be more of them than those that are known.
@@ -177,26 +178,16 @@ final class LookIndex {
       + (foreign.userID == 0 ? "root" : "another user")
   }
 
+  /// Who is at the other end of the pipes of each process that was asked about.
+  var partnersByPID: [Int32: Peers] = [:]
+
   func clients(of pids: Set<Int32>) -> Clients {
     guard let sockets = facts.sockets else { return Clients(known: Peers(), isComplete: false) }
     var known = sockets.clients(of: pids)
-    let writers = writers(to: pids, in: sockets)
-    known.pids.formUnion(writers.pids)
-    known.unknown += writers.unknown
+    let partners = partners(of: pids, in: sockets)
+    known.pids.formUnion(partners.pids)
+    known.unknown += partners.unknown
     return Clients(known: known, isComplete: sockets.unreadable.isDisjoint(with: pids))
-  }
-
-  /// Who writes to some processes and would end without them. Whoever has started the one it
-  /// writes to is there to see that end, and goes on.
-  private func writers(to pids: Set<Int32>, in sockets: SocketTable) -> Peers {
-    pids.reduce(into: Peers()) { writers, pid in
-      let found = sockets.writers(to: [pid])
-      guard !found.isEmpty else { return }
-      let above = tree.ancestors(of: pid).filter { $0.pid > 1 }
-      writers.pids.formUnion(found.pids.subtracting(pids).subtracting(above.map(\.pid)))
-      // Whoever nobody can read runs for somebody else, and may be the one that has started it.
-      if above.allSatisfy({ $0.userID == planner.ownUser }) { writers.unknown += found.unknown }
-    }
   }
 
   /// Who is connected to something, each program once: "Example Browser is connected to it". Nil

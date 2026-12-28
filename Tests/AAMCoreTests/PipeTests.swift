@@ -2,7 +2,7 @@ import AAMCore
 import Testing
 
 /// `server | tee server.log`: whoever writes ends with its next line when nobody reads any more.
-/// Whoever reads just hears that there is nothing more to come.
+/// Whoever reads hears that there is nothing more to come, and many a program ends then as well.
 struct PipeTests {
   typealias Scene = VerdictScene
   typealias Rules = VerdictRulesTests
@@ -31,12 +31,14 @@ struct PipeTests {
       table.peers(of: [writer], countingPipes: true) == Peers(pids: [reader], outsideThisMac: 1))
   }
 
-  @Test func `whoever writes needs the one that reads, and not the other way round`() {
+  @Test func `whoever writes is told from whoever reads, and neither has connected to the other`() {
     let table = SocketTable.piping([(writer, reader)])
 
     #expect(table.writers(to: [reader]) == Peers(pids: [writer]))
     #expect(table.writers(to: [writer]).isEmpty)
-    #expect(table.clients(of: [reader]).isEmpty)
+    #expect(table.readers(of: [writer]) == Peers(pids: [reader]))
+    #expect(table.readers(of: [reader]).isEmpty)
+    #expect(table.clients(of: [reader, writer]).isEmpty)
   }
 
   @Test func `a pipe between processes that end together joins them with nobody`() {
@@ -44,6 +46,7 @@ struct PipeTests {
 
     #expect(table.peers(of: [writer, reader], countingPipes: true).isEmpty)
     #expect(table.writers(to: [writer, reader]).isEmpty)
+    #expect(table.readers(of: [writer, reader]).isEmpty)
     #expect(table.peers(of: [writer], countingPipes: true) == Peers(pids: [reader]))
   }
 
@@ -59,10 +62,14 @@ struct PipeTests {
 
   @Test func `an end that nobody finds is held by somebody all the same`() {
     // It belongs to another user, whose processes nobody can read.
-    let table = SocketTable(pipes: [PipeEnd(pid: reader, pipe: 1, peer: 2, isWriting: false)])
+    let table = SocketTable(pipes: [
+      PipeEnd(pid: reader, pipe: 1, peer: 2, isWriting: false),
+      PipeEnd(pid: writer, pipe: 4, peer: 3, isWriting: true),
+    ])
 
     #expect(table.peers(of: [reader], countingPipes: true) == Peers(unknown: 1))
     #expect(table.writers(to: [reader]) == Peers(unknown: 1))
+    #expect(table.readers(of: [writer]) == Peers(unknown: 1))
   }
 
   // MARK: What that speaks against
@@ -100,7 +107,7 @@ struct PipeTests {
         == true)
   }
 
-  @Test func `whoever reads keeps nobody from ending what writes`() {
+  @Test func `a filter that still works keeps nobody from ending what writes`() {
     let scene = Self.pipeline.with { $0.idle[210] = .busy(since: nil) }
 
     #expect(VerdictOfFindingsTests().canGo(scene) == [200])
@@ -139,5 +146,211 @@ struct PipeTests {
     ).with { $0.sockets = .piping([(100, 200), (100, 201), (200, 100)]) }
 
     #expect(VerdictOfFindingsTests().canGo(scene) == [200, 201])
+  }
+
+  // MARK: Whoever reads
+
+  /// `tail -f /dev/null | esbuild in.js --watch`. It ends as soon as its input does, so that is
+  /// there for nothing but to keep it running.
+  static let fed = Scene.leftBehind(tail, esbuild).with { $0.sockets = .piping([(200, 210)]) }
+  static let tail = VerdictOfFindingsTests.left(200, "/usr/bin/tail", ["tail", "-f", "/dev/null"])
+  static let esbuild = VerdictOfFindingsTests.left(
+    210, Rules.node, ["node", "/work/storefront/node_modules/.bin/esbuild", "in.js", "--watch"])
+
+  @Test func `what keeps the input of a working program open cannot go`() throws {
+    let scene = Self.fed.with { $0.idle[210] = Rules.seen(minutes: 3) }
+
+    #expect(VerdictOfFindingsTests().canGo(scene).isEmpty)
+    #expect(
+      scene.verdict(of: 200)?.reason
+        == "Its Session ended 5h 2m ago, but esbuild is connected to it.")
+    let tail = try #require(scene.findings.first { $0.title == "tail" })
+    for subject in [CleanupSubject.findings([FindingReference(tail)]), .processes(tail.processes)] {
+      #expect(
+        try #require(scene.proposal(for: subject)).cautions == [
+          Caution(key: "client:esbuild", text: "esbuild is connected to it.")
+        ])
+    }
+  }
+
+  @Test func `both can go when the one that reads rests as well`() {
+    #expect(VerdictOfFindingsTests().canGo(Self.fed) == [200, 210])
+  }
+
+  @Test func `what is not Stale is in use as long as somebody reads what it writes`() {
+    let verdict = Scene(
+      processes: [.make(200, path: "/usr/bin/tail"), .make(210, path: "/opt/bin/worker")],
+      sockets: .piping([(200, 210)])
+    ).verdict(of: 200)
+
+    #expect(verdict?.kind == .inUse)
+    #expect(verdict?.reason == "worker is connected to it.")
+  }
+
+  /// `server | sudo tee /var/log/server.log`, where nobody can read what reads.
+  @Test func `the one that reads may be somebody else's`() {
+    let scene = Scene.leftBehind(Rules.leftServer).with { $0.sockets = Self.readByOthers }
+
+    #expect(
+      scene.verdict(of: 200)?.reason
+        == "No CPU use for 3h 2m, but something on this Mac is connected to it.")
+  }
+
+  static let readByOthers = SocketTable(
+    pipes: [PipeEnd(pid: 200, pipe: 1, peer: 2, isWriting: true)])
+
+  // MARK: Whoever reads and can do without it
+
+  /// A server that was left behind, and whoever runs by this command line and reads what it writes.
+  /// Nothing tells whose that is: macOS does not show what its own programs were started with.
+  static func read(by command: [String], _ more: ProcessRecord...) -> Scene {
+    Scene.leftBehind(
+      Rules.leftServer, .make(210, path: "/opt/bin/" + command[0], arguments: command)
+    ).with {
+      $0.processes += more
+      $0.sockets = .piping([(200, 210)])
+    }
+  }
+
+  static let filters: [[String]] =
+    [
+      "tee", "cat", "grep", "egrep", "fgrep", "sed", "awk", "head", "tail", "less", "more", "jq",
+      "sort", "cut", "tr", "uniq", "wc", "column", "fold", "rg",
+      // Homebrew puts a letter in front of those that macOS has as well.
+      "gtee", "gcat", "ggrep", "gsed", "gawk", "ghead", "gtail", "gsort", "gcut", "gtr",
+    ].map { [$0] } + [
+      ["perl", "/opt/bin/ts", "%H:%M:%S"],
+      ["node", "/opt/bin/pino-pretty"],
+      ["node", "/work/storefront/node_modules/.bin/pino-pretty", "--colorize"],
+      ["node", "/work/storefront/node_modules/.bin/../pino-pretty/bin.js"],
+      ["node", "/opt/lib/node_modules/bunyan/bin/bunyan"],
+      ["node", "/work/storefront/node_modules/.bin/bunyan"],
+    ]
+
+  /// `vite | tee dev.log`, the way agents start a server.
+  @Test(arguments: filters)
+  func `a filter has nothing to do once nobody writes, so it holds nobody`(
+    command: [String]
+  ) throws {
+    let scene = Self.read(by: command)
+
+    #expect(VerdictOfFindingsTests().canGo(scene) == [200])
+    #expect(try #require(scene.proposal(ending: 200)).cautions.isEmpty)
+  }
+
+  @Test(arguments: [
+    ["node", "alert.mjs"], ["node", "/work/storefront/node_modules/.bin/esbuild"], ["bash"],
+    ["node", "/work/storefront/tee.mjs"], ["python3", "jobs/cat.py"],
+  ])
+  func `any other program may need what it reads`(command: [String]) {
+    #expect(VerdictOfFindingsTests().canGo(Self.read(by: command)).isEmpty)
+  }
+
+  @Test func `whoever reads from a filter reads what was written into that`() {
+    let alert = ProcessRecord.make(220, path: Rules.node, arguments: ["node", "alert.mjs"])
+    let scene = Self.read(by: ["tee", "dev.log"], .make(211, path: "/usr/bin/grep"), alert)
+
+    #expect(VerdictOfFindingsTests().canGo(scene) == [200])
+    // Two filters that write to each other are no reason to look for ever.
+    for sockets in [
+      SocketTable.piping([(200, 210), (210, 220)]),
+      SocketTable.piping([(200, 210), (210, 211), (211, 210), (211, 220)]),
+    ] {
+      #expect(
+        scene.with { $0.sockets = sockets }.verdict(of: 200)?.reason
+          == "No CPU use for 3h 2m, but alert.mjs is connected to it.")
+    }
+  }
+
+  /// `server | npx pino-pretty`. All that a package runner or a shell has started gets the pipe it
+  /// was started with itself.
+  @Test func `whoever only runs the one that reads needs nothing`() {
+    func scene(_ command: [String], reading: [Int32] = [210, 211, 212]) -> Scene {
+      Scene.leftBehind(
+        Rules.leftServer, .make(210, path: Rules.node, arguments: ["npm exec " + command[1]]),
+        .make(211, parent: 210, path: "/bin/sh", arguments: ["sh", "-c", command[1]]),
+        .make(212, parent: 211, path: Rules.node, arguments: command)
+      ).with { $0.sockets = .piping(reading.map { (200, $0) }) }
+    }
+    let alert = ["node", "alert.mjs"]
+
+    #expect(VerdictOfFindingsTests().canGo(scene(["node", "/opt/bin/pino-pretty"])) == [200])
+    #expect(
+      scene(alert).verdict(of: 200)?.reason
+        == "No CPU use for 3h 2m, but alert.mjs is connected to it.")
+    // What a shell does when nothing that it has started reads there nobody can tell.
+    #expect(
+      scene(alert, reading: [211]).verdict(of: 200)?.reason
+        == "No CPU use for 3h 2m, but sh is connected to it.")
+    // Any other program may read there itself, whatever it has started.
+    let worker = Self.read(by: ["worker"], .make(211, parent: 210, path: "/usr/bin/tee"))
+      .with { $0.sockets = .piping([(200, 210), (200, 211)]) }
+    #expect(
+      worker.verdict(of: 200)?.reason == "No CPU use for 3h 2m, but worker is connected to it.")
+  }
+
+  @Test func `whoever has started the one that writes can do without it`() {
+    let runner = ProcessRecord.make(60, path: "/opt/bin/runner")
+    let started = VerdictOfFindingsTests.left(200, parent: 60, Rules.node, Rules.dev)
+    let scene = Scene.leftBehind(runner, started).with { $0.sockets = .piping([(200, 60)]) }
+
+    #expect(VerdictOfFindingsTests().canGo(scene) == [200])
+    let detached = scene.with { $0.processes[1] = Rules.leftServer }
+    #expect(
+      detached.verdict(of: 200)?.reason == "No CPU use for 3h 2m, but runner is connected to it.")
+  }
+
+  /// It reads what `server | tee server.log` prints, and one of the two still hangs below it.
+  @Test(arguments: [200, 210])
+  func `and so can whoever has started any part of a pipeline`(part: Int32) {
+    let scene = Scene.leftBehind(
+      .make(60, path: "/opt/bin/runner"),
+      VerdictOfFindingsTests.left(200, parent: part == 200 ? 60 : 1, Rules.node, Rules.dev),
+      .make(210, parent: part == 210 ? 60 : 1, path: "/usr/bin/tee")
+    ).with { $0.sockets = .piping([(200, 210), (210, 60)]) }
+
+    #expect(VerdictOfFindingsTests().canGo(scene) == [200])
+  }
+
+  @Test func `somebody else's program that has started the one that writes can do so, too`() {
+    let scene = Scene.leftBehind(
+      .make(60, path: "/usr/bin/sudo", cwd: Scene.storefront, user: 0),
+      VerdictOfFindingsTests.left(200, parent: 60, "/opt/bin/worker")
+    ).with { $0.sockets = Self.readByOthers }
+
+    #expect(VerdictOfFindingsTests().canGo(scene) == [200])
+  }
+
+  /// A Harness reads what its tools print. The shell in between has ended, so nothing tells any
+  /// more that it has started this one.
+  @Test func `a server that an agent has started in the background can go`() {
+    let server = ProcessRecord.make(
+      200, path: Rules.node, arguments: Rules.dev, cwd: Scene.storefront, markers: ["ID": "a"])
+    let inWindow = Scene.session(.idle, active: 5, server)
+      .with { $0.sockets = .piping([(200, 100)]) }
+    // Nothing but its Session tells what a window is that somebody runs from its sources.
+    let inOwnBuild = inWindow.with {
+      $0.processes[2] = .make(
+        100, parent: 90, path: "/opt/bin/bun", arguments: ["bun", "/work/harness/src/index.ts"],
+        cwd: Scene.storefront, terminal: true)
+    }
+    let inService = ProposalOfSessionTests.connected(running: false).with {
+      $0.processes.append(
+        .make(
+          300, path: Rules.node, arguments: Rules.dev, cwd: Scene.storefront, markers: ["ID": "a"]))
+      $0.sockets = .piping([(300, 200)])
+    }
+
+    #expect(VerdictOfFindingsTests().canGo(inWindow) == [200])
+    #expect(VerdictOfFindingsTests().canGo(inOwnBuild) == [200])
+    #expect(VerdictOfFindingsTests().canGo(inService) == [300])
+  }
+
+  @Test(arguments: [
+    ["claude", "daemon"], ["codex", "app-server"], ["opencode", "serve"], ["opencode-pty"],
+    ["node", "/opt/lib/node_modules/@anthropic-ai/claude-code/cli.js"],
+  ])
+  func `and so it can when another process of the Harness reads what it prints`(command: [String]) {
+    #expect(VerdictOfFindingsTests().canGo(Self.read(by: command)) == [200])
   }
 }

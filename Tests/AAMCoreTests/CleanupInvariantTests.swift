@@ -24,6 +24,14 @@ struct CleanupInvariantTests {
     var machines = 0
     var machinesOfApplications = 0
     var possibleMachines = 0
+    var leftBehind = 0
+    var returning = 0
+    var terminals = 0
+    var doubts = 0
+    var alsoEnding = 0
+    var goes = 0
+    var users = 0
+    var readers = 0
   }
 
   /// One Mac when a dialog is made, and the same when a person says yes.
@@ -34,7 +42,7 @@ struct CleanupInvariantTests {
     let look: VerdictScene.Look
     let shown: CleanupProposal
     /// The processes a person means, as they would point at them.
-    private var asked: Set<ProcessRecord.Key> = []
+    private(set) var asked: Set<ProcessRecord.Key> = []
 
     init(
       seed: UInt64, subject: CleanupSubject, now: RandomMac, look: VerdictScene.Look,
@@ -50,11 +58,19 @@ struct CleanupInvariantTests {
 
     // MARK: What a person has asked for
 
+    /// Those they have pointed at one by one.
+    var named: [ProcessRecord.Key] {
+      switch subject {
+      case .process(let key, _): [key]
+      case .processes(let keys): keys
+      case .request: now.requests.flatMap(\.targets)
+      case .session, .findings, .group: []
+      }
+    }
+
     private var chosen: [ProcessRecord.Key] {
       switch subject {
-      case .process(let key, _): [applicationOfMachine(key) ?? key]
-      case .processes(let keys): keys.map { applicationOfMachine($0) ?? $0 }
-      case .request: now.requests.flatMap(\.targets).map { applicationOfMachine($0) ?? $0 }
+      case .process, .processes, .request: named.map { applicationOfMachine($0) ?? $0 }
       case .session(let id): processes(of: id)
       case .findings(let references): references.flatMap(processes)
       case .group(let id):
@@ -73,7 +89,7 @@ struct CleanupInvariantTests {
     }
 
     /// The same finding as it is now, or what of it is still there when it is none any more.
-    private func processes(of reference: FindingReference) -> [ProcessRecord.Key] {
+    func processes(of reference: FindingReference) -> [ProcessRecord.Key] {
       let current = look.findings.filter {
         $0.canCleanUp && $0.kind == reference.kind
           && !reference.processes.isDisjoint(with: $0.processes)
@@ -83,18 +99,22 @@ struct CleanupInvariantTests {
       return reference.kind == .idleSession && session.map(hasToStay) == true ? [] : keys
     }
 
-    /// All a Session has started: what hangs below its windows, whoever runs what is between, and
-    /// what has its marker and hangs below nobody else.
     private func processes(of id: SessionID) -> [ProcessRecord.Key] {
-      guard let session = now.sessions.first(where: { $0.id == id }), !hasToStay(session)
-      else { return [] }
-      return now.specs.filter { spec in
+      now.sessions.first { $0.id == id }.map { hasToStay($0) ? [] : started(by: $0) } ?? []
+    }
+
+    /// All a Session has started: what hangs below its windows, whoever runs what is between, and
+    /// what has its marker and hangs below nobody else. A person works in an application, so that
+    /// is not the Session's because of a marker.
+    func started(by session: Session) -> [ProcessRecord.Key] {
+      now.specs.filter { spec in
         let family = [spec] + ancestors(of: spec)
         let owner = family.first { step in
           step.isEngine || now.sessions.contains { $0.openWindows.contains(step.key) }
         }
         return owner.map { session.openWindows.contains($0.key) }
-          ?? family.contains { $0.markers["ID"] == id.value }
+          ?? (family.contains { $0.markers["ID"] == session.id.value }
+            && !family.contains { $0.path.hasPrefix("/Applications/") })
       }.map(\.key)
     }
 
@@ -106,7 +126,10 @@ struct CleanupInvariantTests {
       }
     }
 
-    /// Whether a person has asked for this very engine, and for nothing else.
+    /// Whether a person has asked for an engine, and for nothing else.
+    var isAboutEngine: Bool { now.specs.contains { $0.isEngine && asksFor(engine: $0.key) } }
+
+    /// The same for this very engine.
     private func asksFor(engine key: ProcessRecord.Key) -> Bool {
       switch subject {
       case .process(let asked, _): asked == key
@@ -139,11 +162,14 @@ struct CleanupInvariantTests {
     /// Session is known to rest and its window goes as well.
     func keepsUp(_ spec: RandomMac.Spec, among ending: Set<ProcessRecord.Key>) -> Bool {
       guard spec.isOwnServer else { return false }
-      let above = Set(ancestors(of: spec).map(\.key)).intersection(ending)
-      return now.sessions.contains {
-        [.idle, .waiting, .background].contains($0.state) && $0.id.harness == .openCode
-          && !above.isDisjoint(with: $0.openWindows)
-      }
+      let above = ancestors(of: spec).map(\.key)
+      // It belongs to the Session of the nearest window.
+      let owner = above.lazy.compactMap { key in
+        now.sessions.first { $0.openWindows.contains(key) }
+      }.first
+      guard let owner, owner.id.harness == .openCode else { return false }
+      return [.idle, .waiting, .background].contains(owner.state)
+        && above.contains { ending.contains($0) && owner.openWindows.contains($0) }
     }
 
     /// What goes on although whoever has started it gets a signal, because somebody else runs it.
@@ -178,6 +204,7 @@ struct CleanupInvariantTests {
     /// What may run one of which nothing is known. The known one of an application that quits says
     /// enough about everything in there.
     func possibleMachines(in proposal: CleanupProposal) -> [RandomMac.Spec] {
+      guard now.tellsMachines else { return [] }
       let ending = Set(proposal.ending.map(\.id))
       let known = now.machines.filter { !$0.isZombie }.compactMap { applicationOfMachine($0.key) }
       let told = Set(known).intersection(ending)
@@ -192,7 +219,11 @@ struct CleanupInvariantTests {
     /// Who a process hangs below as far as an end reaches: an engine works for others as well, so
     /// it hangs below nobody.
     func parent(of spec: RandomMac.Spec) -> RandomMac.Spec? {
-      if spec.isEngine { return nil }
+      spec.isEngine ? nil : starter(of: spec)
+    }
+
+    /// Who has started a process, or whom it works for.
+    func starter(of spec: RandomMac.Spec) -> RandomMac.Spec? {
       let tool = now.machineOfTool.flatMap { $0.machine.pid == spec.pid ? $0.tool.pid : nil }
       return now.spec(tool ?? spec.parent)
     }
@@ -348,7 +379,11 @@ struct CleanupInvariantTests {
     for seed in seeds {
       guard let row = makeCase(seed), let proposal = row.look.proposer.proposal(for: row.subject)
       else { continue }
+      faults += self.faults(inLeftoversOf: row, tally: &tally)
+      faults += self.faults(inVerdictsOf: row, tally: &tally)
       faults += self.faults(inWordsOf: proposal, of: row)
+      faults += self.faults(inCautionsOf: proposal, of: row, tally: &tally)
+      faults += self.faults(inUsersOf: proposal, of: row, tally: &tally)
       guard let confirmed = proposal.confirmed(as: row.shown) else {
         tally.stopped += 1
         continue
@@ -393,6 +428,14 @@ struct CleanupInvariantTests {
     #expect(tally.machines > 5)
     #expect(tally.machinesOfApplications > 3)
     #expect(tally.possibleMachines > 5)
+    #expect(tally.leftBehind > 100)
+    #expect(tally.returning > 2)
+    #expect(tally.terminals > 10)
+    #expect(tally.doubts > 5)
+    #expect(tally.alsoEnding > 1)
+    #expect(tally.goes > 5)
+    #expect(tally.users > 20)
+    #expect(tally.readers > 10)
   }
 }
 

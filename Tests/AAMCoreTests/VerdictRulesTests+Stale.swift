@@ -145,6 +145,26 @@ extension VerdictRulesTests {
       "such a Session in a terminal server that launchd keeps running", .canGo,
       "No activity for 1d 6h.", in: inTerminalServer),
     Case(
+      "an idle server in a terminal server that was left behind", .canGo, "No CPU use for 3h 2m.",
+      in: withTerminals.with {
+        $0.processes.append(
+          .make(
+            200, parent: 51, path: node, arguments: dev, cwd: Scene.storefront, terminal: true,
+            markers: ofGone))
+      }),
+    Case(
+      "a Session nobody touched for a day in a terminal server that was left behind", .canGo,
+      "No activity for 1d 6h.",
+      in: withTerminals.with {
+        $0.processes.append(inTerminalServer.processes[1])
+        $0.sessions = inTerminalServer.sessions
+      }),
+    Case(
+      "a leftover that was started from a terminal server", .canGo, "Its Session ended 5h 2m ago.",
+      in: .leftBehind(
+        .make(50, path: "/opt/bin/tmux", arguments: ["tmux", "new-session"]),
+        .make(200, parent: 50, path: "/opt/bin/worker", markers: ofGone))),
+    Case(
       "an idle server of a Session that waits for an answer", .canGo, "No CPU use for 3h 2m.",
       in: .session(.waiting, active: 5, server)),
     Case(

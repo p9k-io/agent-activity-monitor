@@ -12,8 +12,8 @@ struct DialogAgreesWithVerdictTests {
 
   static let cases =
     Rules.untouchable + Rules.keptAndStale + Rules.objections + Rules.returning + Rules.staying
-    + Rules.severalObjections + Rules.startedAgain + Rules.engines + Rules.inSessions + Rules.others
-    + VerdictOfFindingsTests.whole
+    + Rules.holdingTerminals + Rules.severalObjections + Rules.startedAgain + Rules.engines
+    + Rules.inSessions + Rules.others + VerdictOfFindingsTests.whole
 
   static func cases(_ kind: Verdict.Kind) -> [Case] { cases.filter { $0.kind == kind } }
 
@@ -72,6 +72,7 @@ struct DialogAgreesWithVerdictTests {
     ("A newer copy", "duplicate:"),
     ("runs a container", "containerCommand"),
     ("virtual machine", "containers"),
+    ("it holds terminals", "terminals"),
     ("it keeps this Mac awake", "awake"),
     ("Agent Activity Monitor runs in it", "app"),
     ("Example runs in it and would end too", "application:Example"),
@@ -82,6 +83,7 @@ struct DialogAgreesWithVerdictTests {
     ("runs in it", "inside:"),
     ("run in it", "inside:"),
     ("has watched", "unwatched:"),
+    ("has seen it idle", "unwatched:"),
     ("macOS does not say who", "clientsUnknown"),
     ("macOS does not say whether it keeps", "awakeUnknown"),
     ("macOS does not say whether a virtual machine", "machinesUnknown"),
@@ -91,14 +93,50 @@ struct DialogAgreesWithVerdictTests {
     row.scene.findings.contains { $0.processes.contains { $0.pid == row.pid } }
   }
 
-  @Test(arguments: refused)
-  func `what speaks against something Stale is told in its dialog`(row: Case) throws {
+  /// How the caution begins that tells the same as the Verdict.
+  func key(for row: Case) throws -> String {
     // The sentences that name nobody come first, because the others have words of theirs in them.
     let unknown = Self.told.suffix(3).first { row.reason.contains($0.words) }
-    let expected = try #require(
-      unknown ?? Self.told.first { row.reason.contains($0.words) }, "\(row.reason)")
+    let expected = unknown ?? Self.told.first { row.reason.contains($0.words) }
+    return try #require(expected, "\(row.reason)").key
+  }
 
-    #expect(try dialogs(row).contains { $0.keys.contains { $0.hasPrefix(expected.key) } })
+  @Test(arguments: refused)
+  func `what speaks against something Stale is told in its dialog`(row: Case) throws {
+    let key = try key(for: row)
+
+    #expect(try dialogs(row).contains { $0.keys.contains { $0.hasPrefix(key) } })
+  }
+
+  /// "Clean Up…" is only one way to it. The same can end because a person has pointed at it, or
+  /// because an agent has asked for it.
+  @Test(arguments: refused)
+  func `it is told however the dialog was opened`(row: Case) throws {
+    let key = try key(for: row)
+    let findings = row.scene.findings.filter { $0.processes.contains { $0.pid == row.pid } }
+
+    for finding in findings {
+      let cleanUp = try #require(row.scene.proposal(for: .findings([FindingReference(finding)])))
+      guard cleanUp.keys.contains(where: { $0.hasPrefix(key) }) else { continue }
+      let asking = row.scene.with {
+        $0.requests = [
+          CleanupRequest(
+            id: "r1", createdAt: Scene.now, requester: nil, reason: "", targets: finding.processes)
+        ]
+      }
+      let subjects: [CleanupSubject] =
+        [
+          .request("r1"), .processes(finding.processes),
+          .process(finding.processes[0], withWhatItStarted: true),
+        ] + [finding.session].compactMap(\.self).map(CleanupSubject.session)
+      for subject in subjects {
+        let dialog = asking.proposal(for: subject)
+        // Another way may take more or less along.
+        guard let dialog, Set(dialog.ending.map(\.id)) == Set(cleanUp.ending.map(\.id))
+        else { continue }
+        #expect(dialog.keys.contains { $0.hasPrefix(key) }, "\(subject): \(dialog.keys)")
+      }
+    }
   }
 
   @Test func `every objection has a case`() {

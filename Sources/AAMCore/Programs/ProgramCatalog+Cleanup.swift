@@ -9,9 +9,9 @@ extension ProgramCatalog {
   /// Those that know something nobody can get back once they have ended, by `Program.label`:
   /// passwords, what stands in terminals, the results of a notebook. Nothing they do tells whether
   /// anybody still wants that.
-  static let onlyInMemory: Set<String> = [
-    "ssh-agent", "gpg-agent", "tmux", "screen", "Jupyter · notebook",
-  ]
+  static let onlyInMemory: Set<String> = terminalServers.union([
+    "ssh-agent", "gpg-agent", "Jupyter · notebook",
+  ])
 
   /// Those among them that no other list explains.
   static let keepers: [Entry] = [

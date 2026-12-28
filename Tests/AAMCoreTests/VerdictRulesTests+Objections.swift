@@ -90,6 +90,16 @@ extension VerdictRulesTests {
         $0.sessions += [openSession(200), openSession(210)]
       }),
     Case(
+      "an idle server with a second window of its own Session in it", .yourCall,
+      "The open Session \"Checkout redesign\" runs in it.",
+      in: Scene.session(
+        .idle, active: 3, server, .make(210, parent: 200, path: "/opt/bin/claude")
+      ).with {
+        $0.sessions[0] = .make(
+          "a", root: Scene.window, project: Scene.storefront, title: "Checkout redesign",
+          lastActivity: Scene.ago(hours: 3), otherWindows: [.make(210, path: "/opt/bin/claude")])
+      }),
+    Case(
       "a window that may show another conversation by now", .yourCall,
       "No activity for 1d 6h, but it may show \"Fix the login\" by now.", of: 100,
       in: mayShow("Fix the login", active: 30)),
@@ -215,19 +225,19 @@ extension VerdictRulesTests {
       in: Scene.leftBehind(left).with { $0.idle[200] = .notWatched }),
     Case(
       "a leftover the app has only just begun to watch", .yourCall,
-      "Its Session ended 5h 2m ago, but the app has watched it for only 3 min.",
+      "Its Session ended 5h 2m ago, but the app has seen it idle for only 3 min.",
       in: Scene.leftBehind(left).with {
         $0.idle[200] = .idle(since: Scene.ago(minutes: 3), exactly: false)
       }),
     Case(
       "a leftover the app has watched for a few seconds", .yourCall,
-      "Its Session ended 5h 2m ago, but the app has watched it for less than a minute.",
+      "Its Session ended 5h 2m ago, but the app has seen it idle for less than a minute.",
       in: Scene.leftBehind(left).with {
         $0.idle[200] = .idle(since: Scene.ago(minutes: 0.5), exactly: false)
       }),
     Case(
       "a leftover with a child the app has only just begun to watch", .yourCall,
-      "Its Session ended 5h 2m ago, but the app has watched it for only 3 min.",
+      "Its Session ended 5h 2m ago, but the app has seen it idle for only 3 min.",
       in: Scene.leftBehind(left, .make(201, parent: 200, path: "/opt/bin/worker")).with {
         $0.idle[200] = .idle(since: Scene.ago(hours: 3), exactly: false)
         $0.idle[201] = .idle(since: Scene.ago(minutes: 3), exactly: false)
@@ -332,6 +342,14 @@ extension VerdictRulesTests {
         + "whether something uses that.",
       in: sandbox.with { $0.keepAwake = [200] }),
     Case(
+      "a virtual machine may run in it, and it holds terminals", .yourCall,
+      "Its Session ended 5h 2m ago, but a virtual machine may run in it, and nobody can tell "
+        + "whether something uses that.",
+      in: sandbox.with { $0.processes.append(.make(201, parent: 200, path: "/opt/bin/tmux")) }),
+    Case(
+      "it holds terminals, and it keeps the Mac awake", .yourCall, terminals, of: 50,
+      in: withTerminals.with { $0.keepAwake = [51] }),
+    Case(
       "it keeps the Mac awake, and the app was started from it", .yourCall,
       "Its Session ended 5h 2m ago, but it keeps this Mac awake.", of: 202,
       in: withApp.with { $0.keepAwake = [202] }),
@@ -376,7 +394,7 @@ extension VerdictRulesTests {
       }),
     Case(
       "the app has not watched it for long, and macOS does not say who is connected", .yourCall,
-      "Its Session ended 5h 2m ago, but the app has watched it for only 3 min.",
+      "Its Session ended 5h 2m ago, but the app has seen it idle for only 3 min.",
       in: Scene.leftBehind(left).with {
         $0.idle[200] = .idle(since: Scene.ago(minutes: 3), exactly: false)
         $0.sockets = nil

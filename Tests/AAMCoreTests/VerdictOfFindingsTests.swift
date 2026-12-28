@@ -226,6 +226,26 @@ struct VerdictOfFindingsTests {
     #expect(unwatched.verdict(of: 300)?.reason == comesBack)
   }
 
+  /// `pm2 start ./start.sh`. macOS does not tell what its own shell was started with, and that
+  /// PM2 runs it says nothing about whose it is.
+  @Test func `what PM2 runs behind a shell that nobody knows is a finding of its own`() throws {
+    let scene = Scene.leftBehind(
+      Rules.leftPM2, .make(201, parent: 60, path: "/bin/bash", arguments: ["bash", "start.sh"]),
+      Self.left(202, parent: 201, "/opt/bin/worker"))
+
+    #expect(Set(scene.findings.map { $0.processes.map(\.pid) }) == [[60], [202]])
+    #expect(
+      scene.verdict(of: 60)?.reason
+        == "Its Session ended 5h 2m ago, but start.sh runs in it and would end too.")
+    #expect(
+      scene.verdict(of: 202)?.reason == "Its Session ended 5h 2m ago, but PM2 starts it again.")
+    // Whoever wants that one gone is not offered PM2 with it.
+    let worker = try #require(scene.findings.first { $0.title == "worker" })
+    let dialog = try #require(scene.proposal(for: .findings([FindingReference(worker)])))
+    #expect(dialog.signalled == [202])
+    #expect(dialog.cautions.map(\.text) == ["It comes back: PM2 starts it again."])
+  }
+
   /// They only hand on what PM2 has told them to run.
   @Test(arguments: [
     "sh", "bash", "zsh", "dash", "ksh", "fish", "npm", "npx", "pnpm", "pnpx", "yarn", "bunx", "uv",
@@ -292,6 +312,23 @@ struct VerdictOfFindingsTests {
 
     #expect(canGo(scene) == [200, 210, 220, 230])
     #expect(canGo(scene.with { $0.idle[200] = .busy(since: nil) }) == [220, 230])
+  }
+
+  /// It was found as well, but nothing ends it, so it goes on without what it uses.
+  @Test(arguments: [1, 200])
+  func `a client that has to stay does not go together with what it uses`(parent: Int32) throws {
+    let client = Self.left(210, parent: parent, Rules.loginwindow)
+    let scene = Scene.leftBehind(Rules.leftServer, client).with {
+      $0.sockets = .connecting([(210, 200)])
+    }
+
+    #expect(canGo(scene).isEmpty)
+    #expect(
+      scene.verdict(of: 200)?.reason
+        == "No CPU use for 3h 2m, but loginwindow is connected to it.")
+    let server = try #require(scene.findings.first { $0.kind == .idleDevServer })
+    let dialog = try #require(scene.proposal(for: .findings([FindingReference(server)])))
+    #expect(dialog.cautions.map(\.text) == ["loginwindow is connected to it."])
   }
 
   @Test func `what works for others does not need them, so it is no reason to keep them`() {

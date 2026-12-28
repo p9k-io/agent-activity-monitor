@@ -367,6 +367,17 @@ struct AutomaticCleanupConditionsTests {
     #expect(mac.rest(minutes: 15).obstacles(to: row.pid) == row.expected)
   }
 
+  /// Somebody may have an editor open in there, and to look at that they need not touch anything.
+  @Test(arguments: VerdictRulesTests.terminalServers)
+  func `whatever keeps terminals open is left to a person`(server: ProcessRecord) {
+    var mac = Mac.leftover.with { $0.processes = [server] }
+
+    let judgement = mac.rest(minutes: 30)
+
+    #expect(judgement.order == nil)
+    #expect(judgement.obstacles(to: 200) == [.onlyInMemory])
+  }
+
   /// What it shows is saved in files, and its own kernels are found by themselves.
   @Test func `what only shows notebooks is a leftover like any other`() {
     var mac = WatchedMac(Self.left("/opt/bin/python3", "python3", "-m", "jupyter", "lab"))
