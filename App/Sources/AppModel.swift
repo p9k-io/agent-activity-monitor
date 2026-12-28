@@ -16,21 +16,31 @@ final class AppModel {
   private(set) var journal: [CleanupRecord] = []
   /// Words a Cleanup of what the latest sample shows.
   private(set) var proposer: CleanupProposer?
-  /// The Cleanup a person is looking at: proposed, being carried out or finished.
+  /// The Cleanup a person is looking at, from the question to what became of it.
   var cleanup: CleanupFlow?
   /// Why nothing came of what a person has just asked for. Nil when there is nothing to say.
   var notice: Notice?
-  /// Whether macOS shows what the app has to say. Nil until it has answered.
+  /// Whether macOS shows what the app has to say. Nil until it has answered. What a person has
+  /// switched on stays on when it does not, so a view has to tell them.
   private(set) var canNotify: Bool?
   /// The section the window shows. `-section cleanup` on the command line chooses where it opens.
   var section =
     UserDefaults.standard.string(forKey: "section").flatMap { MainSection(named: $0) }
     ?? .overview
+  /// The entry of the journal a person wants to see, because they have clicked a notification about
+  /// it. Whoever has brought it into view sets this to nil.
+  var wantedEntry: CleanupRecord.ID?
+  /// How often somebody has asked for the window. It opens each time.
+  private(set) var windowRequests = 0
   var settings: AppSettings {
     didSet {
       guard settings != oldValue else { return }
       settings.save(to: mac.defaults)
-      Task { await updateSampler() }
+      let needsPermission = settings.needsPermission(since: oldValue)
+      Task {
+        await updateSampler()
+        if needsPermission { await askToNotify() }
+      }
     }
   }
 
@@ -42,10 +52,14 @@ final class AppModel {
 
   /// Decides when load that does not stop is worth a notification.
   private var alerts = LoadAlerts(after: .seconds(900))
+  /// Knows when a reminder of what can go is due.
+  private let reminders: ReminderSchedule
   /// How many views are showing live data right now.
   private var watchers = 0
   /// The look that goes on, or the last one there was.
-  private var latest: Task<Void, Never>?
+  private var latest: Task<Sample, Never>?
+  /// The settings on their way to the Sampler, or the last ones that were.
+  private var handover: Task<Void, Never>?
   /// The time between two looks.
   private var pause: Task<Void, Never>?
   /// Whether somebody wants the next look without a pause before it.
@@ -58,6 +72,7 @@ final class AppModel {
     self.mac = mac
     thermalState = mac.thermalState()
     settings = AppSettings.load(from: mac.defaults)
+    reminders = ReminderSchedule(in: mac.defaults)
     #if DEBUG
       updater = Updater(enabled: false)
     #else
@@ -99,10 +114,29 @@ final class AppModel {
     }
   }
 
+  /// Tells the Sampler what to go by, one change after another: a rule that was switched on and off
+  /// again must not stay on there.
   private func updateSampler() async {
-    var wanted = settings.samplerSettings
-    wanted.canNotify = canNotify ?? false
-    await mac.sampler.update(wanted)
+    let update = Task { [before = handover] in
+      await before?.value
+      var wanted = settings.samplerSettings
+      wanted.canNotify = canNotify ?? false
+      await mac.sampler.update(wanted)
+    }
+    handover = update
+    await update.value
+  }
+
+  // MARK: The window
+
+  /// Opens the window and brings it to the front.
+  func openWindow() { windowRequests += 1 }
+
+  /// Shows what a notification was about.
+  func show(_ destination: NotificationDestination) {
+    section = destination.section.flatMap { MainSection(named: $0) } ?? .overview
+    wantedEntry = destination.entry
+    openWindow()
   }
 
   // MARK: Notifications
@@ -112,13 +146,7 @@ final class AppModel {
 
   /// Asks for permission to notify. macOS puts the question to a person only once, and goes by
   /// their answer from then on.
-  ///
-  /// - Returns: Whether it is granted.
-  func askToNotify() async -> Bool {
-    let isGranted = await mac.notifier.askPermission()
-    await setCanNotify(isGranted)
-    return isGranted
-  }
+  private func askToNotify() async { await setCanNotify(mac.notifier.askPermission()) }
 
   private func setCanNotify(_ isAllowed: Bool) async {
     guard canNotify != isAllowed else { return }
@@ -163,7 +191,7 @@ final class AppModel {
   private func keepLooking() async {
     while !Task.isCancelled {
       isWanted = false
-      await look()
+      await look(isRoutine: true)
       // Whoever gets their full speed back is looked after until they surely have it.
       let rest = await mac.sampler.isEndingSlowdown ? .seconds(1) : interval
       guard !isWanted else { continue }
@@ -177,34 +205,43 @@ final class AppModel {
   ///
   /// Whatever one look has led to is done before the next one is taken, whoever wanted it.
   ///
-  /// - Parameter detail: What to find out besides what the section on show needs.
-  func look(_ detail: SampleDetail = []) async {
+  /// - Parameters:
+  ///   - detail: What to find out besides what the section on show needs.
+  ///   - isRoutine: Whether nobody has asked for it. Only such a look leads to what the app does by
+  ///     itself: whoever has asked wants to go by what it shows, and that would have ended by then.
+  @discardableResult
+  func look(_ detail: SampleDetail = [], isRoutine: Bool = false) async -> Sample {
     let look = Task { [before = latest] in
-      await before?.value
-      await takeLook(detail)
+      _ = await before?.value
+      return await takeLook(detail, isRoutine: isRoutine)
     }
     latest = look
-    await look.value
+    return await look.value
   }
 
-  private func takeLook(_ detail: SampleDetail) async {
-    let sample = await mac.sampler.tick(watchers > 0 ? section.detail.union(detail) : detail)
+  private func takeLook(_ detail: SampleDetail, isRoutine: Bool) async -> Sample {
+    let isReminderDue =
+      isRoutine && reminders.isTime(settings.reminder, canNotify: canNotify, now: mac.now())
+    var detail = detail
+    if watchers > 0 { detail.formUnion(section.detail) }
+    if isReminderDue { detail.formUnion([.profiles, .sockets]) }
+    let sample = await mac.sampler.tick(detail)
     await mac.control.followUp(on: sample, of: mac.sampler)
     if let found = try? await mac.store?.aside({ try $0.requests() }) {
       requests = found
     }
     show(sample)
     alert(about: sample)
+    // After an order what could go has changed. The next look follows at once and reminds of that.
+    if isRoutine, await !carryOutOrder(of: sample), isReminderDue { remind(of: sample) }
+    return sample
   }
 
   private func show(_ sample: Sample) {
     self.sample = sample
     thermalState = mac.thermalState()
-    proposer = CleanupProposer(
-      reading: sample.observation,
-      planner: CleanupPlanner(ownUser: getuid(), protectingAppIn: sample.observation.tree),
-      memory: sample.memory, findings: sample.findings, groups: sample.groups, requests: requests,
-      facts: sample.facts)
+    proposer = CleanupProposer(of: sample, requests: requests)
+    followCleanup(in: sample)
   }
 
   /// Tells about load that has gone on for too long and about an overload, when the person asked
@@ -215,18 +252,27 @@ final class AppModel {
     // Asked on every look, so that a stretch that began while alerts were off is not told
     // about the moment they are switched on.
     let culprits = alerts.due(sample.culprits, now: sample.takenAt)
-    let overload = alerts.due(sample.overload, now: sample.takenAt)
-    guard settings.alertsEnabled else { return }
-    for tracked in culprits {
-      mac.notifier.post(
-        LoadAlerts.text(for: tracked, now: sample.takenAt), title: "Still using CPU",
-        id: tracked.id, opening: .overview)
+    if settings.alertsEnabled {
+      for tracked in culprits {
+        mac.notifier.post(
+          LoadAlerts.text(for: tracked, now: sample.takenAt), title: "Still using CPU",
+          id: tracked.id, opening: .overview)
+      }
     }
-    if let overload {
+    // Until macOS has answered nobody knows whether the person would hear of it.
+    guard let canNotify else { return }
+    let isHeard = settings.overloadAlertEnabled && canNotify
+    if let overload = alerts.due(sample.overload, now: sample.takenAt, isOn: isHeard) {
       mac.notifier.post(
         LoadAlerts.text(for: overload), title: LoadAlerts.title(for: overload), id: "overload",
         opening: .overview)
     }
+  }
+
+  /// Reminds the person of what can go. Call it only when that is due.
+  private func remind(of sample: Sample) {
+    guard let reminder = reminders.remind(of: sample.canGo, now: mac.now()) else { return }
+    mac.notifier.post(reminder.text, title: reminder.title, id: "reminder", opening: .cleanup)
   }
 
   // MARK: The store
@@ -239,10 +285,15 @@ final class AppModel {
     }
   }
 
-  /// Writes a Cleanup that was carried out into the journal.
+  /// Writes a Cleanup that was carried out into the journal. An entry that is there already becomes
+  /// this one.
   func record(_ done: CleanupRecord) async {
     await save { try $0.add(done) }
-    journal.insert(done, at: 0)
+    if let index = journal.firstIndex(where: { $0.id == done.id }) {
+      journal[index] = done
+    } else {
+      journal.insert(done, at: 0)
+    }
   }
 
   /// Writes something into the store for a person, and tells them when that has failed.

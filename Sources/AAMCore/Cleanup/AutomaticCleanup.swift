@@ -12,6 +12,15 @@ public struct AutomaticCleanup: Sendable {
     public let findings: [CleanupRule: [StaleFinding]]
     /// All of it, each process before those it has started.
     public let targets: [ProcessRecord]
+
+    /// How long it holds. After that the Mac may have slept, and nobody knows what has changed.
+    private static let lifetime: TimeInterval = 5
+
+    /// Whether it still holds. One from the future was given before somebody has set the clock back,
+    /// so nobody can tell how old it is.
+    public func isFresh(at now: Date) -> Bool {
+      (0...Self.lifetime).contains(now.timeIntervalSince(takenAt))
+    }
   }
 
   /// Something a rule watches and leaves alone.

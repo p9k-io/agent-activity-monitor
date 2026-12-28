@@ -18,8 +18,10 @@ extension CleanupProposal {
     let going = Set(targets.map(\.id) + applications + left.map(\.key))
     return CleanupProposal(
       id: id, title: title, message: message, cautions: cautions, means: means, asked: asked,
-      ending: ending.filter { going.contains($0.id) }, targets: targets,
-      applications: applications, leftToApplications: left,
+      ending: ending.filter { going.contains($0.id) },
+      things: things.map { $0.intersection(going) }.filter { !$0.isEmpty }, targets: targets,
+      applications: applications,
+      stoppingContainers: stoppingContainers.intersection(applications), leftToApplications: left,
       stubborn: stubborn.intersection(targets.map(\.id)), staysRunning: staysRunning,
       refused: refused, resume: resume, command: command, request: request, takenAt: takenAt)
   }

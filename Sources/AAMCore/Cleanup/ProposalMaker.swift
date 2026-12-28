@@ -401,7 +401,10 @@ struct ProposalMaker {
         draft, sessions: sessions, command: command, look: look, judged: judged
       ).all,
       means: draft.means, asked: draft.asked, ending: ending,
+      things: draft.parts.map { Set($0.members.map(\.key)) }.filter { !$0.isEmpty },
       targets: ending.filter { signalled.contains($0.id) }, applications: plan.applications,
+      stoppingContainers: Set(
+        plan.applications.compactMap(look.running).filter(look.stopsContainers).map(\.key)),
       leftToApplications: plan.leftToApplications,
       stubborn: draft.means == .endProcesses
         ? Set(plan.targets.filter(\.ignoresPoliteRequest).map(\.key)) : [],

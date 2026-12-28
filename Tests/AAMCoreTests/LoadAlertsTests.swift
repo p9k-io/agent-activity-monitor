@@ -96,6 +96,30 @@ struct LoadAlertsTests {
     #expect(alerts.due(overload(since: 20), now: at(21)) != nil)
   }
 
+  @Test func `an overload nobody was told about keeps no other one quiet`() {
+    var alerts = LoadAlerts(after: .seconds(600))
+    #expect(alerts.due(overload(since: 0), now: at(1), isOn: false) == nil)
+    #expect(alerts.due(nil, now: at(5)) == nil)
+
+    #expect(alerts.due(overload(since: 10), now: at(11)) == overload(since: 10))
+  }
+
+  @Test func `one that began while the alert was off is not told about when it is switched on`() {
+    var alerts = LoadAlerts(after: .seconds(600))
+    _ = alerts.due(overload(since: 0), now: at(1), isOn: false)
+
+    #expect((2...90).allSatisfy { alerts.due(overload(since: 0), now: at($0)) == nil })
+  }
+
+  @Test func `switching the alert off and on again does not shorten the half hour`() {
+    var alerts = LoadAlerts(after: .seconds(600))
+    _ = alerts.due(overload(since: 0), now: at(1))
+    _ = alerts.due(overload(since: 5), now: at(6), isOn: false)
+    let third = overload(since: 10)
+
+    #expect((11...90).filter { alerts.due(third, now: at($0)) != nil } == [31])
+  }
+
   /// What is said about a Mac on which everything goes on the way it does in the scene.
   private func alert(_ scene: LoadScene, _ pressure: MemoryPressure = .normal) throws -> Overload {
     var detector = OverloadDetector()

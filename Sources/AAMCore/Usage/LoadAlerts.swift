@@ -16,8 +16,10 @@ public struct LoadAlerts: Sendable {
   public var above: Double
 
   private var told: Set<String> = []
-  /// The overload that was told about last, by the moment it began, and when that was.
-  private var lastOverload: (beganAt: Date, toldAt: Date)?
+  /// The overload nothing more is said about, by the moment it began.
+  private var knownOverload: Date?
+  /// When a person was told about one the last time.
+  private var toldOfOverloadAt: Date?
 
   public init(after: Duration, above: Double = 0) {
     self.after = after
@@ -49,14 +51,20 @@ public struct LoadAlerts: Sendable {
   /// The overload that lasts now when it is time to tell about it. Each is returned once, and
   /// not within half an hour of the one before. One that is still there after that is returned
   /// then.
-  public mutating func due(_ overload: Overload?, now: Date) -> Overload? {
-    guard let overload else { return nil }
-    if let last = lastOverload {
-      // A clock that was set back puts the last time in the future.
-      let isRecent = (0..<Self.pause).contains(now.timeIntervalSince(last.toldAt))
-      if overload.beganAt == last.beganAt || isRecent { return nil }
+  ///
+  /// - Parameter isOn: Whether a person would be told. One that they were not told about is not
+  ///   returned later, and keeps no other one quiet.
+  public mutating func due(_ overload: Overload?, now: Date, isOn: Bool = true) -> Overload? {
+    guard let overload, overload.beganAt != knownOverload else { return nil }
+    guard isOn else {
+      knownOverload = overload.beganAt
+      return nil
     }
-    lastOverload = (overload.beganAt, now)
+    // A clock that was set back puts the last time in the future.
+    let isRecent = toldOfOverloadAt.map { (0..<Self.pause).contains(now.timeIntervalSince($0)) }
+    if isRecent == true { return nil }
+    knownOverload = overload.beganAt
+    toldOfOverloadAt = now
     return overload
   }
 

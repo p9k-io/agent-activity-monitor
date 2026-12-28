@@ -78,6 +78,11 @@ extension AppModel {
   /// Brings a Session's terminal to the front.
   func show(_ place: HostPlace) { mac.show(place) }
 
+  /// Brings an application to the front that was asked to quit. It may have a question.
+  func show(_ application: CleanupReport.Application) {
+    mac.showApplication(application.processes)
+  }
+
   func showInProcesses(_ process: ProcessRecord.Key) {
     processes.search = ""
     processes.selection = process

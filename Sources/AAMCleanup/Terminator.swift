@@ -16,6 +16,11 @@ public struct CleanupResult: Sendable, Equatable {
 
   public init() {}
 
+  /// Whatever goes on, because it did not exit or because nobody touched it.
+  public var left: Set<ProcessRecord.Key> {
+    Set(survived + refused.filter { !$0.reason.isOver }.map(\.process))
+  }
+
   /// The same in numbers, as it is recorded with a Cleanup request.
   public var outcome: CleanupRequest.Outcome {
     CleanupRequest.Outcome(

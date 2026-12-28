@@ -72,6 +72,23 @@ struct StoreCleanupTests {
     #expect(try store.cleanups(since: epoch - 8 * Self.day) == records)
   }
 
+  /// It is written as soon as the Cleanup is over, and once more when there is more to say.
+  @Test func `an entry that is written again replaces the one from before`() throws {
+    let store = try Store(url: url)
+    let first = Self.record("a", .request("1a2b3c4d"), held: 5)
+    let completed = CleanupRecord(
+      id: "a", at: first.at, cause: first.cause, things: 4, programs: ["node"],
+      outcome: CleanupRequest.Outcome(ended: 7, endedByForce: 0, survived: 0, refused: 0),
+      heldBytes: 7, usedBefore: 48 << 30, usedAfter: 44 << 30)
+    let other = Self.record("b", daysAgo: 1, held: 1)
+
+    for record in [first, other, completed] { try store.add(record) }
+
+    #expect(try store.cleanups(since: .distantPast) == [completed, other])
+    #expect(
+      try store.cleanupTotal(since: .distantPast) == CleanupTotal(cleanups: 2, heldBytes: 8))
+  }
+
   @Test func `what a week of Cleanups came to is added up`() throws {
     let store = try Store(url: url)
     #expect(

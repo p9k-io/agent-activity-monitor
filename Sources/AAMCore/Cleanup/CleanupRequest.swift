@@ -66,6 +66,17 @@ public struct CleanupRequest: Sendable, Equatable, Identifiable, Codable {
     self.outcome = outcome
   }
 
+  /// The same once a person has approved it and the Cleanup is over.
+  ///
+  /// - Parameter outcome: Nil when all of it had ended before anybody got to it.
+  public func done(at date: Date, with outcome: Outcome?) -> CleanupRequest {
+    var request = self
+    request.status = .done
+    request.decidedAt = date
+    request.outcome = outcome ?? Outcome(ended: 0, endedByForce: 0, survived: 0, refused: 0)
+    return request
+  }
+
   /// The reason is written by whoever files the request and is shown in a terminal and in the
   /// app next to what a person is asked to confirm. So it is kept to one line of plain text:
   /// whatever breaks a line becomes a space, and control and formatting characters, which

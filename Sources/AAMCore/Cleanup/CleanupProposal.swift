@@ -60,10 +60,15 @@ public struct CleanupProposal: Sendable, Equatable, Identifiable {
   public let asked: [ProcessRecord.Key]
   /// Everything that would be gone, each process before the processes it started.
   public let ending: [Target]
+  /// The same as a person would count it: the processes of each finding, Session or tree they chose.
+  /// One process can belong to two of them.
+  public let things: [Set<ProcessRecord.Key>]
   /// What of it gets a signal, in the same order.
   public let targets: [Target]
   /// The main processes of the applications among it. They are asked to quit, and never forced.
   public let applications: [ProcessRecord.Key]
+  /// Those of them that stop containers before they quit, which can take a while.
+  public let stoppingContainers: Set<ProcessRecord.Key>
   /// What these applications have started. It ends with them and gets no signal.
   public let leftToApplications: [ProcessRecord]
   /// The targets that may ignore the request to exit.

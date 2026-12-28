@@ -5,7 +5,6 @@ struct SettingsView: View {
   @Environment(AppModel.self) private var model
   @State private var launchesAtLogin = false
   @State private var loginItemProblem: String?
-  @State private var alertProblem: String?
 
   var body: some View {
     @Bindable var model = model
@@ -20,6 +19,24 @@ struct SettingsView: View {
             .font(.caption)
             .foregroundStyle(.secondary)
         }
+      }
+
+      Section("Cleanup") {
+        Toggle("Clean up leftovers of ended Sessions", isOn: rule(.leftovers))
+          .accessibilityIdentifier("settings.leftovers")
+        duration("Once idle for", $model.settings.cleanupRules.leftoversAfter, [15, 30, 60, 120])
+          .accessibilityIdentifier("settings.leftovers-after")
+        Toggle("Clean up idle dev servers", isOn: rule(.idleDevServers))
+          .accessibilityIdentifier("settings.dev-servers")
+        duration(
+          "Once idle for", $model.settings.cleanupRules.devServersAfter,
+          [2, 4, 8, 12, 24].map { $0 * 60 }
+        )
+        .accessibilityIdentifier("settings.dev-servers-after")
+        if model.canNotify == false, !model.settings.cleanupRules.enabled.isEmpty {
+          note("Paused: notifications are off, so nothing would tell you what it did.")
+        }
+        reminder
       }
 
       Section("When something counts as Stale") {
@@ -44,23 +61,14 @@ struct SettingsView: View {
       }
 
       Section("Alerts") {
+        Toggle("Tell me when this Mac is overloaded", isOn: $model.settings.overloadAlertEnabled)
+          .accessibilityIdentifier("settings.overload")
         Toggle("Tell me when something keeps using CPU", isOn: $model.settings.alertsEnabled)
-          .onChange(of: model.settings.alertsEnabled) { _, wanted in
-            guard wanted else { return }
-            Task {
-              // Without permission there is nothing to switch on.
-              if await !model.askToNotify() {
-                model.settings.alertsEnabled = false
-                alertProblem = "Notifications are not allowed for this app in System Settings."
-              } else {
-                alertProblem = nil
-              }
-            }
-          }
-        if let alertProblem {
-          Text(alertProblem)
-            .font(.caption)
-            .foregroundStyle(.secondary)
+          .accessibilityIdentifier("settings.alerts")
+        if model.canNotify == false,
+          model.settings.alertsEnabled || model.settings.overloadAlertEnabled
+        {
+          note(Self.notificationsAreOff)
         }
         LabeledContent("After") {
           Stepper(
@@ -88,6 +96,56 @@ struct SettingsView: View {
     .formStyle(.grouped)
     .frame(width: 520)
     .onAppear { launchesAtLogin = model.mac.loginItem.isOn() }
+  }
+
+  private static let notificationsAreOff =
+    "Notifications are not allowed for this app in System Settings."
+
+  @ViewBuilder
+  private var reminder: some View {
+    @Bindable var model = model
+    Toggle("Remind me when something can go", isOn: $model.settings.reminder.isOn)
+      .accessibilityIdentifier("settings.reminder")
+    Picker("How often", selection: $model.settings.reminder.frequency) {
+      Text("Every day").tag(ReminderSettings.Frequency.daily)
+      Text("Every Monday").tag(ReminderSettings.Frequency.everyMonday)
+    }
+    .accessibilityIdentifier("settings.reminder-frequency")
+    Stepper(
+      "At \(model.settings.reminder.hour):00", value: $model.settings.reminder.hour, in: 0...23
+    )
+    .accessibilityIdentifier("settings.reminder-hour")
+    if model.canNotify == false, model.settings.reminder.isOn {
+      note(Self.notificationsAreOff)
+    }
+  }
+
+  private func note(_ text: String) -> some View {
+    Text(text)
+      .font(.caption)
+      .foregroundStyle(.secondary)
+  }
+
+  private func rule(_ rule: CleanupRule) -> Binding<Bool> {
+    Binding(
+      get: { model.settings.cleanupRules.enabled.contains(rule) },
+      set: { isOn in
+        if isOn {
+          model.settings.cleanupRules.enabled.insert(rule)
+        } else {
+          model.settings.cleanupRules.enabled.remove(rule)
+        }
+      })
+  }
+
+  private func duration(
+    _ title: String, _ value: Binding<Duration>, _ minutes: [Int]
+  ) -> some View {
+    Picker(title, selection: value) {
+      ForEach(minutes, id: \.self) { count in
+        Text(count < 60 ? "\(count) min" : "\(count / 60) h").tag(Duration.seconds(count * 60))
+      }
+    }
   }
 
   private func hours(_ title: String, value: Binding<Double>) -> some View {

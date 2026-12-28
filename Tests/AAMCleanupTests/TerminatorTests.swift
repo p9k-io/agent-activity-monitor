@@ -153,6 +153,18 @@ struct CleanupResultTests {
     #expect(
       result.outcome == CleanupRequest.Outcome(ended: 3, endedByForce: 2, survived: 1, refused: 1))
   }
+
+  @Test func `what goes on is what did not exit and what was left alone, and not who has ended`() {
+    let keys = (100..<106).map { ProcessRecord.Key(pid: $0, startedAt: .distantPast) }
+    var result = CleanupResult()
+    result.ended = [keys[0]]
+    result.endedByForce = [keys[1]]
+    result.survived = [keys[2]]
+    result.refused = zip(keys[3...], [.gone, .notAllowedHere, .zombie])
+      .map { CleanupPlan.Refusal(process: $0, reason: $1) }
+
+    #expect(result.left == [keys[2], keys[4]])
+  }
 }
 
 struct SimulatorControlTests {

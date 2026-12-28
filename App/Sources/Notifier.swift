@@ -1,3 +1,4 @@
+import AAMCore
 import UserNotifications
 
 /// Tells a person something while they look elsewhere.
@@ -31,7 +32,25 @@ struct SystemNotifier: Notifying {
     let content = UNMutableNotificationContent()
     content.title = title
     content.body = text
+    content.userInfo = NotificationDestination.userInfo(opening: section.rawValue)
     UNUserNotificationCenter.current().add(
       UNNotificationRequest(identifier: id, content: content, trigger: nil))
+  }
+}
+
+extension AppDelegate: UNUserNotificationCenterDelegate {
+  /// While the app is in front macOS shows nothing unless it is told to. Somebody who looks at the
+  /// app has to hear all the same what it has cleaned up by itself.
+  func userNotificationCenter(
+    _ center: UNUserNotificationCenter, willPresent notification: UNNotification
+  ) async -> UNNotificationPresentationOptions { [.banner, .list] }
+
+  func userNotificationCenter(
+    _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse
+  ) async {
+    guard response.actionIdentifier == UNNotificationDefaultActionIdentifier else { return }
+    let request = response.notification.request
+    model.show(
+      NotificationDestination(id: request.identifier, userInfo: request.content.userInfo))
   }
 }

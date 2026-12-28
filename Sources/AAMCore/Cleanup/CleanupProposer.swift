@@ -45,6 +45,11 @@ public struct CleanupProposer: Sendable {
     ).proposal(for: subject)
   }
 
+  /// Whether this very process ran at the look. One that only waits to be collected did not.
+  func runs(_ key: ProcessRecord.Key) -> Bool {
+    reading.tree.process(key.pid).map { $0.key == key && !$0.isZombie } ?? false
+  }
+
   /// What slowing something down comes to. Nil when it is not there any more, for what cannot be
   /// slowed down as a whole, and for what no Cleanup may touch either.
   ///

@@ -29,6 +29,9 @@ struct WatchedMac {
   let show: (HostPlace) -> Void
   /// What has to happen before the first look.
   var prepare: () async -> Void = {}
+  /// Brings an application to the front. It is given by its main process and what that has started,
+  /// the nearest first.
+  var showApplication: ([ProcessRecord.Key]) -> Void = { _ in }
 }
 
 /// Whether macOS opens the app when the person logs in.
@@ -64,7 +67,15 @@ extension WatchedMac {
         source: store,
         mac: MachineSize(cores: process.processorCount, memory: process.physicalMemory)),
       defaults: .app, loginItem: .system, now: { Date() },
-      thermalState: { process.thermalState }, show: bringToFront)
+      thermalState: { process.thermalState }, show: bringToFront,
+      showApplication: bringToFront)
+  }
+
+  /// macOS may know an application by something its main process has started, and that has the
+  /// windows then.
+  private static func bringToFront(_ application: [ProcessRecord.Key]) {
+    let known = application.compactMap { NSRunningApplication(processIdentifier: $0.pid) }
+    (known.first { $0.activationPolicy == .regular } ?? known.first)?.activate()
   }
 
   /// Brings the Host's application to the front, and the place in it when the Host can be told
@@ -91,6 +102,12 @@ extension LoginItem {
         try SMAppService.mainApp.unregister()
       }
     })
+}
+
+extension UserDefaults {
+  /// What the app remembers from one launch to the next. With a store of its own it has settings
+  /// of its own as well. What comes from the command line is not among them.
+  static let app = Store.settingsSuite().flatMap { UserDefaults(suiteName: $0) } ?? .standard
 }
 
 extension StoreError {

@@ -58,6 +58,11 @@ extension LookIndex {
     }
   }
 
+  /// Whether an application stops containers before it quits.
+  func stopsContainers(_ application: ProcessRecord) -> Bool {
+    machines(of: application).contains(where: isForContainers)
+  }
+
   private var machineApplications: [ProcessRecord] {
     reading.snapshot.processes.filter(isMachineApplication)
   }

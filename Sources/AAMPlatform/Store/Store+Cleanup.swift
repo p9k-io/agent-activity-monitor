@@ -4,12 +4,13 @@ import Foundation
 // MARK: The diary
 
 extension Store {
-  /// Writes down a Cleanup that was carried out.
+  /// Writes down a Cleanup that was carried out. It can be written again when there is more to say
+  /// about it, and then only the last of it is kept.
   public func add(_ record: CleanupRecord) throws {
     try locked { database in
       try database.run(
         """
-        INSERT INTO cleanups
+        INSERT OR REPLACE INTO cleanups
           (id, at, cause, things, programs, outcome, held_bytes, used_before, used_after)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,

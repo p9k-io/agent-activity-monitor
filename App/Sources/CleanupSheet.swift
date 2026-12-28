@@ -12,26 +12,45 @@ struct CleanupSheet: View {
   @Environment(AppModel.self) private var model
 
   var body: some View {
-    // Read from the model, so that the sheet follows the Cleanup from proposed to finished.
+    // Read from the model, so that the sheet follows the Cleanup from the question to the report.
     if let flow = model.cleanup {
       VStack(alignment: .leading, spacing: 14) {
-        header(flow)
-        cautions(flow.proposal)
-        targets(flow.proposal)
-        leftAlone(flow.proposal)
-        resume(flow.proposal)
+        switch flow.stage {
+        case .proposed, .running:
+          if let proposal = flow.proposal { question(proposal, of: flow) }
+        case .finished(let report):
+          CleanupReportView(report: report)
+          resume(report.confirmed)
+        case .hasEnded:
+          Text(CleanupFlow.endedText)
+            .font(.title3.weight(.semibold))
+        }
         Divider()
         footer(flow)
       }
       .padding(20)
       .frame(width: 600)
       .interactiveDismissDisabled(flow.stage == .running)
+      .background(QuitPermission(isGiven: flow.stage != .running))
     }
   }
 
-  private func header(_ flow: CleanupFlow) -> some View {
-    let proposal = flow.proposal
-    return VStack(alignment: .leading, spacing: 6) {
+  @ViewBuilder
+  private func question(_ proposal: CleanupProposal, of flow: CleanupFlow) -> some View {
+    header(proposal, of: flow)
+    if flow.hasChanged {
+      Label(CleanupFlow.changedText, systemImage: "arrow.triangle.2.circlepath")
+        .foregroundStyle(.orange)
+        .accessibilityIdentifier("cleanup.changed")
+    }
+    cautions(proposal, of: flow)
+    targets(proposal, of: flow)
+    leftAlone(proposal)
+    resume(proposal)
+  }
+
+  private func header(_ proposal: CleanupProposal, of flow: CleanupFlow) -> some View {
+    VStack(alignment: .leading, spacing: 6) {
       // The title is a question, so it gives way once the answer has been carried out.
       Text(verbatim: flow.stage == .proposed ? proposal.title : "Cleanup")
         .font(.title3.weight(.semibold))
@@ -48,26 +67,31 @@ struct CleanupSheet: View {
   }
 
   @ViewBuilder
-  private func cautions(_ proposal: CleanupProposal) -> some View {
+  private func cautions(_ proposal: CleanupProposal, of flow: CleanupFlow) -> some View {
     if proposal.sentences.count > Self.cautionsAtOnce {
       ScrollView {
-        VStack(alignment: .leading, spacing: 8) { sentences(proposal) }
+        VStack(alignment: .leading, spacing: 8) { sentences(proposal, of: flow) }
           .frame(maxWidth: .infinity, alignment: .leading)
       }
       .frame(height: 180)
     } else {
-      sentences(proposal)
+      sentences(proposal, of: flow)
     }
   }
 
-  private func sentences(_ proposal: CleanupProposal) -> some View {
+  private func sentences(_ proposal: CleanupProposal, of flow: CleanupFlow) -> some View {
     // The sentence about a virtual machine ends with a colon when there is a command.
     let announcing = proposal.cautions.first { $0.key == "containers" }?.text
     return ForEach(proposal.sentences, id: \.self) { sentence in
       Label {
         VStack(alignment: .leading, spacing: 4) {
-          Text(verbatim: sentence)
-            .fixedSize(horizontal: false, vertical: true)
+          HStack(alignment: .firstTextBaseline) {
+            Text(verbatim: sentence)
+              .fixedSize(horizontal: false, vertical: true)
+            if proposal.cautions.contains(where: { $0.text == sentence && flow.isNew($0) }) {
+              NewMark()
+            }
+          }
           if let command = proposal.command, sentence == announcing {
             CommandRow(
               command: command, label: "Copy Stop Command", identifier: "cleanup.copy-stop"
@@ -82,7 +106,7 @@ struct CleanupSheet: View {
     }
   }
 
-  private func targets(_ proposal: CleanupProposal) -> some View {
+  private func targets(_ proposal: CleanupProposal, of flow: CleanupFlow) -> some View {
     VStack(alignment: .leading, spacing: 6) {
       Text(summary(proposal))
         .font(.subheadline.weight(.semibold))
@@ -90,7 +114,7 @@ struct CleanupSheet: View {
         ScrollView {
           LazyVStack(alignment: .leading, spacing: 4) {
             ForEach(proposal.ending) { target in
-              TargetRow(target: target)
+              TargetRow(target: target, isNew: flow.isNew(target))
             }
           }
           .padding(8)
@@ -158,32 +182,35 @@ struct CleanupSheet: View {
     switch flow.stage {
     case .proposed:
       HStack {
-        Text(explanation(flow.proposal))
-          .font(.caption)
-          .foregroundStyle(.secondary)
-          .fixedSize(horizontal: false, vertical: true)
+        if let proposal = flow.proposal {
+          Text(explanation(proposal))
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        }
         Spacer()
         Button("Cancel", role: .cancel) { model.cleanup = nil }
           .keyboardShortcut(.cancelAction)
           .accessibilityIdentifier("cleanup.cancel")
         // No default-action shortcut: a Cleanup is confirmed by a deliberate click.
-        Button(confirmation(flow.proposal), role: .destructive) {
-          Task { await model.carryOutCleanup() }
+        if let proposal = flow.proposal {
+          Button(confirmation(proposal), role: .destructive) {
+            Task { await model.carryOutCleanup() }
+          }
+          .disabled(!flow.canConfirm)
+          .accessibilityIdentifier("cleanup.confirm")
         }
-        .disabled(!flow.proposal.canProceed)
-        .accessibilityIdentifier("cleanup.confirm")
       }
     case .running:
       HStack(spacing: 8) {
         ProgressView()
           .controlSize(.small)
-        Text(flow.proposal.means == .endProcesses ? "Ending…" : "Shutting down…")
+        Text(flow.proposal?.means == .endProcesses ? "Ending…" : "Shutting down…")
           .foregroundStyle(.secondary)
         Spacer()
       }
-    case .finished(let report):
+    case .finished, .hasEnded:
       HStack {
-        Text(verbatim: report.text)
         Spacer()
         Button("Done") { model.cleanup = nil }
           .keyboardShortcut(.defaultAction)
@@ -218,6 +245,78 @@ struct CleanupSheet: View {
   }
 }
 
+/// What became of a Cleanup.
+private struct CleanupReportView: View {
+  @Environment(AppModel.self) private var model
+  let report: CleanupReport
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      Text("Cleanup")
+        .font(.title3.weight(.semibold))
+      if let text = report.text {
+        Text(verbatim: text)
+      }
+      ForEach(report.applications) { application in
+        HStack {
+          Text(verbatim: application.text)
+          Spacer()
+          if application.mayAsk {
+            Button("Show It") { model.show(application) }
+              .accessibilityLabel("Show \(application.name)")
+              .accessibilityIdentifier("cleanup.show-application")
+          }
+        }
+      }
+      if let memory = report.memoryText {
+        Text(memory)
+          .foregroundStyle(.secondary)
+          .monospacedDigit()
+      }
+      if let started = report.startedText {
+        HStack {
+          Text(verbatim: started)
+          Spacer()
+          Button("End Them Too…") { model.proposeWhatStartedMeanwhile() }
+            .accessibilityIdentifier("cleanup.end-them-too")
+        }
+      }
+    }
+    .fixedSize(horizontal: false, vertical: true)
+  }
+}
+
+/// Whether the app may quit while the sheet it is in is open. By itself macOS never lets it, so a
+/// report nobody has closed would keep the Mac from shutting down.
+private struct QuitPermission: NSViewRepresentable {
+  let isGiven: Bool
+
+  func makeNSView(context: Context) -> Probe { Probe() }
+
+  func updateNSView(_ probe: Probe, context: Context) { probe.isGiven = isGiven }
+
+  /// Knows the window it is in.
+  final class Probe: NSView {
+    var isGiven = false { didSet { apply() } }
+
+    override func viewDidMoveToWindow() {
+      super.viewDidMoveToWindow()
+      apply()
+    }
+
+    private func apply() { window?.preventsApplicationTerminationWhenModal = !isGiven }
+  }
+}
+
+/// Marks what a person sees for the first time, because something has changed.
+private struct NewMark: View {
+  var body: some View {
+    Text("New")
+      .font(.caption.weight(.semibold))
+      .foregroundStyle(.orange)
+  }
+}
+
 /// A command for a person to copy. The app never runs it.
 private struct CommandRow: View {
   let command: String
@@ -242,6 +341,7 @@ private struct CommandRow: View {
 
 private struct TargetRow: View {
   let target: CleanupProposal.Target
+  let isNew: Bool
 
   var body: some View {
     HStack(spacing: 10) {
@@ -251,6 +351,7 @@ private struct TargetRow: View {
         .frame(width: 56, alignment: .trailing)
       Text(verbatim: target.name)
         .lineLimit(1)
+      if isNew { NewMark() }
       Spacer()
       Text(verbatim: place)
         .font(.caption)
@@ -268,17 +369,6 @@ private struct TargetRow: View {
     [target.kind?.label, target.session?.displayTitle]
       .compactMap(\.self)
       .joined(separator: " · ")
-  }
-}
-
-extension CleanupReport {
-  /// What a Cleanup did, in a sentence.
-  var text: String {
-    switch self {
-    case .processes(let outcome): outcome.text
-    case .simulator(true): "The simulator was shut down."
-    case .simulator(false): "The simulator could not be shut down."
-    }
   }
 }
 

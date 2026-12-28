@@ -42,8 +42,12 @@ public struct SystemControl: ProcessControl {
   private let simulators = SimulatorControl()
 
   public init(source: SystemProcessSource = SystemProcessSource(markerNames: [])) {
-    terminator = Terminator(source: source)
-    throttle = Throttle(source: source)
+    self.init(terminator: Terminator(source: source), throttle: Throttle(source: source))
+  }
+
+  init(terminator: Terminator, throttle: Throttle) {
+    self.terminator = terminator
+    self.throttle = throttle
   }
 
   public func carryOut(_ confirmed: CleanupProposal) async -> CleanupResult {
