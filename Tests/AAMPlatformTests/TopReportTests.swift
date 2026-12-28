@@ -11,12 +11,14 @@ struct TopReportTests {
   static let hour: TimeInterval = 3600
 
   /// What runs at the first look, and two seconds later with what it has used by then.
-  static func processes(later: Bool) -> [ProcessRecord] {
+  static func processes(
+    later: Bool, browser: String = "Example Browser"
+  ) -> [ProcessRecord] {
     func cpu(_ milliseconds: Int) -> Duration { later ? .milliseconds(milliseconds) : .zero }
     return [
       .make(
-        70, path: "/Applications/Example Browser.app/Contents/MacOS/Example Browser",
-        cpu: cpu(1000), footprint: 2 * gigabyte,
+        70, path: "/Applications/\(browser).app/Contents/MacOS/\(browser)", cpu: cpu(1000),
+        footprint: 2 * gigabyte,
         disk: DiskBytes(read: 0, written: later ? 6_000_000 : 0), startedAfter: -9 * hour,
         terminal: false),
       .make(
@@ -53,18 +55,21 @@ struct TopReportTests {
       memory: memory)
   }
 
-  /// - Parameter busy: What all cores together did, in percent of one.
+  /// - Parameters:
+  ///   - busy: What all cores together did, in percent of one.
+  ///   - browser: What the program is called that holds the most.
   func monitor(
-    _ memory: MachineMemory = memory(held: 8 * gigabyte), busy: Double = 300
+    _ memory: MachineMemory = memory(held: 8 * gigabyte), busy: Double = 300,
+    browser: String = "Example Browser"
   ) -> Monitor {
-    Monitor(
+    let looks = [(-0.1, false), (0, false), (2, true)].map { seconds, isLater in
+      Snapshot(
+        takenAt: epoch.addingTimeInterval(seconds),
+        processes: Self.processes(later: isLater, browser: browser))
+    }
+    return Monitor(
       observer: Observer(
-        source: ScriptedSource([
-          Snapshot(
-            takenAt: epoch.addingTimeInterval(-0.1), processes: Self.processes(later: false)),
-          Snapshot(takenAt: epoch, processes: Self.processes(later: false)),
-          Snapshot(takenAt: epoch.addingTimeInterval(2), processes: Self.processes(later: true)),
-        ]), adapters: [ClaudeLike(title: "Checkout redesign")]),
+        source: ScriptedSource(looks), adapters: [ClaudeLike(title: "Checkout redesign")]),
       machine: ScriptedMachine([
         Self.counters(after: 0, memory, busy: busy), Self.counters(after: 2, memory, busy: busy),
         Self.counters(after: 2, memory, busy: busy),
@@ -269,6 +274,16 @@ struct TopReportTests {
 
     #expect(text.hasPrefix("Memory is running out. Example Browser holds "))
     #expect(try !report().text(limit: 10).contains("running out"))
+  }
+
+  /// What follows the line break would look like something `aam` says.
+  @Test func `a line break in the name of a program does not end that line`() throws {
+    let short = Self.memory(held: 8 * Self.gigabyte, pressure: .critical)
+    let monitor = monitor(short, browser: "Example\nBrowser")
+
+    let text = try #require(TopReport(in: monitor, by: .cpu, over: 0)).text(limit: 10)
+
+    #expect(text.hasPrefix("Memory is running out. Example Browser holds "))
   }
 
   /// A person would take that for a Mac at rest.

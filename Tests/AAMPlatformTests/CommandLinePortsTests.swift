@@ -65,7 +65,7 @@ struct CommandLinePortsTests: CommandLineSuite {
     #expect(row?["clients"] == .integer(1))
   }
 
-  @Test(.asksTool) func `a free port ends with 1`() throws {
+  @Test func `a free port ends with 1`() throws {
     let port = try unusedPort()
 
     let result = try run("ports", String(port))

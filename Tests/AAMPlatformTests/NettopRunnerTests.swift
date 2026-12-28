@@ -128,7 +128,7 @@ struct NettopRunnerTests {
     #expect(isStartedAgain)
   }
 
-  @Test(.asksTool) func `the real one knows the port of a process`() throws {
+  @Test func `the real one knows the port of a process`() throws {
     let server = try WorkingHelper("listen", "127.0.0.1")
     defer { server.letGo() }
     let port = try #require(UInt16(try server.work()[0]))

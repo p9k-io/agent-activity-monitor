@@ -342,7 +342,8 @@ struct ThrottleTests {
     let child = try other.work()
     _ = try await scene.slowDown(other.pid)
 
-    #expect(await scene.throttle.endAll(with: scene.sampler))
+    // It is about who is left. A Mac with a lot to do needs longer for the looks than the app waits.
+    #expect(await scene.throttle.endAll(with: scene.sampler, patience: .seconds(30)))
 
     #expect([helper.pid, daemon, other.pid, child].map(isSlow) == [false, false, false, false])
     #expect(try scene.store.slowdowns().isEmpty)

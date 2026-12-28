@@ -76,8 +76,8 @@ struct CommandLineWhyTests: CommandLineSuite {
     #expect(result.output.isEmpty)
   }
 
-  /// A name that would turn the text red and ring the bell.
-  static let harmful = "ex\u{1B}[31mam\u{7}ple"
+  /// A name that would turn the text red, ring the bell and go on in a line of its own.
+  static let harmful = "ex\u{1B}[31mam\u{7}ple\nname"
 
   @Test(arguments: [[], ["--json"]])
   func `a name cannot control the terminal it is printed in`(options: [String]) throws {
@@ -91,7 +91,7 @@ struct CommandLineWhyTests: CommandLineSuite {
     let printed = String(decoding: result.output, as: UTF8.self)
     #expect(printed.unicodeScalars.allSatisfy { $0 == "\n" || $0.value >= 0x20 })
     if options.isEmpty {
-      #expect(printed.hasPrefix("example (\(helper.pid))\n"))
+      #expect(printed.hasPrefix("example name (\(helper.pid))\n"))
     } else {
       // Whoever reads the JSON gets the name as it is.
       let row = try JSONDecoder().decode(JSONValue.self, from: result.output)

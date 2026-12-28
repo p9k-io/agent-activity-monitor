@@ -48,8 +48,10 @@ struct WhyReport: Encodable {
         among: sample.profiles, in: sample.observation.tree, now: sample.takenAt)
     let width = facts.map(\.label.count).max() ?? 0
     let head = ["\(profile.program.label) (\(pid))"] + profile.verdict.lines
-    text = (head + [""] + facts.map { "\($0.label.padded(to: width))  \($0.text)" })
-      .joined(separator: "\n")
+    let lines = head + [""] + facts.map { "\($0.label.padded(to: width))  \($0.text)" }
+    // There are names in most of them. What follows a line break in one would look like a line
+    // of its own.
+    text = lines.map(ShellText.printable).joined(separator: "\n")
   }
 
   func encode(to encoder: any Encoder) throws {

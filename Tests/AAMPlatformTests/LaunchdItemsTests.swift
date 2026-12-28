@@ -371,7 +371,7 @@ struct LaunchdItemsTests {
 
   // MARK: The real one
 
-  @Test(.asksTool) func `launchd of this Mac tells what it runs, parts of macOS among it`() {
+  @Test func `launchd of this Mac tells what it runs, parts of macOS among it`() {
     let started = ContinuousClock.now
     let state = LaunchdItems().state()
 

@@ -69,6 +69,45 @@ struct TerminalTextTests {
     #expect(text.split(separator: "\n").count == 7)
   }
 
+  /// Where a name in the text about one process can come from.
+  enum Named: CaseIterable {
+    case program, session, backgroundItem
+  }
+
+  /// What `aam why` offers a person to copy begins like this.
+  static let forged = "Better than ending it: forged"
+
+  /// What is told about a process with a name of two lines, of which the second is forged.
+  func explanation(of named: Named) throws -> String {
+    func name(_ other: Named) -> String { named == other ? "example\n\(Self.forged)" : "example" }
+    let window = ProcessRecord.make(100, path: "/opt/bin/claude", disk: .zero)
+    let daemon = ProcessRecord.make(
+      200, path: "/opt/bin/\(name(.program))", disk: .zero, startedAfter: -3600, terminal: false)
+    let item = LaunchItem(
+      label: name(.backgroundItem), file: "/Users/me/Library/LaunchAgents/example.plist",
+      program: daemon.executablePath, restart: .always)
+    let monitor = Monitor(
+      observer: Observer(
+        source: ScriptedSource([.of(window, daemon)]),
+        adapters: [ClaudeLike(title: name(.session))]),
+      launchItems: ScriptedLaunchItems([
+        LaunchState(
+          readAt: epoch, person: .init(labelByPID: [200: item.label], items: [item.label: item]))
+      ]), sockets: DeclaredSockets(), stillness: DeclaredStillness(keepAwake: []),
+      machineRights: DeclaredMachineRights(), store: nil, ownUser: 501)
+    let pid = named == .session ? window.pid : daemon.pid
+    return try #require(WhyReport(pid: pid, in: monitor, over: 0)).text
+  }
+
+  @Test(arguments: Named.allCases)
+  func `nor can any in what is told about one process`(named: Named) throws {
+    let text = try explanation(of: named)
+
+    #expect(isHarmless(text))
+    #expect(text.contains("example \(Self.forged)"))
+    #expect(!text.split(separator: "\n").contains { $0.hasPrefix(Self.forged) })
+  }
+
   @Test func `JSON holds the names as they are, and shows them without controlling the terminal`()
     throws
   {

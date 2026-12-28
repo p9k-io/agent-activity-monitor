@@ -163,7 +163,10 @@ struct TopReport: Encodable {
       load.memory.freedText,
     ].compactMap(\.self)
     let sections = [
-      overload.map { "\(LoadAlerts.title(for: $0)). \(LoadAlerts.text(for: $0))" },
+      // It names programs, and stays one line whatever they are called.
+      overload.map {
+        ShellText.printable("\(LoadAlerts.title(for: $0)). \(LoadAlerts.text(for: $0))")
+      },
       columns(summary[0], Array(summary.dropFirst())), table(limit: limit),
       notes.isEmpty ? nil : notes.joined(separator: "\n"),
     ]

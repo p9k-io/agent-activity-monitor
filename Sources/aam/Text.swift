@@ -26,7 +26,8 @@ extension String {
 }
 
 /// Prints what a person reads. Every line of it shows what it is and controls nothing, whatever
-/// names there are in it.
+/// names there are in it. Here a line break in a name looks like any other, so whoever puts lines
+/// together makes each of them printable first.
 func printText(_ text: String) {
   print(
     text.split(separator: "\n", omittingEmptySubsequences: false)
