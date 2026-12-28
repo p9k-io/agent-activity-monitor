@@ -1,6 +1,6 @@
 import Foundation
 
-/// An entry of the diary: a Cleanup that was carried out, whoever has decided it.
+/// An entry of the journal: a Cleanup that was carried out, whoever has decided it.
 public struct CleanupRecord: Sendable, Equatable, Identifiable, Codable {
   /// Who has decided it.
   public enum Cause: Sendable, Hashable {

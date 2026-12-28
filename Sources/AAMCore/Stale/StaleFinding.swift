@@ -88,7 +88,7 @@ public struct StaleFinding: Sendable, Equatable, Identifiable {
   public let session: SessionID?
   /// What a Cleanup of this finding would end.
   public let processes: [ProcessRecord.Key]
-  /// The memory a Cleanup would free.
+  /// The memory they hold.
   public let memoryBytes: UInt64
   /// False for what a Cleanup cannot end, such as a zombie.
   public let canCleanUp: Bool

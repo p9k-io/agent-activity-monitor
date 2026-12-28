@@ -94,8 +94,20 @@ struct MemoryReportTests {
     // What another user runs in the Session goes on, so nobody gets the memory of that back.
     #expect(rows.map { $0["memoryBytes"] } == [.integer(1500 << 20), .integer(650 << 20)])
     #expect(rows.map { $0["residentBytes"] } == [.integer(2000 << 20), .integer(1600 << 20)])
-    // Both can be cleaned up, and what they hold is what comes free.
+    // Both can be cleaned up.
     #expect(report["reclaimableBytes"] == .integer((1500 + 650) << 20))
+  }
+
+  @Test func `below what is Stale stands what all of it holds`() {
+    let findings = StalenessRules(ownUser: 501).findings(
+      in: reading, memory: .empty, launch: LaunchState(readAt: epoch), now: epoch)
+    func text(of findings: [StaleFinding]) -> String {
+      StaleReport(reading, findings: findings, memory: .empty).text(now: epoch)
+    }
+
+    let held = Format.memory((1500 + 650) << 20)
+    #expect(text(of: findings).contains("\n\nAll of it together holds \(held).\n"))
+    #expect(text(of: []).contains("\n\nNothing is Stale.\n"))
   }
 
   /// What `aam report` is made of: one Session that held 300 MB at most, with 800 MB resident.

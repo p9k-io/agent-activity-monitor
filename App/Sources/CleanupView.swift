@@ -26,7 +26,7 @@ struct CleanupView: View {
       }
       .safeAreaInset(edge: .bottom) {
         HStack {
-          Text("Clean Up All would free \(Format.memory(model.canGoBytes)).")
+          Text("What can go holds \(Format.memory(model.canGoBytes)).")
             .font(.callout)
             .foregroundStyle(.secondary)
           Spacer()

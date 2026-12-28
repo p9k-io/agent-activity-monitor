@@ -45,7 +45,7 @@ struct ClaudeCodeAdapterTests {
 
   /// Claude Code makes none like that. A person copies the command into a terminal, so nobody else may
   /// put anything into it.
-  @Test(arguments: ["s; rm -rf ~", "$(rm -rf ~)", "--dangerously-skip-permissions"])
+  @Test(arguments: ["s; echo forged", "$(echo forged)", "--dangerously-skip-permissions", ""])
   func `an identifier that would be taken for something else gets no Resume command`(
     identifier: String
   ) throws {

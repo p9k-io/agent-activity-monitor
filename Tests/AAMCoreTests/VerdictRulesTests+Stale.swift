@@ -152,11 +152,11 @@ extension VerdictRulesTests {
         $0.sessions = inTerminalServer.sessions
       }),
     Case(
-      "an idle server of a Session that waits for an answer", .canGo, "No CPU use for 3h 2m.",
+      "an idle server of a Session that waits for an answer", .canGo, "No work for 3h 2m.",
       in: .session(.waiting, active: 5, server)),
     Case(
       "an idle server in a window that shows one of two conversations, which both rest", .canGo,
-      "No CPU use for 3h 2m.", in: mayShow("Fix the login", active: 5, server)),
+      "No work for 3h 2m.", in: mayShow("Fix the login", active: 5, server)),
     Case(
       "a build server that waits for the next build", .canGo,
       "No work for 3h 2m, the next build starts it again.", in: Scene(processes: [gradle])),
@@ -165,7 +165,7 @@ extension VerdictRulesTests {
       "Nothing worked in the Project for 5h 2m.",
       in: Scene.leftBehind(simulator).with { $0.launch = inSimulator }),
     Case(
-      "a server whose only client was left behind as well", .canGo, "No CPU use for 3h 2m.",
+      "a server whose only client was left behind as well", .canGo, "No work for 3h 2m.",
       in: Scene.leftBehind(leftServer, leftBrowser).with { $0.sockets = .connecting([(210, 200)]) }
     ),
   ]

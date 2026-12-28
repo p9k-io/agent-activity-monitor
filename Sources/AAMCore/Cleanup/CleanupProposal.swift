@@ -91,7 +91,7 @@ public struct CleanupProposal: Sendable, Equatable, Identifiable {
     return cautions.map(\.text).filter { given.insert($0).inserted }
   }
 
-  /// The memory the Cleanup would free.
+  /// The memory of everything that would end.
   public var memoryBytes: UInt64 {
     ending.reduce(0) { $0 + $1.process.memoryBytes }
   }

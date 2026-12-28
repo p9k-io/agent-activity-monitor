@@ -193,6 +193,8 @@ struct QuietProjectTests {
         })
     }
 
-    #expect(2 * median(without) < median(with))
+    // Going through the past makes it two to six times as long, less so on a busy Mac. Were it
+    // always gone through, the two would take the same.
+    #expect(ratio(of: with, to: without) > 1.5)
   }
 }

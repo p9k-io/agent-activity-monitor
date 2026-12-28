@@ -24,7 +24,7 @@ extension AppModel {
   var pendingRequests: [CleanupRequest] { requests.filter { $0.status == .pending } }
 
   /// What the Cleanups of the last seven days came to.
-  var freedLately: CleanupTotal {
+  var cleanedUpLately: CleanupTotal {
     CleanupTotal(of: journal, since: now.addingTimeInterval(-7 * 24 * 3600))
   }
 

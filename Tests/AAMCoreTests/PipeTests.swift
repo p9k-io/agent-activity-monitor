@@ -202,7 +202,7 @@ struct PipeTests {
 
     #expect(
       scene.verdict(of: 200)?.reason
-        == "No CPU use for 3h 2m, but something on this Mac is connected to it.")
+        == "No work for 3h 2m, but something on this Mac is connected to it.")
   }
 
   static let readByOthers = SocketTable(
@@ -267,7 +267,7 @@ struct PipeTests {
     ] {
       #expect(
         scene.with { $0.sockets = sockets }.verdict(of: 200)?.reason
-          == "No CPU use for 3h 2m, but alert.mjs is connected to it.")
+          == "No work for 3h 2m, but alert.mjs is connected to it.")
     }
   }
 
@@ -286,16 +286,16 @@ struct PipeTests {
     #expect(VerdictOfFindingsTests().canGo(scene(["node", "/opt/bin/pino-pretty"])) == [200])
     #expect(
       scene(alert).verdict(of: 200)?.reason
-        == "No CPU use for 3h 2m, but alert.mjs is connected to it.")
+        == "No work for 3h 2m, but alert.mjs is connected to it.")
     // What a shell does when nothing that it has started reads there nobody can tell.
     #expect(
       scene(alert, reading: [211]).verdict(of: 200)?.reason
-        == "No CPU use for 3h 2m, but sh is connected to it.")
+        == "No work for 3h 2m, but sh is connected to it.")
     // Any other program may read there itself, whatever it has started.
     let worker = Self.read(by: ["worker"], .make(211, parent: 210, path: "/usr/bin/tee"))
       .with { $0.sockets = .piping([(200, 210), (200, 211)]) }
     #expect(
-      worker.verdict(of: 200)?.reason == "No CPU use for 3h 2m, but worker is connected to it.")
+      worker.verdict(of: 200)?.reason == "No work for 3h 2m, but worker is connected to it.")
   }
 
   @Test func `whoever has started the one that writes can do without it`() {
@@ -306,7 +306,7 @@ struct PipeTests {
     #expect(VerdictOfFindingsTests().canGo(scene) == [200])
     let detached = scene.with { $0.processes[1] = Rules.leftServer }
     #expect(
-      detached.verdict(of: 200)?.reason == "No CPU use for 3h 2m, but runner is connected to it.")
+      detached.verdict(of: 200)?.reason == "No work for 3h 2m, but runner is connected to it.")
   }
 
   /// It reads what `server | tee server.log` prints, and one of the two still hangs below it.
@@ -384,6 +384,6 @@ struct PipeTests {
 
     #expect(
       scene.verdict(of: 200)?.reason
-        == "No CPU use for 3h 2m, but Claude Code is connected to it.")
+        == "No work for 3h 2m, but Claude Code is connected to it.")
   }
 }

@@ -78,23 +78,23 @@ extension VerdictRulesTests {
             items: Scene.item(pid: 210).person.items))
       }),
     Case(
-      "an idle server that PM2 runs", .yourCall, "No CPU use for 3h 2m, but PM2 starts it again.",
+      "an idle server that PM2 runs", .yourCall, "No work for 3h 2m, but PM2 starts it again.",
       in: .leftBehind(pm2, managed(by: 60))),
     Case(
-      "one that PM2 runs in a shell", .yourCall, "No CPU use for 3h 2m, but PM2 starts it again.",
+      "one that PM2 runs in a shell", .yourCall, "No work for 3h 2m, but PM2 starts it again.",
       in: .leftBehind(pm2, runsVite(61, for: 60), managed(by: 61))),
     Case(
       "one that PM2 runs through a package manager", .yourCall,
-      "No CPU use for 3h 2m, but PM2 starts it again.",
+      "No work for 3h 2m, but PM2 starts it again.",
       in: .leftBehind(
         pm2, .make(61, parent: 60, path: node, arguments: ["npm start"]), runsVite(62, for: 61),
         managed(by: 62))),
     Case(
       "one that supervisord runs", .yourCall,
-      "No CPU use for 3h 2m, but supervisord starts it again.",
+      "No work for 3h 2m, but supervisord starts it again.",
       in: .leftBehind(supervisord, managed(by: 60))),
     Case(
-      "one that forever runs", .yourCall, "No CPU use for 3h 2m, but forever starts it again.",
+      "one that forever runs", .yourCall, "No work for 3h 2m, but forever starts it again.",
       in: .leftBehind(forever, managed(by: 60))),
     Case(
       "a leftover of two processes of which PM2 runs one", .yourCall,
@@ -104,7 +104,7 @@ extension VerdictRulesTests {
         .make(201, parent: 60, path: node, arguments: left.arguments, markers: ofGone))),
     Case(
       "an idle server that PM2 runs, which has ended with the Session as well", .yourCall,
-      "No CPU use for 3h 2m, but PM2 starts it again.",
+      "No work for 3h 2m, but PM2 starts it again.",
       in: .leftBehind(leftPM2, managed(by: 60))),
     Case(
       "PM2 that was left behind and runs a server for somebody else as well", .yourCall,
@@ -112,7 +112,7 @@ extension VerdictRulesTests {
       in: sharedPM2),
     Case(
       "the server of the Session in there", .yourCall,
-      "No CPU use for 3h 2m, but PM2 starts it again.", in: sharedPM2),
+      "No work for 3h 2m, but PM2 starts it again.", in: sharedPM2),
   ]
 
   /// What nobody starts again, although a program that does so with others is near.
@@ -129,16 +129,16 @@ extension VerdictRulesTests {
       "Its Session ended 5h 2m ago.",
       of: 60, in: partlyManaged.with { $0.sockets = .connecting([(300, 60)]) }),
     Case(
-      "a server that was started by something PM2 runs", .canGo, "No CPU use for 3h 2m.",
+      "a server that was started by something PM2 runs", .canGo, "No work for 3h 2m.",
       in: .leftBehind(
         pm2, .make(61, parent: 60, path: node, arguments: ["node /opt/tools/gallery.js"]),
         managed(by: 61))),
     Case(
-      "a server that PM2 ran until that ended", .canGo, "No CPU use for 3h 2m.",
+      "a server that PM2 ran until that ended", .canGo, "No work for 3h 2m.",
       in: .leftBehind(
         .make(60, path: node, arguments: pm2.arguments, zombie: true), managed(by: 60))),
     Case(
-      "a server below a command that only shows what PM2 says", .canGo, "No CPU use for 3h 2m.",
+      "a server below a command that only shows what PM2 says", .canGo, "No work for 3h 2m.",
       in: .leftBehind(
         .make(60, path: node, arguments: ["node", "/opt/bin/pm2", "logs"]), managed(by: 60))),
     // A package runner is called what it runs, and starts nothing again.

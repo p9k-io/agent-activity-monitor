@@ -1,7 +1,7 @@
 import AAMCore
 import Foundation
 
-// MARK: The diary
+// MARK: The journal
 
 extension Store {
   /// Writes down a Cleanup that was carried out. It can be written again when there is more to say
@@ -57,7 +57,7 @@ extension Store {
 // MARK: What is over
 
 extension Store {
-  /// Drops what the diary says about the time before `cutoff`, and from what a person keeps
+  /// Drops what the journal says about the time before `cutoff`, and from what a person keeps
   /// everything that has ended.
   ///
   /// - Parameter running: Everything that runs. When it is empty the system has not told, and

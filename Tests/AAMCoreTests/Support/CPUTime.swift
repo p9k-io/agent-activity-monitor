@@ -7,6 +7,10 @@ func cpuTime(_ work: () -> Void) -> UInt64 {
   return clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - start
 }
 
-func median(_ times: [UInt64]) -> UInt64 {
-  times.sorted()[times.count / 2]
+/// How many times as long as the others these took. Each time is compared with the one measured
+/// next to it, because whatever slows a busy Mac down for a while slows down both, and the middle
+/// one of these comparisons counts.
+func ratio(of times: [UInt64], to others: [UInt64]) -> Double {
+  let ratios = zip(times, others).map { Double($0) / Double(max($1, 1)) }.sorted()
+  return ratios[ratios.count / 2]
 }

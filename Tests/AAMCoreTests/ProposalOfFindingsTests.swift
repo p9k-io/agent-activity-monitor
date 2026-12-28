@@ -30,7 +30,7 @@ struct ProposalOfFindingsTests {
     let proposal = try proposal(Self.idle)
 
     #expect(proposal.title == "Clean up \"node\"?")
-    #expect(proposal.message == "Idle dev server in storefront: no CPU use for 3h 2m.")
+    #expect(proposal.message == "Idle dev server in storefront: no work for 3h 2m.")
     #expect(proposal.asked == [Self.vite.key, Self.esbuild.key])
     #expect(proposal.signalled == [200, 201])
     #expect(proposal.cautions.isEmpty)

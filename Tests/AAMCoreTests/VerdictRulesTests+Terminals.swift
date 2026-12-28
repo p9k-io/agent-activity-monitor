@@ -57,7 +57,7 @@ extension VerdictRulesTests {
       Case("the editor in there", .yourCall, terminals, of: 52, in: withTerminals),
       Case(
         "a dev server in there", .yourCall,
-        "No CPU use for 3h 2m, but it runs in tmux, and nobody can tell whether somebody works "
+        "No work for 3h 2m, but it runs in tmux, and nobody can tell whether somebody works "
           + "there.", of: 53, in: withServerInTerminal),
       Case(
         "an editor in the screen of macOS", .yourCall,
@@ -74,7 +74,7 @@ extension VerdictRulesTests {
           .idle, active: 30, .make(200, path: "/opt/bin/tmux", markers: ["ID": "a"]))),
       Case(
         "a server that an idle Session runs in one it has started", .yourCall,
-        "No CPU use for 3h 2m, but it runs in tmux, and nobody can tell whether somebody works "
+        "No work for 3h 2m, but it runs in tmux, and nobody can tell whether somebody works "
           + "there.", of: 201,
         in: .session(
           .idle, active: 5, .make(200, path: "/opt/bin/tmux", markers: ["ID": "a"]),
@@ -98,7 +98,7 @@ extension VerdictRulesTests {
           .make(201, parent: 50, path: "/opt/bin/worker", markers: ofGone))),
       Case(
         "a server in one that launchd keeps running", .yourCall,
-        "No CPU use for 3h 2m, but it runs in tmux, and nobody can tell whether somebody works "
+        "No work for 3h 2m, but it runs in tmux, and nobody can tell whether somebody works "
           + "there.",
         in: Scene.session(.idle, active: 5).with {
           $0.processes += [
@@ -115,7 +115,7 @@ extension VerdictRulesTests {
         "a Session nobody touched for a day in the terminal server of a person", .canGo,
         "No activity for 1d 6h.", of: 100, in: insideTmux(.session(.idle, active: 30))),
       Case(
-        "a server that a Session in there has started", .canGo, "No CPU use for 3h 2m.",
+        "a server that a Session in there has started", .canGo, "No work for 3h 2m.",
         in: insideTmux(.session(.idle, active: 5, server))),
     ]
 }

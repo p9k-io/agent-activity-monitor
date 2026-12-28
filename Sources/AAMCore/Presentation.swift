@@ -112,7 +112,7 @@ extension StaleFinding.Reason {
     case .projectQuiet(let since):
       "nothing worked in the Project for \(Format.span(from: since, to: now))"
     case .serverIdle(let since):
-      "no CPU use for \(Format.span(from: since, to: now))"
+      "no work for \(Format.span(from: since, to: now))"
     case .helperIdle(let since, let startsAgain):
       "no work for \(Format.span(from: since, to: now)), \(startsAgain)"
     }

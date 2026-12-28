@@ -114,8 +114,7 @@ struct AttributionIndexTests {
     // A simulator is forgotten when the last Session of its Project ended long ago, so the rules
     // had to find that out for ten Projects.
     #expect(findings.count { $0.kind == .forgottenInducedLoad } == 10)
-    let (few, many) = (median(times[0]), median(times[1]))
-    #expect(many < 2 * few)
+    #expect(ratio(of: times[1], to: times[0]) < 2)
   }
 
   /// A Mac with a thousand processes: ten Sessions with twenty processes each, a hundred that ten

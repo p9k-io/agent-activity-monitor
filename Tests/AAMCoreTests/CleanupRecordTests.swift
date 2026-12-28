@@ -2,7 +2,7 @@ import AAMCore
 import Foundation
 import Testing
 
-/// What the diary keeps of a Cleanup.
+/// What the journal keeps of a Cleanup.
 struct CleanupRecordTests {
   static let megabyte: UInt64 = 1 << 20
 

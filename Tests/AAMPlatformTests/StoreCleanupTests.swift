@@ -4,7 +4,7 @@ import Testing
 
 @testable import AAMPlatform
 
-/// The diary of Cleanups, and what a person has chosen to keep.
+/// The journal of Cleanups, and what a person has chosen to keep.
 struct StoreCleanupTests {
   static let day: TimeInterval = 24 * 3600
 
@@ -57,9 +57,9 @@ struct StoreCleanupTests {
     #expect(try later.kept() == [Self.kept(200)])
   }
 
-  // MARK: The diary
+  // MARK: The journal
 
-  @Test func `the diary is read from the latest entry on, back to a date`() throws {
+  @Test func `the journal is read from the latest entry on, back to a date`() throws {
     let store = try Store(url: url)
     let records = [
       Self.record("today", .request("1a2b3c4d")),

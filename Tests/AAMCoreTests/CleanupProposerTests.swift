@@ -173,7 +173,7 @@ struct CleanupProposerTests {
       cleaningUp([idle], among: [root, server, worker], sessions: [session()]))
 
     #expect(proposal.title == "Clean up \"node\"?")
-    #expect(proposal.message == "Idle dev server in alpha: no CPU use for 3h 0m.")
+    #expect(proposal.message == "Idle dev server in alpha: no work for 3h 0m.")
     #expect(proposal.asked == [server.key])
     #expect(proposal.targets.map(\.process.pid) == [101, 102])
     #expect(proposal.resume.isEmpty)

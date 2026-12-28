@@ -166,7 +166,7 @@ struct VerdictOfFindingsTests {
         [200, 201].map { profiler.profile(of: $0)?.verdict.reason } == [
           "A newer copy of it runs in the same Session, but the OpenCode server runs in it and may "
             + "end too, and 2 Sessions run in that.",
-          "No CPU use for 3h 2m, but Example Browser is connected to it.",
+          "No work for 3h 2m, but Example Browser is connected to it.",
         ])
     }
   }
@@ -302,7 +302,7 @@ struct VerdictOfFindingsTests {
       61, parent: 60, path: "/opt/bin/\(name)", arguments: [name, "start"])
     let scene = Scene.leftBehind(Rules.pm2, runner, Rules.managed(by: 61))
 
-    #expect(scene.verdict(of: 200)?.reason == "No CPU use for 3h 2m, but PM2 starts it again.")
+    #expect(scene.verdict(of: 200)?.reason == "No work for 3h 2m, but PM2 starts it again.")
   }
 
   @Test(arguments: [Rules.pm2, Rules.leftPM2])
@@ -341,7 +341,7 @@ struct VerdictOfFindingsTests {
         == "Its Session ended 5h 2m ago, but check.mjs is connected to it.")
     #expect(
       scene.verdict(of: 200)?.reason
-        == "No CPU use for 3h 2m, but Playwright browser is connected to it.")
+        == "No work for 3h 2m, but Playwright browser is connected to it.")
   }
 
   @Test func `nor can they when a person keeps the last of them`() {
@@ -371,7 +371,7 @@ struct VerdictOfFindingsTests {
     #expect(canGo(scene).isEmpty)
     #expect(
       scene.verdict(of: 200)?.reason
-        == "No CPU use for 3h 2m, but loginwindow is connected to it.")
+        == "No work for 3h 2m, but loginwindow is connected to it.")
     let server = try #require(scene.findings.first { $0.kind == .idleDevServer })
     let dialog = try #require(scene.proposal(for: .findings([FindingReference(server)])))
     #expect(dialog.cautions.map(\.text) == ["loginwindow is connected to it."])

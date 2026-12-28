@@ -6,7 +6,7 @@ extension VerdictRulesTests {
   static let objections: [Case] = [
     Case(
       "a server a browser shows a page of", .yourCall,
-      "No CPU use for 3h 2m, but Example Browser is connected to it.",
+      "No work for 3h 2m, but Example Browser is connected to it.",
       in: Scene.leftBehind(leftServer, Scene.browser).with {
         $0.sockets = .connecting([(70, 200)])
       }),

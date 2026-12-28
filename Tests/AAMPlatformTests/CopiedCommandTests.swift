@@ -32,7 +32,8 @@ struct CopiedCommandTests {
   func printed(by shell: String, typing commands: [String]) throws -> [String] {
     let (process, input, output) = (Process(), Pipe(), Pipe())
     process.executableURL = URL(filePath: shell)
-    process.environment = ["PATH": "/var/empty", "LC_ALL": "en_US.UTF-8"]
+    // At home a person may have told the shell what to do whenever it starts.
+    process.environment = ["PATH": "/var/empty", "HOME": "/var/empty", "LC_ALL": "en_US.UTF-8"]
     process.standardInput = input
     process.standardOutput = output
     process.standardError = FileHandle.nullDevice

@@ -41,7 +41,7 @@ struct SettingsView: View {
 
       Section("When something counts as Stale") {
         hours("A Session without activity for", value: $model.settings.idleSessionHours)
-        hours("A dev server without CPU use for", value: $model.settings.idleDevServerHours)
+        hours("A dev server without work for", value: $model.settings.idleDevServerHours)
         hours(
           "Induced load after nothing worked in its Project for",
           value: $model.settings.quietProjectHours)

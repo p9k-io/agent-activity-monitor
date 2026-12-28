@@ -39,7 +39,7 @@ extension VerdictRulesTests {
       in: .leftBehind(leftSupervisord, managed(by: 60))),
     Case(
       "the dev server in there", .yourCall,
-      "No CPU use for 3h 2m, but supervisord starts it again.",
+      "No work for 3h 2m, but supervisord starts it again.",
       in: .leftBehind(leftSupervisord, managed(by: 60))),
     Case(
       "a leftover that has started one", .yourCall, supervised,

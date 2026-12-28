@@ -18,8 +18,8 @@ struct CulpritsReportTests {
     600, path: "/usr/libexec/com.apple.Virtualization.VirtualMachine", cwd: "/", terminal: false)
   let service = ProcessRecord.make(700, path: "/opt/bin/opencode", cwd: "/", terminal: false)
 
-  /// The rows a script reads, from the heaviest.
-  func rows() throws -> [JSONValue] {
+  /// All of them, from the heaviest.
+  func report() -> CulpritsReport {
     let source = ScriptedSource([.of(claude, server, browser, machine, service)])
     let observed = Observer(source: source, adapters: [ClaudeLike()]).observe()
     let inventory = Attributor().inventory(
@@ -32,8 +32,12 @@ struct CulpritsReportTests {
       ]),
       inducedLoad: VirtualMachineLinker(files: DeclaredOpenFiles()).inducedLoad(
         in: observed.snapshot))
-    let report = CulpritsReport(observed, intervalSeconds: 1, culprits: culprits)
-    let json = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(report))
+    return CulpritsReport(observed, intervalSeconds: 1, culprits: culprits)
+  }
+
+  /// The rows a script reads.
+  func rows() throws -> [JSONValue] {
+    let json = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(report()))
     return try #require(json["culprits"]?.array)
   }
 
@@ -49,6 +53,14 @@ struct CulpritsReportTests {
         .object(["kind": .string("project"), "project": .string("/work/alpha")]),
         nobody, nobody, nobody,
       ])
+  }
+
+  @Test func `the table says so in the last column`() {
+    let lines = report().table.split(separator: "\n")
+
+    let last = ["BELONGS TO", "Session in alpha", "Project alpha", "-", "-", "-"]
+    #expect(lines.count == last.count)
+    #expect(zip(lines, last).allSatisfy { $0.hasSuffix("  \($1)") })
   }
 
   @Test func `a Culprit has the keys it always had`() throws {

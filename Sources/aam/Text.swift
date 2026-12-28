@@ -122,7 +122,7 @@ extension ProcessRow {
 extension CulpritsReport {
   var table: String {
     columns(
-      ["CPU %", "MEMORY", "PROCS", "WHAT", "OWNER"],
+      ["CPU %", "MEMORY", "PROCS", "WHAT", "BELONGS TO"],
       culprits.map { row in
         [
           String(format: "%.1f", row.cpuPercent), memory(row.memoryBytes),
@@ -179,7 +179,9 @@ extension StaleReport {
         })
     ]
     lines.append("")
-    lines.append("A Cleanup of all of it would free \(memory(reclaimableBytes)).")
+    lines.append(
+      findings.isEmpty
+        ? "Nothing is Stale." : "All of it together holds \(memory(reclaimableBytes)).")
     if !activityObserved {
       lines.append(
         "Idle dev servers and idle helpers are judged only after the app has watched them.")

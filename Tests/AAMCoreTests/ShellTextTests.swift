@@ -60,6 +60,20 @@ struct ShellTextTests {
     #expect(Array(quoted.unicodeScalars) == Array(word.unicodeScalars))
   }
 
+  @Test(arguments: ["a", "7", "11111111-aaaa-4bbb-8ccc-000000000001", "ses_A-1"])
+  func `a plain word needs no quotes`(text: String) {
+    #expect(ShellText.isPlainWord(text))
+  }
+
+  /// Nothing at all, an option, two words, letters that a shell may not know, and every character
+  /// that some shell takes for more than itself.
+  @Test(
+    arguments: ["", "-", "-w", "--resume", "a b", "a\n", "ž", "漢"]
+      + ##"!"#$%&'()*+,./:;<=>?@[\]^`{|}~"##.map { "a\($0)" })
+  func `what a shell may take for more than a word is no plain one`(text: String) {
+    #expect(!ShellText.isPlainWord(text))
+  }
+
   @Test func `JSON on several lines stays as it is laid out`() {
     let text = "{\n  \"name\" : \"example\"\n}"
 

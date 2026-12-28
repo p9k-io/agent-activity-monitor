@@ -271,7 +271,7 @@ struct FindingRow: Encodable {
 
 struct StaleReport: Encodable {
   let takenAt: Date
-  /// The memory a Cleanup of everything that can be cleaned up would free.
+  /// The memory of everything that can be cleaned up.
   let reclaimableBytes: UInt64
   /// Whether the app has watched at least one process that runs now, which judging dev servers
   /// and helpers needs.

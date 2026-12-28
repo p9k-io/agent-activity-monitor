@@ -51,7 +51,7 @@ struct PresentationTests {
     #expect(
       StaleFinding.Reason.projectQuiet(since: epoch).text(now: now)
         == "nothing worked in the Project for 3h 0m")
-    #expect(StaleFinding.Reason.serverIdle(since: epoch).text(now: now) == "no CPU use for 3h 0m")
+    #expect(StaleFinding.Reason.serverIdle(since: epoch).text(now: now) == "no work for 3h 0m")
     #expect(
       StaleFinding.Reason.helperIdle(since: epoch, startsAgain: "the next build starts it again")
         .text(now: now) == "no work for 3h 0m, the next build starts it again")
