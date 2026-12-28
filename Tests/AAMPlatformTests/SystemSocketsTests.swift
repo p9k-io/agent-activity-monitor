@@ -1,5 +1,6 @@
 import AAMCore
 import AAMPlatform
+import Foundation
 import Testing
 
 /// Reads the sockets of processes that these tests have started.
@@ -81,6 +82,44 @@ struct SystemSocketsTests {
     // The server is connected to its own port, too.
     #expect(table.datagramConnections.map(\.pid) == [server.pid, client])
     #expect(table.datagramConnections.map(\.remotePort) == [port, port])
+  }
+
+  @Test func `the other end of a pipe is found, and which of the two writes`() throws {
+    // The helper reads from this process, and writes to it.
+    let helper = try WorkingHelper("allocate", 1)
+    defer { helper.letGo() }
+    _ = try helper.work()
+
+    let table = source.table(of: [helper.pid, getpid()])
+
+    #expect(table.peers(of: [helper.pid], countingPipes: true).pids == [getpid()])
+    #expect(table.writers(to: [helper.pid]) == Peers(pids: [getpid()]))
+    #expect(table.writers(to: [getpid()]).pids.contains(helper.pid))
+    #expect(table.unreadable.isEmpty)
+  }
+
+  @Test func `a pipe that nobody holds the other end of any more connects with nobody`()
+    async throws
+  {
+    let (input, output, helper) = (Pipe(), Pipe(), Process())
+    helper.executableURL = Helper.url
+    helper.arguments = ["sleep", "30"]
+    helper.standardInput = input
+    helper.standardOutput = output
+    helper.standardError = output
+    try helper.run()
+    defer { helper.terminate() }
+
+    // What it prints and what it complains about goes into the same pipe.
+    let pipes = source.table(of: [helper.processIdentifier]).pipes
+    #expect(pipes.map(\.isWriting) == [false, true])
+    try input.fileHandleForWriting.close()
+    try output.fileHandleForReading.close()
+    // What another test is starting right now holds everything this process does for a moment.
+    for _ in 0..<100 where !source.table(of: [helper.processIdentifier]).pipes.isEmpty {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(source.table(of: [helper.processIdentifier]).pipes.isEmpty)
   }
 
   @Test func `a process that may not be read is told from one that has nothing or is gone`() throws

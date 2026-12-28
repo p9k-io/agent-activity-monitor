@@ -35,6 +35,25 @@ public struct SocketLink: Sendable, Equatable {
   }
 }
 
+/// One end of a pipe, as the shell puts one between the two programs of `server | tee server.log`.
+public struct PipeEnd: Sendable, Equatable {
+  /// Who holds this end.
+  public let pid: Int32
+  /// What the system calls this end.
+  public let pipe: UInt64
+  /// What it calls the other end.
+  public let peer: UInt64
+  /// Whether it is the end to write into. The other one is there to read from.
+  public let isWriting: Bool
+
+  public init(pid: Int32, pipe: UInt64, peer: UInt64, isWriting: Bool) {
+    self.pid = pid
+    self.pipe = pipe
+    self.peer = peer
+    self.isWriting = isWriting
+  }
+}
+
 /// A UDP port that is open to everybody who can reach it. Nobody can tell who sends to it, because
 /// that takes no connection.
 public struct DatagramPort: Sendable, Hashable {
@@ -67,7 +86,7 @@ public struct Peers: Sendable, Equatable {
   public var isEmpty: Bool { count == 0 }
 }
 
-/// The sockets of the processes that were read, at one moment.
+/// The sockets and pipes of the processes that were read, at one moment.
 public struct SocketTable: Sendable, Equatable {
   public let listeners: [Listener]
   /// Those over TCP.
@@ -76,10 +95,12 @@ public struct SocketTable: Sendable, Equatable {
   public let datagramPorts: [DatagramPort]
   /// Those over UDP, whose ports have nothing to do with the TCP ports of the same numbers.
   public let datagramConnections: [Connection]
+  /// Only those whose other end somebody still holds.
+  public let pipes: [PipeEnd]
   /// Who offers a Unix socket that others can connect to.
   public let unixListeners: Set<Int32>
-  /// Processes that are there, but whose sockets could not be read, or not all of them. Whom they
-  /// are connected with is not known.
+  /// Processes that are there, but whose sockets and pipes could not be read, or not all of them.
+  /// Whom they are connected with is not known.
   public let unreadable: Set<Int32>
   /// Who uses the network without sockets as well. Apple's own networking does that for
   /// connections that lead away from this Mac. Nobody can tell with whom, or whether there is one
@@ -87,17 +108,20 @@ public struct SocketTable: Sendable, Equatable {
   public let channelHolders: Set<Int32>
 
   private let contacts: Contacts
+  private let contactsThroughPipes: Contacts
 
   public init(
     listeners: [Listener] = [], connections: [Connection] = [], links: [SocketLink] = [],
     datagramPorts: [DatagramPort] = [], datagramConnections: [Connection] = [],
-    unixListeners: Set<Int32> = [], unreadable: Set<Int32> = [], channelHolders: Set<Int32> = []
+    pipes: [PipeEnd] = [], unixListeners: Set<Int32> = [], unreadable: Set<Int32> = [],
+    channelHolders: Set<Int32> = []
   ) {
     self.listeners = Listener.joined(listeners)
     self.connections = connections
     self.links = links
     self.datagramPorts = Set(datagramPorts).sorted { ($0.port, $0.pid) < ($1.port, $1.pid) }
     self.datagramConnections = datagramConnections
+    self.pipes = pipes
     self.unixListeners = unixListeners
     self.unreadable = unreadable
     self.channelHolders = channelHolders
@@ -107,13 +131,31 @@ public struct SocketTable: Sendable, Equatable {
     contacts.add(datagramConnections, to: self.datagramPorts)
     contacts.add(links, countingUnknownServers: !unreadable.isEmpty)
     self.contacts = contacts
+
+    var contactsThroughPipes = Contacts()
+    contactsThroughPipes.add(pipes)
+    self.contactsThroughPipes = contactsThroughPipes
   }
 
   /// Everybody these processes have a connection with, in either direction.
-  public func peers(of pids: Set<Int32>) -> Peers {
+  ///
+  /// - Parameter countingPipes: Whether whoever holds the other end of a pipe counts as well. Most
+  ///   programs are connected that way with what has started them.
+  public func peers(of pids: Set<Int32>, countingPipes: Bool = false) -> Peers {
     var peers = contacts.peers(of: pids) { _ in true }
     peers.unknown += pids.count(where: channelHolders.contains)
+    if countingPipes {
+      let others = contactsThroughPipes.peers(of: pids) { _ in true }
+      peers.pids.formUnion(others.pids)
+      peers.unknown += others.unknown
+    }
     return peers
+  }
+
+  /// Who writes into a pipe that these processes read from. A program ends as soon as it writes
+  /// something that nobody is there to read.
+  public func writers(to pids: Set<Int32>) -> Peers {
+    contactsThroughPipes.peers(of: pids) { $0 != nil }
   }
 
   /// Only those who connected to these processes, and so use what they offer.
@@ -135,6 +177,8 @@ private struct Contacts: Sendable, Equatable {
     case port(UInt16)
     case datagramPort
     case unixSocket
+    /// To write to whoever reads from this end.
+    case pipe
   }
 
   private struct Contact: Equatable {
@@ -236,6 +280,14 @@ private struct Contacts: Sendable, Equatable {
       let others = (holders[link.peer] ?? []).map(\.pid)
       guard !others.isEmpty || link.isAccepted || countingUnknownServers else { continue }
       add(Contact(pids: others, offer: link.isAccepted ? .unixSocket : nil), for: [link.pid])
+    }
+  }
+
+  mutating func add(_ pipes: [PipeEnd]) {
+    let holders = Dictionary(grouping: pipes, by: \.pipe)
+    for end in pipes {
+      let others = (holders[end.peer] ?? []).map(\.pid)
+      add(Contact(pids: others, offer: end.isWriting ? nil : .pipe), for: [end.pid])
     }
   }
 }

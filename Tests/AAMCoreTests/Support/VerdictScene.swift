@@ -237,6 +237,18 @@ extension SocketTable {
       }, unreadable: unreadable)
   }
 
+  /// Pipes, each from whoever writes into it to whoever reads from it.
+  static func piping(_ pairs: [(from: Int32, to: Int32)]) -> SocketTable {
+    SocketTable(
+      pipes: pairs.enumerated().flatMap { place, pair in
+        let (reading, writing) = (UInt64(2 * place + 1), UInt64(2 * place + 2))
+        return [
+          PipeEnd(pid: pair.from, pipe: writing, peer: reading, isWriting: true),
+          PipeEnd(pid: pair.to, pipe: reading, peer: writing, isWriting: false),
+        ]
+      })
+  }
+
   /// A connection to somewhere else that the process opened itself.
   static func callingOut(_ pid: Int32) -> SocketTable {
     SocketTable(connections: [

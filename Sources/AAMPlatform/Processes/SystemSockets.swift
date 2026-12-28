@@ -1,8 +1,8 @@
 import AAMCore
 import Darwin
 
-/// The sockets of the current user's processes, as libproc tells them, and the ports of everybody
-/// else, which it does not tell.
+/// The sockets and pipes of the current user's processes, as libproc tells them, and the ports of
+/// everybody else, which it does not tell.
 public struct SystemSockets: SocketSource {
   private let nettop: NettopRunner
 
@@ -18,7 +18,7 @@ public struct SystemSockets: SocketSource {
     return SocketTable(
       listeners: reading.listeners, connections: reading.connections, links: reading.links,
       datagramPorts: reading.datagramPorts, datagramConnections: reading.datagramConnections,
-      unixListeners: reading.unixListeners, unreadable: reading.unreadable,
+      pipes: reading.pipes, unixListeners: reading.unixListeners, unreadable: reading.unreadable,
       channelHolders: reading.channelHolders)
   }
 
@@ -34,6 +34,7 @@ private struct SocketReading {
   private(set) var links: [SocketLink] = []
   private(set) var datagramPorts: [DatagramPort] = []
   private(set) var datagramConnections: [Connection] = []
+  private(set) var pipes: [PipeEnd] = []
   private(set) var unixListeners: Set<Int32> = []
   private(set) var unreadable: Set<Int32> = []
   private(set) var channelHolders: Set<Int32> = []
@@ -52,6 +53,8 @@ private struct SocketReading {
       switch Int32(bitPattern: descriptor.proc_fdtype) {
       case PROX_FDTYPE_SOCKET:
         readSocket(descriptor.proc_fd, of: pid)
+      case PROX_FDTYPE_PIPE:
+        readPipe(descriptor.proc_fd, of: pid)
       case PROX_FDTYPE_CHANNEL:
         channelHolders.insert(pid)
       default:
@@ -62,19 +65,39 @@ private struct SocketReading {
 
   private mutating func readSocket(_ descriptor: Int32, of pid: Int32) {
     var socket = socket_fdinfo()
-    let size = Int32(MemoryLayout<socket_fdinfo>.size)
-    let length = proc_pidfdinfo(pid, descriptor, PROC_PIDFDSOCKETINFO, &socket, size)
-    let error = errno
-    if length == size {
-      // A process may hold one socket under several descriptors.
-      if seen.insert(socket.psi.soi_so).inserted {
-        add(socket.psi, of: pid)
-      }
-    } else if error != EBADF, error != ENOTSOCK, error != ESRCH {
-      // Anything but closed in the meantime, or closed and its number given to something else,
-      // or gone with its process.
-      unreadable.insert(pid)
+    // A process may hold one socket under several descriptors.
+    if read(descriptor, of: pid, as: PROC_PIDFDSOCKETINFO, into: &socket),
+      seen.insert(socket.psi.soi_so).inserted
+    {
+      add(socket.psi, of: pid)
     }
+  }
+
+  private mutating func readPipe(_ descriptor: Int32, of pid: Int32) {
+    var pipe = pipe_fdinfo()
+    guard read(descriptor, of: pid, as: PROC_PIDFDPIPEINFO, into: &pipe),
+      // Without another end nobody is there any more to read or to write.
+      pipe.pipeinfo.pipe_peerhandle != 0, seen.insert(pipe.pipeinfo.pipe_handle).inserted
+    else { return }
+    pipes.append(
+      PipeEnd(
+        pid: pid, pipe: pipe.pipeinfo.pipe_handle, peer: pipe.pipeinfo.pipe_peerhandle,
+        isWriting: Int32(bitPattern: pipe.pfi.fi_openflags) & FWRITE != 0))
+  }
+
+  /// Fills `info` with what the system tells about a descriptor, and says whether it did.
+  private mutating func read<Info>(
+    _ descriptor: Int32, of pid: Int32, as flavor: Int32, into info: inout Info
+  ) -> Bool {
+    let (isFull, error) = withUnsafeMutableBytes(of: &info) { buffer in
+      let size = Int32(buffer.count)
+      return (proc_pidfdinfo(pid, descriptor, flavor, buffer.baseAddress, size) == size, errno)
+    }
+    if isFull { return true }
+    // Anything but closed in the meantime, or closed and its number given to something else, or
+    // gone with its process.
+    if error != EBADF, error != ENOTSOCK, error != ESRCH { unreadable.insert(pid) }
+    return false
   }
 
   /// Fills `descriptors` and returns how many there are: none when the process is gone, and nil
