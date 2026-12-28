@@ -106,6 +106,21 @@ struct OwnServerTests {
       scene.verdict(of: 100)?.reason == "No activity for 1d 6h, but it is still working.")
   }
 
+  /// Its agent has started that one, and it answers whoever comes to its port.
+  @Test func `a server for others counts below a window of OpenCode as well`() {
+    for parent: Int32 in [100, 102] {
+      let scene = Self.scene(
+        .idle, active: 30,
+        .make(
+          110, parent: parent, path: "/opt/bin/opencode",
+          arguments: ["opencode", "serve", "--port", "4096"])
+      ).with { $0.idle[110] = .busy(since: nil) }
+
+      #expect(
+        scene.verdict(of: 100)?.reason == "No activity for 1d 6h, but it is still working.")
+    }
+  }
+
   @Test func `a window that rests is not in use because of its server`() {
     let scene = Self.scene(active: 5).with { $0.idle[101] = .busy(since: nil) }
 
