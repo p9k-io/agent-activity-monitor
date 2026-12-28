@@ -18,7 +18,7 @@ private struct Step {
 
 /// A Mac with one Session that runs a script nobody knows. The script takes half of all the CPU
 /// time, holds 300 MB, and writes a million bytes a second. What it was started with, a value from
-/// the environment and the title of the Session are nobody's business.
+/// the environment and the title of the Session must not get into the history.
 private struct MadeUpMac {
   /// When each look is taken, in seconds after the epoch.
   private(set) var times: [Double] = []
