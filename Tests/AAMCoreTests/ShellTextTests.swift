@@ -44,6 +44,22 @@ struct ShellTextTests {
     #expect(try JSONDecoder().decode([String].self, from: Data(text.utf8)) == [name])
   }
 
+  static let words: [(text: String, word: String)] = [
+    ("com.example.sync", "'com.example.sync'"), ("", "''"), ("two  words", "'two  words'"),
+    ("it's", #"'it'\''s'"#),
+    // The shell fish takes it for more than itself, also between two of these marks.
+    (#"a\"#, #"'a'\\''"#),
+    // A person sees one character in the mark and what belongs to it, and a shell sees the mark.
+    ("it'\u{FE0F}s", "'it'\\''\u{FE0F}s'"), ("a\u{D4E}'b", "'a\u{D4E}'\\''b'"),
+  ]
+
+  @Test(arguments: words)
+  func `a text is one word of a command, whatever is in it`(text: String, word: String) throws {
+    let quoted = try #require(ShellText.quoted(text))
+
+    #expect(Array(quoted.unicodeScalars) == Array(word.unicodeScalars))
+  }
+
   @Test func `JSON on several lines stays as it is laid out`() {
     let text = "{\n  \"name\" : \"example\"\n}"
 

@@ -9,8 +9,33 @@ public enum ShellText {
   /// A text as one word of a command. Nil when a terminal would not show what it is.
   public static func quoted(_ text: String) -> String? {
     guard text.unicodeScalars.allSatisfy(isShown) else { return nil }
-    // A shell takes everything between two of these as it is, except for the mark itself.
-    return "'" + text.replacing("'", with: #"'\''"#) + "'"
+    // A shell takes everything between two of these marks as it is, except for the mark itself, and
+    // the shell fish also the backslash. It does not know that a character can consist of more than
+    // one, so neither may this: together with an accent the mark would be another one.
+    var word = String.UnicodeScalarView("'".unicodeScalars)
+    for character in text.unicodeScalars {
+      if character == "'" || character == "\\" {
+        word.append(contentsOf: ["'", "\\", character, "'"])
+      } else {
+        word.append(character)
+      }
+    }
+    word.append("'")
+    return String(word)
+  }
+
+  /// Whether every shell takes a text for one word without any quotes, and no command for an
+  /// option.
+  public static func isPlainWord(_ text: String) -> Bool {
+    !text.isEmpty && !text.hasPrefix("-")
+      && text.utf8.allSatisfy { byte in
+        switch byte {
+        case UInt8(ascii: "a")...UInt8(ascii: "z"), UInt8(ascii: "A")...UInt8(ascii: "Z"),
+          UInt8(ascii: "0")...UInt8(ascii: "9"), UInt8(ascii: "-"), UInt8(ascii: "_"):
+          true
+        default: false
+        }
+      }
   }
 
   /// A text in one line that shows what it is and does nothing else. What a terminal would take

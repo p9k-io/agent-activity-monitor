@@ -43,6 +43,22 @@ struct ClaudeCodeAdapterTests {
       session.markers == ["CLAUDE_CODE_SESSION_ID": ["11111111-aaaa-4bbb-8ccc-000000000001"]])
   }
 
+  /// Claude Code makes none like that. A person copies the command into a terminal, so nobody else may
+  /// put anything into it.
+  @Test(arguments: ["s; rm -rf ~", "$(rm -rf ~)", "--dangerously-skip-permissions"])
+  func `an identifier that would be taken for something else gets no Resume command`(
+    identifier: String
+  ) throws {
+    try record(
+      pid: 4100,
+      "\"sessionId\": \"\(identifier)\", \"cwd\": \"/work/alpha\", \"status\": \"idle\"")
+
+    let session = try #require(adapter.sessions(in: .of(claude)).first)
+
+    #expect(session.id.value == identifier)
+    #expect(session.resumeCommand == nil)
+  }
+
   @Test(arguments: ["1e300", "-5", "9999999999999999"])
   func `a time in the record that cannot be real is not taken for the last activity`(
     time: String

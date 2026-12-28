@@ -111,9 +111,7 @@ struct OpenCodeSession {
   /// Opens a conversation the way the window was opened. Nil when nobody can tell which one, or
   /// when a shell might take its identifier for something else. OpenCode makes none like that.
   private func command(opening conversation: String?) -> String? {
-    guard let conversation,
-      conversation.allSatisfy({ $0 == "_" || $0.isASCII && ($0.isLetter || $0.isNumber) })
-    else { return nil }
+    guard let conversation, ShellText.isPlainWord(conversation) else { return nil }
     return (["opencode", "--session", conversation] + (windows.first?.command.kept ?? []))
       .joined(separator: " ")
   }

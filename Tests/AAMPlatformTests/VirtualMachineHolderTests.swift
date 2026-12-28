@@ -158,6 +158,10 @@ struct VirtualMachineHolderTests {
       "/Volumes/It's here/_lima/colima/cidata.iso",
       #"COLIMA_HOME='/Volumes/It'\''s here' colima stop"#
     ),
+    (
+      "/Volumes/It'\u{FE0F}s here/_lima/colima/cidata.iso",
+      "COLIMA_HOME='/Volumes/It'\\''\u{FE0F}s here' colima stop"
+    ),
   ]
 
   @Test(arguments: commands)

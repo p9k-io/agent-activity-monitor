@@ -94,9 +94,14 @@ public final class ClaudeCodeAdapter: HarnessAdapter {
       title: record?.name,
       state: state(record?.status),
       lastActivityAt: record?.statusChangedAt,
-      resumeCommand: record?.session.map { "claude --resume \($0)" },
+      resumeCommand: record?.session.flatMap(resumeCommand),
       markers: record?.session.map { [Self.sessionMarker: [$0]] } ?? [:]
     )
+  }
+
+  /// Nil when a shell might take the identifier for something else. Claude Code makes none like that.
+  private func resumeCommand(_ session: String) -> String? {
+    ShellText.isPlainWord(session) ? "claude --resume \(session)" : nil
   }
 
   /// The record Claude Code wrote for this process, or nil when there is none, it cannot be
