@@ -12,7 +12,7 @@ public final class LaunchdItems: LaunchItemSource {
   private let home: String
   private let user: String
   private let tool: ToolRunner
-  private let systemJobs: @Sendable () -> [Int32: String]?
+  private let systemJobs: @Sendable () -> LaunchState.Domain?
   /// What the folders held the last time, by their paths.
   private let known = Mutex<[String: Contents]>([:])
 
@@ -25,15 +25,15 @@ public final class LaunchdItems: LaunchItemSource {
     tool: ToolRunner = LaunchdItems.list
   ) {
     self.init(
-      root: root, home: home, user: NSUserName(), tool: tool, systemJobs: SystemJobs.labels)
+      root: root, home: home, user: NSUserName(), tool: tool, systemJobs: SystemJobs.domain)
   }
 
   /// - Parameters:
   ///   - user: The account name of whoever has this home folder.
-  ///   - systemJobs: Tells the label of each process launchd runs for the whole Mac.
+  ///   - systemJobs: Tells what launchd runs for the whole Mac, without what describes it.
   init(
     root: URL, home: URL, user: String, tool: ToolRunner,
-    systemJobs: @escaping @Sendable () -> [Int32: String]?
+    systemJobs: @escaping @Sendable () -> LaunchState.Domain?
   ) {
     self.root = root.path == "/" ? "" : root.path
     self.home = home.path
@@ -60,9 +60,23 @@ public final class LaunchdItems: LaunchItemSource {
         labelByPID: listing.labelByPID, lastExit: listing.lastExit,
         items: items { !$0.isSystemWide }),
       system: system.map {
-        LaunchState.Domain(labelByPID: $0, items: items(\.isSystemWide))
+        LaunchState.Domain(
+          labelByPID: $0.labelByPID, lastExit: $0.lastExit, items: items(\.isSystemWide))
       },
-      hasDaemonOfPerson: files.contains { $0.item.isSystemWide && $0.isOfPerson })
+      hasDaemonOfPerson: files.contains { $0.item.isSystemWide && $0.isOfPerson },
+      programs: Self.programs(of: files.map(\.item)))
+  }
+
+  /// What the items run that a person or an application has installed. A program is replaced
+  /// without any change to the item, so this is looked up every time.
+  private static func programs(of items: [LaunchItem]) -> [String: FileStamp] {
+    var programs: [String: FileStamp] = [:]
+    for item in items where !item.isApple {
+      for path in [item.program, item.script].compactMap(\.self) {
+        programs[path] = FileStamp(path: path)
+      }
+    }
+    return programs
   }
 
   // MARK: The folders
@@ -103,10 +117,16 @@ public final class LaunchdItems: LaunchItemSource {
         isSystemWide: true),
       Place(path: root + "/System/Library/LaunchAgents", isApple: true),
       Place(path: root + "/Library/Apple/System/Library/LaunchAgents", isApple: true),
-      Place(path: root + "/Library/LaunchDaemons", isSystemWide: true),
     ]
-      + applications.map { Place(path: $0 + "/Contents/Library/LaunchAgents", application: $0) }
+      + applications.flatMap {
+        [
+          Place(
+            path: $0 + "/Contents/Library/LaunchDaemons", isSystemWide: true, application: $0),
+          Place(path: $0 + "/Contents/Library/LaunchAgents", application: $0),
+        ]
+      }
       + [
+        Place(path: root + "/Library/LaunchDaemons", isSystemWide: true),
         Place(path: root + "/Library/LaunchAgents"),
         Place(path: home + "/Library/LaunchAgents"),
       ]
@@ -132,7 +152,7 @@ public final class LaunchdItems: LaunchItemSource {
           let path = place.path + "/" + name
           guard let stamp = FileStamp(path: path) else { continue }
           if contents.files[name]?.stamp != stamp {
-            contents.files[name] = (stamp, file(at: path, in: place))
+            contents.files[name] = (stamp, file(at: path, stamp, in: place))
           }
           if let file = contents.files[name]?.file { files.append(file) }
         }
@@ -147,7 +167,7 @@ public final class LaunchdItems: LaunchItemSource {
 
   /// The item a property list describes. The arguments in it can hold anything, passwords
   /// included, so they are looked at here and go nowhere.
-  private func file(at path: String, in place: Place) -> File? {
+  private func file(at path: String, _ stamp: FileStamp, in place: Place) -> File? {
     guard let data = FileManager.default.contents(atPath: path),
       let fields = try? PropertyListSerialization.propertyList(from: data, format: nil)
         as? [String: Any],
@@ -174,10 +194,20 @@ public final class LaunchdItems: LaunchItemSource {
       hasSchedule: Self.hasSchedule(fields["StartCalendarInterval"]),
       isApple: place.isApple,
       isSystemWide: place.isSystemWide,
-      fetchesOrDecodes: command.fetchesOrDecodes)
+      fetchesOrDecodes: command.fetchesOrDecodes,
+      stamp: stamp,
+      changedAt: place.isApple ? nil : Self.changedAt(path))
     // macOS does not tell the names of accounts apart by their case.
     let owner = fields["UserName"] as? String
     return File(item: item, isOfPerson: owner?.lowercased() == user.lowercased())
+  }
+
+  /// When a file came to where it is, or when something about it was changed there for the last
+  /// time. The other times of a file come with it when it is copied or unpacked.
+  private static func changedAt(_ path: String) -> Date? {
+    let values = try? URL(fileURLWithPath: path).resourceValues(
+      forKeys: [.attributeModificationDateKey])
+    return values?.attributeModificationDate
   }
 
   private static func restart(_ fields: [String: Any]) -> LaunchItem.Restart {

@@ -142,8 +142,12 @@ struct ProcessProfileTests {
       Oddity(
         id: "1", kind: .unsigned, subject: "example", explanation: "", process: Rules.example.key),
       Oddity(
-        id: "2", kind: .newItem, subject: "Example", explanation: "", item: "com.example.sync"),
-      Oddity(id: "3", kind: .newItem, subject: "Other", explanation: "", item: "com.example.other"),
+        id: "2", kind: .newItem, subject: "Example", explanation: "",
+        item: "/Users/me/Library/LaunchAgents/com.example.sync.plist"),
+      // It has the same label and runs for the whole Mac.
+      Oddity(
+        id: "3", kind: .newItem, subject: "Other", explanation: "",
+        item: "/Library/LaunchDaemons/com.example.sync.plist"),
     ]
     let scene = Scene(
       processes: [Rules.example, .make(201, parent: 200, path: "/opt/bin/worker")],

@@ -81,4 +81,11 @@ public struct Sample: Sendable {
   }
 
   public var takenAt: Date { observation.snapshot.takenAt }
+
+  /// What a person may want to look at. `facts` tells the same about each process of a program,
+  /// and here it is once.
+  public var oddities: [Oddity] {
+    var seen: Set<Oddity.ID> = []
+    return facts.oddities.filter { seen.insert($0.id).inserted }
+  }
 }

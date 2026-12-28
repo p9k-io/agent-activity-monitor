@@ -20,10 +20,13 @@ public struct CodeSignature: Sendable, Equatable {
   /// What the program calls itself in it, for example `com.example.sync`. Anybody can sign with
   /// any identifier, so it is worth as much as the signer.
   public let identifier: String?
+  /// The file that was read. Nil when nobody could read it.
+  public let file: FileStamp?
 
-  public init(signer: CodeSigner, identifier: String?) {
+  public init(signer: CodeSigner, identifier: String?, file: FileStamp? = nil) {
     self.signer = signer
     self.identifier = identifier
+    self.file = file
   }
 }
 

@@ -31,6 +31,8 @@ struct SampleBuilder {
   private var signed: [String: CodeSignature] = [:]
   /// The processes of that look, each with its program.
   private var signedFor: [ProcessRecord.Key: String] = [:]
+  /// The programs of that look whose files nobody had read by then.
+  private(set) var unread: [String] = []
   /// What tells whether the processes a Cleanup rule watches are at rest, at the latest look.
   private(set) var stillnessSigns: StillnessSigns?
 
@@ -84,14 +86,33 @@ struct SampleBuilder {
     for process in snapshot.processes where signedFor[process.key] != process.executablePath {
       started.insert(process.executablePath)
     }
+    let programs = snapshot.programs
     var known: [String: CodeSignature] = [:]
-    for path in snapshot.programs {
+    for path in programs {
       known[path] = (started.contains(path) ? nil : signed[path]) ?? signatures.known(path)
     }
     signed = known
+    unread = programs.filter { known[$0] == nil }
     signedFor = Dictionary(
       snapshot.processes.map { ($0.key, $0.executablePath) }, uniquingKeysWith: { $1 })
     return known
+  }
+
+  /// Who signed the program of a process, as far as the latest look that asked for it knew. Nil for
+  /// one that has started since: another file may lie there by now.
+  func signature(of process: ProcessRecord) -> CodeSignature? {
+    let path = process.executablePath
+    return signedFor[process.key] == path ? signed[path] : nil
+  }
+
+  /// What is odd about the programs and the background items of a look.
+  func oddities(
+    in reading: Reading, launch: LaunchState?, index: AttributionIndex, history: OddityHistory,
+    signature: (ProcessRecord) -> CodeSignature?
+  ) -> [Oddity] {
+    OddityRules(catalog: catalog, projects: observer.projects).judge(
+      reading, launch: launch, index: index, history: history, now: reading.snapshot.takenAt,
+      signature: signature)
   }
 
   /// - Parameter load: What the whole Mac did since the look before.

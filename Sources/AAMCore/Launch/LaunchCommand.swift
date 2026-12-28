@@ -34,23 +34,31 @@ public struct LaunchCommand {
     return CommandShape(process).reading.script?.path
   }
 
-  /// Whether it fetches something from the internet, or unpacks or puts together what it runs. Few
-  /// programs that a person installed on purpose start like that.
+  /// Whether it fetches something from the internet or decodes something. Few programs that a person
+  /// installed on purpose start like that.
   public var fetchesOrDecodes: Bool {
     // A shell takes a whole script as one argument, so where an argument ends says nothing.
     let text = words.joined(separator: " ")
     guard Self.telling.contains(where: text.containsBytes(of:)) else { return false }
     return text.split { "|;&()`\n".contains($0) }.contains { command in
+      let arguments = command.split { " \t\"'\\$={}<>".contains($0) }.map(String.init)
       // The program of a command may be written with its path, but an address is no path.
-      let words = Set(
-        command.split { " \t\"'\\$={}<>".contains($0) }.map(String.init)
-          .filter { !$0.contains("://") }.map(\.lastComponent))
-      return !words.isDisjoint(with: ["curl", "wget", "eval"])
+      let words = Set(arguments.filter { !$0.contains("://") }.map(\.lastComponent))
+      return !words.isDisjoint(with: ["curl", "wget"]) && !Self.asksOnlyThisMac(arguments)
         || words.contains("base64") && !words.isDisjoint(with: ["-d", "-D", "--decode"])
         || words.isSuperset(of: ["osascript", "-e"]) && text.containsBytes(of: "http")
     }
   }
 
+  /// Whether every address in it is one of this Mac. Many a server is asked for something like that
+  /// again and again, and nothing is downloaded.
+  private static func asksOnlyThisMac(_ arguments: [String]) -> Bool {
+    let own = /(\w+:\/\/)?([^\/@]*@)?(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])([:\/?#].*)?/
+    let areOwn = arguments.map { $0.wholeMatch(of: own) != nil }
+    return areOwn.contains(true)
+      && !zip(arguments, areOwn).contains { $0.contains("://") && !$1 }
+  }
+
   /// Without one of these in it, a command line need not be taken apart.
-  private static let telling = ["curl", "wget", "eval", "base64", "osascript"]
+  private static let telling = ["curl", "wget", "base64", "osascript"]
 }

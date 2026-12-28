@@ -115,9 +115,11 @@ public struct Monitor: Sendable {
   ///   - interval: How long to measure, in seconds.
   ///   - patience: How much longer to go on when the kernel has not counted on by then, in
   ///     seconds. Without that there is no telling what the whole Mac did.
+  ///   - pid: The process somebody asks about. Who signed its program is found out, so that
+  ///     everything odd about it is known. With `.signatures` that is known of all.
   public func sample(
     over interval: TimeInterval, waitingForMachine patience: TimeInterval = 0,
-    detail: SampleDetail = []
+    detail: SampleDetail = [], signatureOf pid: Int32? = nil
   ) -> Sample {
     var builder = SampleBuilder(
       observer: observer, sockets: sockets, stillness: stillness, signatures: signatures,
@@ -153,9 +155,15 @@ public struct Monitor: Sendable {
     }
     if detail.contains(.signatures), let signatures {
       for path in snapshot.programs { facts.signatures[path] = signatures.read(path) }
+    } else if let process = snapshot.processes.first(where: { $0.pid == pid }) {
+      facts.signatures[process.executablePath] = signature(of: process)
     }
     // After the processes, so that none of them is younger than the answer.
     facts.launch = launchItems?.state()
+    facts.oddities = builder.oddities(
+      in: after.observation, launch: facts.launch, index: AttributionIndex(memory: after.memory),
+      history: store?.oddityHistory() ?? OddityHistory()
+    ) { facts.signatures[$0.executablePath] }
     return builder.sample(from: after, facts: facts, load: load, detail: detail).sample
   }
 

@@ -110,6 +110,7 @@ struct ProfileRow: Encodable {
   let backgroundItem: BackgroundItem?
   let isSlowed: Bool
   let isKept: Bool
+  /// Without `signedBy`, what is odd about the signature is not in here.
   let oddities: [Odd]
   /// What uses the virtual machine right now, when it is one.
   let commands: [Command]

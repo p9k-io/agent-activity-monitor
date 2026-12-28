@@ -25,7 +25,9 @@ public final class CodeSignatures: SignatureSource {
     // Before the file, so that a change meanwhile is noticed the next time.
     guard let stamp = Self.stamp(of: path) else { return Self.unreadable }
     if let known = answer(for: path, stamp) { return known }
-    let signature = Self.signature(of: path)
+    let (signer, identifier) = Self.signer(of: path)
+    let signature = CodeSignature(
+      signer: signer, identifier: identifier, file: signer == .unreadable ? nil : stamp)
     answers.withLock { answers in
       // Rare enough not to choose which ones to keep.
       if answers.count >= limit { answers.removeAll() }
@@ -46,19 +48,17 @@ public final class CodeSignatures: SignatureSource {
 
   // MARK: Reading
 
-  private static func signature(of path: String) -> CodeSignature {
+  private static func signer(of path: String) -> (signer: CodeSigner, identifier: String?) {
     var found: SecStaticCode?
     let status = SecStaticCodeCreateWithPath(URL(fileURLWithPath: path) as CFURL, [], &found)
     guard status == errSecSuccess, let code = found else {
-      return CodeSignature(signer: signer(refusedWith: status), identifier: nil)
+      return (signer(refusedWith: status), nil)
     }
     var information: CFDictionary?
     SecCodeCopySigningInformation(
       code, SecCSFlags(rawValue: kSecCSSigningInformation), &information)
     let fields = information as? [String: Any] ?? [:]
-    return CodeSignature(
-      signer: signer(of: code, fields),
-      identifier: fields[kSecCodeInfoIdentifier as String] as? String)
+    return (signer(of: code, fields), fields[kSecCodeInfoIdentifier as String] as? String)
   }
 
   private static func signer(of code: SecStaticCode, _ fields: [String: Any]) -> CodeSigner {

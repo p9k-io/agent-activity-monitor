@@ -41,19 +41,23 @@ struct SamplerDetailTests {
     let sockets = DeclaredSockets(foreign: [])
     let signatures = DeclaredSignatures()
     let sampler = sampler(
-      looks(at: 0, 10), sockets: sockets, stillness: DeclaredStillness(keepAwake: [100]),
+      looks(at: 0, 10, 20), sockets: sockets, stillness: DeclaredStillness(keepAwake: [100]),
       signatures: signatures)
 
-    _ = await sampler.tick()
-    await sampler.settle()
+    // Once an hour the app itself wants to know who signed the programs.
+    for _ in 1...2 {
+      _ = await sampler.tick()
+      await sampler.settle()
+    }
+    let timesAsked = signatures.timesAsked
     let sample = await sampler.tick()
 
     #expect(sample.facts == MachineFacts())
     #expect(sample.profiles.isEmpty)
     #expect(sockets.tables.isEmpty)
     #expect(sockets.foreignQuestions.isEmpty)
-    #expect(signatures.read.isEmpty)
-    #expect(signatures.timesAsked == 0)
+    #expect(signatures.read.count == Self.mac.count)
+    #expect(signatures.timesAsked == timesAsked)
   }
 
   @Test func `sockets come from the processes of the person, with who keeps the Mac awake`() async {

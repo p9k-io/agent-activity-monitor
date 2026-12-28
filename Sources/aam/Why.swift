@@ -38,9 +38,8 @@ struct WhyReport: Encodable {
   init?(pid: Int32, in monitor: Monitor, over interval: TimeInterval = 1) {
     // Who is connected to it, whether it keeps the Mac awake and whether a virtual machine may run
     // in it come with the sockets. A Verdict without them would not be the one the app shows.
-    let sample = monitor.sample(over: interval, detail: [.sockets, .profiles])
-    guard var profile = sample.profiles.first(where: { $0.process.pid == pid }) else { return nil }
-    profile.signature = monitor.signature(of: profile.process)
+    let sample = monitor.sample(over: interval, detail: [.sockets, .profiles], signatureOf: pid)
+    guard let profile = sample.profiles.first(where: { $0.process.pid == pid }) else { return nil }
     row = ProfileRow(profile, names: ProfileRow.names(of: sample.profiles))
 
     let facts =

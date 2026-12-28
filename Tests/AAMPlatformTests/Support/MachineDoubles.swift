@@ -62,7 +62,8 @@ final class DeclaredMachineRights: MachineRightsSource {
   }
 }
 
-/// Every program is signed by whoever built it, which is known only after its file was read.
+/// Who signed which program, as a test declares it. All others are signed by whoever built them. It
+/// is known only after the file was read.
 final class DeclaredSignatures: SignatureSource {
   static let signature = CodeSignature(signer: .localOnly, identifier: "example")
 
@@ -72,7 +73,12 @@ final class DeclaredSignatures: SignatureSource {
     var timesAsked = 0
   }
 
+  private let declared: [String: CodeSignature]
   private let files = Mutex(Files())
+
+  init(_ declared: [String: CodeSignature] = [:]) {
+    self.declared = declared
+  }
 
   /// The files that were read, in that order.
   var read: [String] { files.withLock { $0.read } }
@@ -87,7 +93,7 @@ final class DeclaredSignatures: SignatureSource {
   func known(_ path: String) -> CodeSignature? {
     files.withLock { files in
       files.timesAsked += 1
-      return files.known.contains(path) ? Self.signature : nil
+      return files.known.contains(path) ? signature(of: path) : nil
     }
   }
 
@@ -96,8 +102,10 @@ final class DeclaredSignatures: SignatureSource {
       files.read.append(path)
       files.known.insert(path)
     }
-    return Self.signature
+    return signature(of: path)
   }
+
+  private func signature(of path: String) -> CodeSignature { declared[path] ?? Self.signature }
 }
 
 /// A launchd that hangs until a test lets it answer. It gives up after a while, so that nobody who

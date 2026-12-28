@@ -24,12 +24,13 @@ public struct Oddity: Sendable, Equatable, Identifiable {
   public let subject: String
   public let explanation: String
   public let process: ProcessRecord.Key?
-  /// The label of the background item.
-  public let item: String?
+  /// The background item it is about. A label would not tell which one: launchd can run one for
+  /// the person and another one for the whole Mac under the same.
+  public let item: LaunchItem.ID?
 
   public init(
     id: String, kind: Kind, subject: String, explanation: String,
-    process: ProcessRecord.Key? = nil, item: String? = nil
+    process: ProcessRecord.Key? = nil, item: LaunchItem.ID? = nil
   ) {
     self.id = id
     self.kind = kind

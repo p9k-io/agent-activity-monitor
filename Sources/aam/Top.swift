@@ -11,6 +11,10 @@ struct Top: ParsableCommand {
       A row is a Session, an application or a program with all its processes. CPU use is in \
       percent of one core, so 400 is four cores that do nothing else. What no program accounts for \
       has a row of its own: programs that started and ended while it measured, and macOS itself.
+
+      JSON has every process as well. This command does not read who signed the programs, because \
+      that takes seconds, so what is odd about a signature is missing there. aam why tells it \
+      about one process.
       """)
 
   @OptionGroup var output: OutputOptions

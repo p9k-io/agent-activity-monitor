@@ -122,6 +122,15 @@ struct ProgramCatalogTests {
           + "com.apple.WebKit.Model.Development", [], "Playwright browser", "helper"
       ),
       (playwright + "ffmpeg-1011/ffmpeg-mac", [], "ffmpeg-mac", nil),
+      // Playwright keeps its browsers wherever a person tells it to.
+      (
+        "/work/browsers/webkit-2200/com.apple.WebKit.GPU.xpc/Contents/MacOS/"
+          + "com.apple.WebKit.GPU.Development", [], "Playwright browser", "graphics"
+      ),
+      (
+        "/work/browsers/firefox-1490/firefox/Nightly.app/Contents/MacOS/firefox", [],
+        "Playwright browser", nil
+      ),
     ] as [(String, [String], String, String?)])
   func `the browser of a test tool is told apart from one a person opened`(
     path: String, arguments: [String], name: String, part: String?

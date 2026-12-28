@@ -13,6 +13,12 @@ public enum SystemPlaces {
     rules: ProcessClassifier.standard.rules.filter {
       [.virtualMachine, .browserContent, .simulator].contains($0.kind)
     })
+  /// What Playwright unpacks into the folder of each of its browsers.
+  private static let browsersOfPlaywright: [Substring: [String]] = [
+    "chromium": ["chrome-mac", "chrome-headless-shell-mac"],
+    "firefox": ["firefox/Nightly.app/"],
+    "webkit": ["Playwright.app/", "com.apple.WebKit."],
+  ]
   /// They stay behind when an application crashes, and must not be taken for it then.
   private static let crashWatchers: Set<String> = ["crashpad_handler", "chrome_crashpad_handler"]
 
@@ -35,6 +41,24 @@ public enum SystemPlaces {
   /// Whether the file is a browser that a test tool downloaded for itself.
   public static func isTestBrowser(_ path: String) -> Bool {
     path.containsBytes(of: "/ms-playwright/") || path.containsBytes(of: "/puppeteer/")
+      || isBrowserOfPlaywright(path)
+  }
+
+  /// Whether the file is in a folder that Playwright made for one of its browsers.
+  ///
+  /// A person can have it keep them anywhere. Their folders are called by the name and the revision
+  /// of the browser everywhere, such as `webkit-2215`. A person can call a folder like that too, so
+  /// what lies in it has to be what Playwright puts there.
+  private static func isBrowserOfPlaywright(_ path: String) -> Bool {
+    let parts = path.split(separator: "/")
+    return parts.indices.dropLast().contains { index in
+      let name = parts[index].split(separator: "-", omittingEmptySubsequences: false)
+      // One that was made for a single version of macOS says so: `webkit_mac14_arm64_special`.
+      guard name.count == 2, let contents = browsersOfPlaywright[name[0].prefix { $0 != "_" }],
+        name[1].count >= 4, name[1].allSatisfy(\.isNumber)
+      else { return false }
+      return contents.contains(where: path[parts[index + 1].startIndex...].hasPrefix)
+    }
   }
 
   /// The path of the application a file is part of: the outermost bundle around it.

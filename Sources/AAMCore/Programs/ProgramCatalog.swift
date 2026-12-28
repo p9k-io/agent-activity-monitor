@@ -170,7 +170,7 @@ public struct ProgramCatalog: Sendable {
 
   /// Nearly everything a person has lies in the home folder, so a Session that works right there
   /// says nothing about a program below it.
-  private static func isTooWide(_ project: Project) -> Bool {
+  static func isTooWide(_ project: Project) -> Bool {
     let parts = project.root.split(separator: "/")
     return parts.count <= 2 && parts.first.map { $0 == "Users" } ?? true
   }
@@ -327,7 +327,7 @@ extension ProgramCatalog {
     // Other tools of the test lie there too, such as the one that records videos.
     guard SystemPlaces.isTestBrowser(path),
       [".app/Contents/", ".xpc/Contents/", "headless"].contains(where: path.contains),
-      let entry = programs[path.contains("/ms-playwright/") ? "ms-playwright" : "puppeteer"]?.first
+      let entry = programs[path.contains("/puppeteer/") ? "puppeteer" : "ms-playwright"]?.first
     else { return nil }
     return Identity(entry, part: Role(of: process)?.rawValue)
   }

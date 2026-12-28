@@ -66,6 +66,7 @@ public actor Sampler {
   private var activityWatch = ActivityWatch()
   private(set) var builder: SampleBuilder
   var cleanup = AutomaticCleanup()
+  var oddities = OddityMemory()
   var history = HistoryRecorder()
   var programHistory = ProgramHistory()
   private var ticks = 0
@@ -156,6 +157,7 @@ public actor Sampler {
     ticks += 1
 
     let snapshot = source.snapshot(refreshingOtherUsers: refreshing)
+    let detail = detail.union(oddityDetail(at: snapshot.awake))
     let now = snapshot.takenAt
     // Right after the processes, so that everything is about the same moment.
     let load = measureMachine()
@@ -188,6 +190,7 @@ public actor Sampler {
         try? store?.prune(before: limit)
         try? store?.pruneCleanup(before: limit, running: Set(snapshot.processes.map(\.key)))
         memory.forget(sessionsEndedBefore: limit)
+        forgetItems()
       }
     }
 
@@ -198,6 +201,7 @@ public actor Sampler {
     }
     facts.foreign = foreign
     facts.launch = launch
+    facts.oddities = findOddities(in: observation, index: index)
     let kept = try? store?.kept(in: snapshot)
     facts.kept = kept ?? []
     let look = Look(
@@ -243,18 +247,18 @@ public actor Sampler {
       let own = snapshot.pids(of: ownUser, toldBy: sample.facts.sockets)
       start(.foreignPorts) { await $0.readForeignPorts(besides: own) }
     }
-    if detail.contains(.signatures) {
-      let unread = snapshot.programs.filter { sample.facts.signatures[$0] == nil }
-        .prefix(Self.filesPerLook)
-      if !unread.isEmpty { start(.signatures) { await $0.readSignatures(of: unread) } }
+    if detail.contains(.signatures), !builder.unread.isEmpty {
+      let unread = builder.unread.prefix(Self.filesPerLook)
+      start(.signatures) { await $0.readSignatures(of: unread) }
     }
   }
 
   /// Asks launchd what it runs. When it gives no answer the last one stays. Without it, whatever
   /// launchd runs would look like something that was left behind.
   func readLaunchItems() async {
-    guard let launchItems else { return }
-    launch = await Self.aside { launchItems.state() } ?? launch
+    guard let launchItems, let answer = await Self.aside({ launchItems.state() }) else { return }
+    launch = answer
+    follow(answer)
   }
 
   private func readForeignPorts(besides own: Set<Int32>) async {

@@ -6,6 +6,7 @@
 #   3. No source outside that module changes how fast a process runs.
 #   4. launchd, which can end and restart processes as well, is only asked what it runs.
 #   5. Nothing the command line tool is built from depends on that module.
+# And nothing leaves this Mac: only the module that looks for updates uses the network.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -60,6 +61,18 @@ launchd=$(
 if [ -n "$launchd" ]; then
   echo "launchctl may be run only in Sources/AAMPlatform/Launch, and only to list:"
   echo "$launchd"
+  failed=1
+fi
+
+# A comment may name them: this app tells what others use the network for.
+network=$(
+  grep -rnE '(^|[^[:alnum:]_])(URLSession|NWConnection|CFSocket|getaddrinfo)|import[[:space:]]+((struct|class|enum|protocol|func|var|let|typealias)[[:space:]]+)?Network([^[:alnum:]_]|$)' \
+    Sources App/Sources \
+    | grep -vE -e '^Sources/AAMUpdates/' -e '^[^:]+:[0-9]+:[[:space:]]*//' || true
+)
+if [ -n "$network" ]; then
+  echo "Only Sources/AAMUpdates may use the network:"
+  echo "$network"
   failed=1
 fi
 

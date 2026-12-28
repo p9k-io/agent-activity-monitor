@@ -58,7 +58,7 @@ struct SamplerLaunchTests {
       tool: ToolRunner(
         URL(fileURLWithPath: "/usr/bin/printf"),
         arguments: ["PID\\tStatus\\tLabel\\n-\\t0\\tcom.example.other\\n"]),
-      systemJobs: { labels })
+      systemJobs: { LaunchState.Domain(labelByPID: labels) })
     // launchd is asked right now, so this has to be about the last hours.
     let start = Date.now.addingTimeInterval(-4 * Self.hour)
     let before = start.timeIntervalSince(epoch) - Self.hour

@@ -19,13 +19,14 @@ struct LaunchdItemsTests {
 
   private func items(
     _ script: String = "cat output", limit: Duration = .seconds(4),
-    forWholeMac labels: [Int32: String]? = [:]
+    forWholeMac labels: [Int32: String]? = [:], ended lastExit: [String: Int32] = [:]
   ) throws -> LaunchdItems {
     let tool = try disk.file("bin/launchctl", "#!/bin/sh\ncd \"$(dirname \"$0\")\"\n\(script)\n")
     try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: tool.path)
     return LaunchdItems(
       root: disk.url, home: disk.url.appending(path: "Users/me"), user: "me",
-      tool: ToolRunner(tool, arguments: ["list"], limit: limit), systemJobs: { labels })
+      tool: ToolRunner(tool, arguments: ["list"], limit: limit),
+      systemJobs: { labels.map { LaunchState.Domain(labelByPID: $0, lastExit: lastExit) } })
   }
 
   /// Writes a property list that has these fields.
@@ -146,6 +147,7 @@ struct LaunchdItemsTests {
     ("Library/LaunchAgents", false, false),
     ("Library/LaunchDaemons", false, true),
     ("Applications/Example.app/Contents/Library/LaunchAgents", false, false),
+    ("Applications/Example.app/Contents/Library/LaunchDaemons", false, true),
     ("System/Library/LaunchAgents", true, false),
     ("System/Library/LaunchDaemons", true, true),
     ("Library/Apple/System/Library/LaunchAgents", true, false),
@@ -186,12 +188,14 @@ struct LaunchdItemsTests {
     #expect(try items(forWholeMac: nil).state()?.hasDaemonOfPerson == isOfPerson)
   }
 
-  @Test func `an application says where in it the program lies`() throws {
+  @Test(arguments: ["LaunchAgents", "LaunchDaemons"])
+  func `an application says where in it the program lies`(folder: String) throws {
     try write(
-      "Applications/Example.app/Contents/Library/LaunchAgents/sync.plist",
+      "Applications/Example.app/Contents/Library/\(folder)/sync.plist",
       "<key>BundleProgram</key><string>Contents/MacOS/sync</string>", label: "com.example.sync")
 
-    let item = try items().state()?.person.items["com.example.sync"]
+    let state = try #require(try items().state())
+    let item = (state.person.items.merging(state.system?.items ?? [:]) { $1 })["com.example.sync"]
 
     #expect(item?.program == disk.url.path + "/Applications/Example.app/Contents/MacOS/sync")
   }
@@ -231,6 +235,25 @@ struct LaunchdItemsTests {
     // What runs for the person and what runs for the whole Mac do not get in each other's way.
     #expect(state?.person.items["com.apple.example"]?.file == agent.path)
     #expect(state?.system?.items["com.apple.example"]?.file == daemon.path)
+  }
+
+  @Test func `a daemon somebody installed counts before one that an application brings along`()
+    throws
+  {
+    let brought = "Applications/Example.app/Contents/Library/LaunchDaemons/api.plist"
+    let first = try write(brought, "", label: "com.apple.example")
+    try write("System/Library/LaunchDaemons/a.plist", "", label: "com.apple.example")
+    #expect(try items().state()?.system?.items["com.apple.example"]?.file == first.path)
+
+    let second = try write("Library/LaunchDaemons/a.plist", "", label: "com.apple.example")
+    #expect(try items().state()?.system?.items["com.apple.example"]?.file == second.path)
+  }
+
+  @Test func `how a daemon ended the last time comes with what runs for the whole Mac`() throws {
+    let state = try items(forWholeMac: [:], ended: ["com.example.api": 1]).state()
+
+    #expect(state?.system?.lastExit == ["com.example.api": 1])
+    #expect(state?.person.lastExit == ["com.example.sync": 0, "com.example.broken": 78])
   }
 
   @Test func `launchd is asked what runs for the whole Mac, and may not say so`() throws {
@@ -276,6 +299,51 @@ struct LaunchdItemsTests {
 
     try FileManager.default.removeItem(at: file)
     #expect(items.state()?.person.items.keys.sorted() == ["com.example.other"])
+  }
+
+  /// The time of a file that was copied can be years old. When it came here is written nowhere but
+  /// in the time its entry was changed.
+  @Test func `an item tells what its file is like, and since when it has been there`() throws {
+    let start = Date.now
+    let file = try write(Self.agents + "sync.plist", "", label: "com.example.sync")
+    try FileManager.default.setAttributes([.modificationDate: epoch], ofItemAtPath: file.path)
+
+    let item = try #require(try items().state()?.person.items["com.example.sync"])
+
+    #expect(item.stamp == FileStamp(path: file.path))
+    #expect(item.stamp?.modifiedAt == epoch)
+    // The clock of the disk is a little behind.
+    #expect(try (start - 1...Date.now).contains(#require(item.changedAt)))
+  }
+
+  @Test func `the program and the script of an item are known as they are now`() throws {
+    let program = try disk.file("bin/zsh", "one")
+    let script = try disk.file("bin/sync.sh", "one")
+    let arguments = """
+      <key>ProgramArguments</key><array>
+        <string>\(program.path)</string><string>\(script.path)</string>
+      </array>
+      """
+    try write(Self.agents + "sync.plist", arguments, label: "com.example.sync")
+    try write(
+      Self.agents + "gone.plist", "<key>Program</key><string>/work/bin/gone</string>",
+      label: "com.example.gone")
+    let ofApple = try disk.file("usr/bin/example", "one")
+    try write(
+      "System/Library/LaunchAgents/a.plist",
+      "<key>Program</key><string>\(ofApple.path)</string>", label: "com.apple.example")
+    let items = try items()
+
+    let before = try #require(items.state()).programs
+    #expect(Set(before.keys) == [program.path, script.path])
+    #expect(before[script.path] == FileStamp(path: script.path))
+
+    // Nothing has changed about the item, only about what it runs.
+    try disk.file("bin/sync.sh", "another one")
+    let after = try #require(items.state()).programs
+    #expect(after[script.path] == FileStamp(path: script.path))
+    #expect(after[script.path] != before[script.path])
+    #expect(after[program.path] == before[program.path])
   }
 
   // MARK: No answer

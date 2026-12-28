@@ -92,6 +92,59 @@ struct SystemPlacesTests {
     #expect(SystemPlaces.application(of: path) == nil)
   }
 
+  /// A person can have Playwright keep its browsers in any folder, or beside itself.
+  @Test(arguments: [
+    "/work/browsers/webkit-2215/Playwright.app/Contents/MacOS/Playwright",
+    "/work/storefront/node_modules/playwright-core/.local-browsers/webkit-2215/"
+      + "com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent.Development",
+    // Made for one version of macOS.
+    "/work/browsers/webkit_mac14_arm64_special-2140/Playwright.app/Contents/MacOS/Playwright",
+    "/work/browsers/firefox-1490/firefox/Nightly.app/Contents/MacOS/firefox",
+    "/work/browsers/chromium-1200/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/"
+      + "Google Chrome for Testing",
+    "/work/browsers/chromium_tip_of_tree-1345/chrome-mac/Chromium.app/Contents/MacOS/Chromium",
+    "/work/browsers/chromium_headless_shell-1200/chrome-headless-shell-mac-arm64/"
+      + "chrome-headless-shell",
+  ])
+  func `a browser of Playwright is known by its folder, wherever that lies`(path: String) {
+    #expect(SystemPlaces.isTestBrowser(path))
+    #expect(SystemPlaces.application(of: path) == nil)
+  }
+
+  @Test(
+    arguments: [
+      // A version, and a number as long as a revision, on what a person has put there.
+      ("/Users/me/Applications/firefox-140/Firefox.app", "/Contents/MacOS/firefox"),
+      ("/Users/me/Applications/firefox-140.0.4/Firefox.app", "/Contents/MacOS/firefox"),
+      ("/Users/me/Applications/firefox-1490/Firefox.app", "/Contents/MacOS/firefox"),
+      ("/Users/me/Applications/chromium-1200/Chromium.app", "/Contents/MacOS/Chromium"),
+      ("/Applications/Example-1200/Example.app", "/Contents/MacOS/Example"),
+      // Nearly the name of one.
+      ("/work/my-chromium-1200/chrome-mac/Chromium.app", "/Contents/MacOS/Chromium"),
+      ("/work/chromium/1200/chrome-mac/Chromium.app", "/Contents/MacOS/Chromium"),
+      ("/work/chromium-1200b/chrome-mac/Chromium.app", "/Contents/MacOS/Chromium"),
+      ("/work/chromiumed-1200/chrome-mac/Chromium.app", "/Contents/MacOS/Chromium"),
+      ("/work/webkit-nightly/Playwright.app", "/Contents/MacOS/Playwright"),
+      ("/work/webkit-122/Playwright.app", "/Contents/MacOS/Playwright"),
+    ])
+  func `an application in a folder with a version in its name stays an application`(
+    application: String, rest: String
+  ) {
+    #expect(!SystemPlaces.isTestBrowser(application + rest))
+    #expect(SystemPlaces.application(of: application + rest) == application)
+  }
+
+  @Test(arguments: [
+    // Projects that are called like it, and the folder itself.
+    "/work/webkit-2215/build/tool", "/work/firefox-1490/node_modules/.bin/vite",
+    "/work/browsers/webkit-2215", "/work/browsers/chromium-1200/",
+    // What Playwright records videos with is no browser.
+    "/work/browsers/ffmpeg-1011/ffmpeg-mac",
+  ])
+  func `what only lies in a folder of that name is no browser`(path: String) {
+    #expect(!SystemPlaces.isTestBrowser(path))
+  }
+
   @Test func `an installed browser is not one of a test tool`() {
     #expect(
       !SystemPlaces.isTestBrowser(

@@ -35,7 +35,9 @@ struct CodeSignaturesTests {
 
   @Test func `a program of macOS is signed by Apple`() {
     #expect(
-      signatures.read("/bin/ls") == CodeSignature(signer: .apple, identifier: "com.apple.ls"))
+      signatures.read("/bin/ls")
+        == CodeSignature(
+          signer: .apple, identifier: "com.apple.ls", file: FileStamp(path: "/bin/ls")))
   }
 
   @Test func `nobody vouches for a program that was built on this Mac`() {
@@ -55,6 +57,9 @@ struct CodeSignaturesTests {
     let damaged = signatures.read(copy.path)
     #expect(damaged.signer == .invalid(status: errSecCSSignatureFailed))
     #expect(damaged.identifier == sound.identifier)
+    // Whoever has something to say about the file can tell it from the one before.
+    #expect(damaged.file == FileStamp(path: copy.path))
+    #expect(damaged.file != sound.file)
   }
 
   @Test func `a certificate anybody can make tells nothing, whatever name is on it`() throws {
@@ -64,14 +69,16 @@ struct CodeSignaturesTests {
 
     #expect(
       signatures.read(file.path)
-        == CodeSignature(signer: .localOnly, identifier: "com.example.forged"))
+        == CodeSignature(
+          signer: .localOnly, identifier: "com.example.forged", file: FileStamp(path: file.path)))
   }
 
   @Test func `a script is not signed`() throws {
     let script = try folder.file("run", "#!/bin/sh\n")
 
     #expect(
-      signatures.read(script.path) == CodeSignature(signer: .unsigned, identifier: nil))
+      signatures.read(script.path)
+        == CodeSignature(signer: .unsigned, identifier: nil, file: FileStamp(path: script.path)))
   }
 
   @Test func `of a file nobody can read nobody can tell`() throws {

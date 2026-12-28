@@ -34,16 +34,23 @@ public struct LaunchItem: Sendable, Equatable, Identifiable {
   public let isSystemWide: Bool
   /// Whether its command line fetches something from the internet or unpacks something.
   public let fetchesOrDecodes: Bool
+  /// The property list as it was when it was read.
+  public let stamp: FileStamp?
+  /// When the property list was put where it is, or changed there for the last time.
+  public let changedAt: Date?
 
   /// The same label can stand for something else in another folder.
   public var id: String { file }
+  /// Whether an application brought it along. It is up to the person then to switch it on.
+  var isInApplication: Bool { SystemPlaces.application(of: file) != nil }
   /// Whether it starts, does its work and ends again, over and over.
   var isScheduled: Bool { everySeconds != nil || hasSchedule }
 
   public init(
     label: String, file: String, program: String?, script: String? = nil,
     restart: Restart = .never, everySeconds: Int? = nil, hasSchedule: Bool = false,
-    isApple: Bool = false, isSystemWide: Bool = false, fetchesOrDecodes: Bool = false
+    isApple: Bool = false, isSystemWide: Bool = false, fetchesOrDecodes: Bool = false,
+    stamp: FileStamp? = nil, changedAt: Date? = nil
   ) {
     self.label = label
     self.file = file
@@ -55,6 +62,8 @@ public struct LaunchItem: Sendable, Equatable, Identifiable {
     self.isApple = isApple
     self.isSystemWide = isSystemWide
     self.fetchesOrDecodes = fetchesOrDecodes
+    self.stamp = stamp
+    self.changedAt = changedAt
   }
 
   /// The command that ends the item and keeps it from starting again. A person copies it into a
@@ -91,6 +100,17 @@ public struct LaunchState: Sendable, Equatable {
       self.lastExit = lastExit
       self.items = items
     }
+
+    /// The items that somebody has added to those of macOS.
+    public var added: [LaunchItem] { items.values.filter { !$0.isApple && isInUse($0) } }
+
+    /// Whether launchd has loaded an item. One it has not loaded never starts.
+    func hasLoaded(_ item: LaunchItem) -> Bool {
+      lastExit[item.label] != nil || labelByPID.values.contains(item.label)
+    }
+
+    /// Whether an item is more than a file.
+    func isInUse(_ item: LaunchItem) -> Bool { !item.isInApplication || hasLoaded(item) }
   }
 
   /// When launchd was asked. What it started later is not in the answer.
@@ -103,15 +123,19 @@ public struct LaunchState: Sendable, Equatable {
   /// Whether there is a file that has it run something for the whole Mac under the account of the
   /// person.
   public let hasDaemonOfPerson: Bool
+  /// The programs and the scripts of the items that did not come with macOS, by path, as far as
+  /// they are there.
+  public let programs: [String: FileStamp]
 
   public init(
     readAt: Date, person: Domain = Domain(), system: Domain? = Domain(),
-    hasDaemonOfPerson: Bool = false
+    hasDaemonOfPerson: Bool = false, programs: [String: FileStamp] = [:]
   ) {
     self.readAt = readAt
     self.person = person
     self.system = system
     self.hasDaemonOfPerson = hasDaemonOfPerson
+    self.programs = programs
   }
 
   /// The label launchd runs a process under. Nil for one that started after launchd was asked,
@@ -121,10 +145,18 @@ public struct LaunchState: Sendable, Equatable {
   /// The item launchd runs a process for. Nil as well when there is no file that describes it.
   public func item(of process: ProcessRecord) -> LaunchItem? { job(process)?.item }
 
+  /// The item with this identity, whichever domain it is in.
+  public func item(withID id: LaunchItem.ID) -> LaunchItem? {
+    domains.lazy.compactMap { domain in domain.items.values.first { $0.id == id } }.first
+  }
+
+  /// Those launchd has told something about.
+  var domains: [Domain] { [person, system].compactMap(\.self) }
+
   /// What launchd runs a process as.
   func job(_ process: ProcessRecord) -> (label: String, item: LaunchItem?)? {
     guard process.startedAt <= readAt else { return nil }
-    for domain in [person, system].compactMap(\.self) {
+    for domain in domains {
       if let label = domain.labelByPID[process.pid] { return (label, domain.items[label]) }
     }
     return nil

@@ -54,7 +54,7 @@ public struct ProcessProfiler {
   private func profile(of process: ProcessRecord) -> ProcessProfile {
     let judged = JudgedProcess(process, in: look, findings: findings)
     let facts = look.facts
-    let label = look.facts.launch?.label(of: process)
+    let item = facts.launch?.item(of: process)?.id
     return ProcessProfile(
       process: process,
       program: judged.program,
@@ -75,7 +75,7 @@ public struct ProcessProfiler {
       isSlowed: facts.slowed.contains(process.key),
       isKept: look.kept.contains(process.key),
       oddities: facts.oddities.filter {
-        $0.process == process.key || $0.item.map { $0 == label } == true
+        $0.process == process.key || $0.item != nil && $0.item == item
       },
       commands: commands(in: process))
   }
