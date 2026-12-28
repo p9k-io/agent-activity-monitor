@@ -45,16 +45,30 @@ struct NettopOutputTests {
       ])
   }
 
-  @Test func `a comma in the name of a program does not hide it`() {
+  /// A program may be called anything, and its name is printed as it is. Some of these pass for the
+  /// end of a row, for more columns, for a socket or for the time that a row begins with.
+  @Test(arguments: [
+    "Example, Inc", "a,,b", ",,,", "two\nlines", "\n\nthree", "last\n", "old\r\nway", "a<->b",
+    "tcp6 ::.5<->::1", "1.2", "", "\u{301}accent", "number\u{600}", "\n10:00:00",
+    "\n10:00:00.00000",
+  ])
+  func `a program is read whatever its name is, and so is what comes after it`(name: String) {
+    // No process has a longer identifier.
     let output = """
       \(header)
-      10:00:00.000001,Example, Inc.40,,,0,0,0,0,0,,,,,
+      10:00:00.000001,tool.40,,,0,0,0,0,0,,,,,
       10:00:00.000002,tcp4 *:3000<->*:*,,Listen,,,,,,,,,so,
+      10:00:00.000003,\(name).99999,,,0,0,0,0,0,,,,,
+      10:00:00.000004,tcp4 *:4000<->*:*,,Listen,,,,,,,,,so,
+      10:00:00.000005,other.41,,,0,0,0,0,0,,,,,
+      10:00:00.000006,tcp4 *:5000<->*:*,,Listen,,,,,,,,,so,
       """
 
     #expect(
       NettopOutput.parse(output) == [
-        ForeignListener(pid: 40, name: "Example, Inc", port: 3000, reach: .network)
+        ForeignListener(pid: 40, name: "tool", port: 3000, reach: .network),
+        ForeignListener(pid: 99_999, name: name, port: 4000, reach: .network),
+        ForeignListener(pid: 41, name: "other", port: 5000, reach: .network),
       ])
   }
 
@@ -68,7 +82,11 @@ struct NettopOutputTests {
     #expect(NettopOutput.parse(output) == [])
   }
 
-  @Test(arguments: ["", "nettop: something went wrong\n", "time,,interface,bytes_in\n"])
+  @Test(arguments: [
+    "", "nettop: something went wrong\n", "time,,interface,bytes_in\n",
+    // Nobody knows where a row begins when the time is written in another way.
+    "time,,interface,state,\n10:00,tool.40,,,\n10:00,tcp4 *:80<->*:*,,Listen,\n",
+  ])
   func `what does not look like its output is no empty list`(output: String) {
     #expect(NettopOutput.parse(output) == nil)
   }
@@ -76,7 +94,12 @@ struct NettopOutputTests {
   @Test(arguments: [
     // These were cut off, and the second one could pass for a process with the identifier 80.
     "10:00:00.000010,tcp4 *:80<->*:*", "10:00:00.000010,tcp6 ::1.80",
-    "10:00:00.000010,other.40", "10:00:00.000010",
+    "10:00:00.000010,other.40", "10:00:00.000010", "10:00:00.000010,",
+    // Neither of these belongs to the row before, of a port or of a program.
+    "something went wrong",
+    "10:00:00.000010,other.40,,,0,0,0,0,0,,,,,\nsomething went wrong",
+    "10:00:00.000010,other.40,,,0,0,0,0,0,,,,,\n10:00,tcp4 *:80<->*:*,,Listen,,,,,,,,,so,",
+    "10:00:00.000010,other.40,,,0,0,0,0,0,,,,,\n10:00,tcp4 *:80<->*:*,,Closed,,,,,,,,,so,",
     "10:00:00.000010,no identifier,,,0,0,0,0,0,,,,,",
     "10:00:00.000010,tcp4 *:http<->*:*,,Listen,,,,,,,,,so,",
     "10:00:00.000010,tcp4 localhost:3000<->*:*,,Listen,,,,,,,,,so,",

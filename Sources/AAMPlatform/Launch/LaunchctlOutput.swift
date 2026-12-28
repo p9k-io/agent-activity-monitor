@@ -11,7 +11,9 @@ public enum LaunchctlOutput {
   /// the output that is not understood: it may be about a process that launchd runs, which would
   /// then pass for one that nobody keeps an eye on.
   public static func parse(_ output: String) -> Listing? {
-    let rows = output.split(separator: "\n")
+    // By bytes, because to Swift a carriage return at the end of a label and the line break behind it
+    // are one character, and the next item would become a part of that label.
+    let rows = output.utf8.split(separator: UInt8(ascii: "\n")).map(Substring.init)
     guard rows.first == "PID\tStatus\tLabel", rows.count > 1 else { return nil }
     var listing = Listing()
     for row in rows.dropFirst() {

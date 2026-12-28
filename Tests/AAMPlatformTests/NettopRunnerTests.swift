@@ -128,10 +128,18 @@ struct NettopRunnerTests {
     #expect(isStartedAgain)
   }
 
-  @Test func `the real one knows the port of a process`() throws {
+  @Test func `the real one knows the ports of processes, whatever they are called`() throws {
+    let odd = scratch.url.appending(path: "two\nlines,,<->")
+    try FileManager.default.copyItem(at: Helper.url, to: odd)
     let server = try WorkingHelper("listen", "127.0.0.1")
     defer { server.letGo() }
-    let port = try #require(UInt16(try server.work()[0]))
+    let oddServer = try WorkingHelper("listen", "127.0.0.1", from: odd)
+    defer { oddServer.letGo() }
+    let listeners = try [(server, Helper.url), (oddServer, odd)].map { server, program in
+      ForeignListener(
+        pid: server.pid, name: program.lastPathComponent,
+        port: try #require(UInt16(try server.work()[0])), reach: .thisMac)
+    }
     let limit = Duration.seconds(4)
     let sockets = SystemSockets(nettop: NettopRunner(limit: limit))
 
@@ -139,9 +147,7 @@ struct NettopRunnerTests {
     let found = sockets.foreignListeners(besides: [])
 
     if let found {
-      let name = Helper.url.lastPathComponent
-      #expect(
-        found.contains(ForeignListener(pid: server.pid, name: name, port: port, reach: .thisMac)))
+      #expect(found.filter(listeners.contains).count == listeners.count)
     } else {
       // A Mac with a lot to do may not get there in time.
       #expect(!toolsMustAnswer && ContinuousClock.now - started >= limit)
