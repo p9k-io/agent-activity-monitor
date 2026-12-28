@@ -170,7 +170,7 @@ private struct Pass {
     group.processes.filter(\.process.isZombie).compactMap { zombie in
       finding(
         .ownerlessLeftover, .zombie(parent: zombie.process.parentPID),
-        title: zombie.process.name, project: group.session.project, session: group.session.id,
+        title: name(of: zombie.process), project: group.session.project, session: group.session.id,
         [zombie.process], canCleanUp: false)
     }
   }
@@ -192,7 +192,7 @@ private struct Pass {
         let older = leftBehind.flatMap { subtree(of: $0, within: members) }
         return finding(
           .ownerlessLeftover, .olderDuplicate(of: newest.pid),
-          title: newest.name, project: group.session.project, session: group.session.id, older)
+          title: name(of: newest), project: group.session.project, session: group.session.id, older)
       }
   }
 
@@ -249,7 +249,7 @@ private struct Pass {
       findings += induced.compactMap { root in
         finding(
           .forgottenInducedLoad, .projectQuiet(since: since),
-          title: root.process.name, project: project.project, session: nil,
+          title: name(of: root.process), project: project.project, session: nil,
           subtree(of: root.process, within: members))
       }
     }
@@ -349,7 +349,7 @@ private struct Pass {
     else { return nil }
     return finding(
       .idleDevServer, .serverIdle(since: since),
-      title: server.name, project: project, session: session, processes)
+      title: name(of: server), project: project, session: session, processes)
   }
 
   // MARK: Helpers of developers
@@ -404,6 +404,10 @@ private struct Pass {
   }
 
   // MARK: Helpers
+
+  /// What a person calls the program. Its file often says no more than what runs it: `node` is
+  /// `vite` to them, and to somebody else a server of their own.
+  private func name(of process: ProcessRecord) -> String { catalog.program(of: process).name }
 
   private func hasPassed(_ duration: Duration, since date: Date) -> Bool {
     now.timeIntervalSince(date) >= duration.seconds

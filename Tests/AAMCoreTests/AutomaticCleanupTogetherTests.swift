@@ -320,7 +320,7 @@ struct AutomaticCleanupTogetherTests {
     #expect(order?.targets.map(\.pid) == [200, 210])
     #expect(
       order?.findings.mapValues { $0.map(\.title) } == [
-        .leftovers: ["storefront/start.sh"], .idleDevServers: ["node"],
+        .leftovers: ["storefront/start.sh"], .idleDevServers: ["dev.mjs"],
       ])
   }
 
@@ -424,7 +424,7 @@ struct AutomaticCleanupTogetherTests {
     #expect(order?.targets.map(\.pid) == [200, 210])
     #expect(
       order?.findings.mapValues { $0.map(\.title) } == [
-        .leftovers: ["import.mjs"], .idleDevServers: ["node"],
+        .leftovers: ["import.mjs"], .idleDevServers: ["dev.mjs"],
       ])
   }
 }

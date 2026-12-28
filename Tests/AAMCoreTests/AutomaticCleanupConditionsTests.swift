@@ -67,7 +67,7 @@ struct AutomaticCleanupConditionsTests {
 
     let order = mac.rest(minutes: 1).order
     #expect(order?.targets.map(\.pid) == [210])
-    #expect(order?.findings.mapValues { $0.map(\.title) } == [.idleDevServers: ["node"]])
+    #expect(order?.findings.mapValues { $0.map(\.title) } == [.idleDevServers: ["dev.mjs"]])
   }
 
   /// Each case below starts from there, so what it changes is what stops the rule.

@@ -382,7 +382,8 @@ struct RandomMac {
   }
 
   /// Something a person may want to end on this Mac. A look puts neither its groups nor its
-  /// findings in an order that is the same in every run, so they get one here.
+  /// findings in an order that is the same in every run, so they get one here. It does not go by
+  /// what something is called, or a better name would change what is drawn.
   mutating func subject(in look: VerdictScene.Look) -> CleanupSubject? {
     switch Int.random(in: 0..<7, using: &random) {
     case 0: return sessions.randomElement(using: &random).map { .session($0.id) }
@@ -396,8 +397,8 @@ struct RandomMac {
     case 5: return .request("r1")
     default:
       var references = look.findings.sorted {
-        ($0.title, $0.processes.map(\.pid).min() ?? 0)
-          < ($1.title, $1.processes.map(\.pid).min() ?? 0)
+        ($0.processes.map(\.pid).min() ?? 0, $0.kind.rawValue)
+          < ($1.processes.map(\.pid).min() ?? 0, $1.kind.rawValue)
       }.map(FindingReference.init)
       if random.hits(20) {
         // One of which nobody can say where it came from.

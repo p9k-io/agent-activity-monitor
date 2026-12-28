@@ -29,7 +29,7 @@ struct ProposalOfFindingsTests {
   @Test func `what can go has nothing against it`() throws {
     let proposal = try proposal(Self.idle)
 
-    #expect(proposal.title == "Clean up \"node\"?")
+    #expect(proposal.title == "Clean up \"vite\"?")
     #expect(proposal.message == "Idle dev server in storefront: no work for 3h 2m.")
     #expect(proposal.asked == [Self.vite.key, Self.esbuild.key])
     #expect(proposal.signalled == [200, 201])
@@ -74,13 +74,13 @@ struct ProposalOfFindingsTests {
 
   @Test func `two findings that have become one are cleaned up once`() throws {
     let one = FindingReference(
-      kind: .idleDevServer, title: "node", processes: [Self.vite.key])
+      kind: .idleDevServer, title: "vite", processes: [Self.vite.key])
     let other = FindingReference(
-      kind: .idleDevServer, title: "node", processes: [Self.esbuild.key])
+      kind: .idleDevServer, title: "vite", processes: [Self.esbuild.key])
 
     let proposal = try #require(Self.idle.proposal(for: .findings([one, other])))
 
-    #expect(proposal.title == "Clean up \"node\"?")
+    #expect(proposal.title == "Clean up \"vite\"?")
     #expect(proposal.signalled == [200, 201])
   }
 
@@ -122,17 +122,17 @@ struct ProposalOfFindingsTests {
 
     let proposal = try proposal(now, seenIn: Self.idle)
 
-    #expect(proposal.title == "Clean up \"node\"?")
+    #expect(proposal.title == "Clean up \"vite\"?")
     #expect(proposal.message == "Dev server in storefront. Idle for 4m.")
     #expect(proposal.signalled == [200, 201])
     #expect(
       proposal.cautions == [
         Caution(
-          key: "notStale:node", text: "\"node\" no longer counts as Stale. It worked 4 min ago.")
+          key: "notStale:vite", text: "\"vite\" no longer counts as Stale. It worked 4 min ago.")
       ])
     #expect(
       try self.proposal(now.with { $0.idle[201] = Rules.seen(minutes: 80) }, seenIn: Self.idle)
-        .cautions.map(\.text) == ["\"node\" no longer counts as Stale. It worked 1h 20m ago."])
+        .cautions.map(\.text) == ["\"vite\" no longer counts as Stale. It worked 1h 20m ago."])
   }
 
   @Test func `what works again says that instead of when it worked`() throws {
@@ -140,8 +140,8 @@ struct ProposalOfFindingsTests {
 
     #expect(
       try proposal(now, seenIn: Self.idle).cautions == [
-        Caution(key: "notStale:node", text: "\"node\" no longer counts as Stale."),
-        Caution(key: "busy:node", text: "esbuild is working right now."),
+        Caution(key: "notStale:vite", text: "\"vite\" no longer counts as Stale."),
+        Caution(key: "busy:vite", text: "esbuild is working right now."),
       ])
   }
 
@@ -150,12 +150,12 @@ struct ProposalOfFindingsTests {
 
     #expect(
       try proposal(now, seenIn: Self.idle).cautions.map(\.text) == [
-        "\"node\" no longer counts as Stale. It worked 3h 2m ago."
+        "\"vite\" no longer counts as Stale. It worked 3h 2m ago."
       ])
     let unwatched = now.with { $0.idle = [200: .notWatched, 201: .notWatched] }
     #expect(
       try proposal(unwatched, seenIn: Self.idle).cautions.map(\.text) == [
-        "\"node\" no longer counts as Stale."
+        "\"vite\" no longer counts as Stale."
       ])
   }
 
@@ -170,7 +170,8 @@ struct ProposalOfFindingsTests {
     #expect(
       proposal.cautions == [
         Caution(
-          key: "notStale:node", text: "\"node\" no longer counts as Stale. It worked 3h 2m ago."),
+          key: "notStale:dev.mjs",
+          text: "\"dev.mjs\" no longer counts as Stale. It worked 3h 2m ago."),
         Caution(
           key: "working:claude-code:a",
           text: "The Session \"Checkout redesign\" is working right now."),
@@ -279,7 +280,7 @@ struct ProposalOfFindingsTests {
     #expect(proposal.title == "Clean up 2 findings?")
     #expect(proposal.message == "In 2 Projects.")
     #expect(
-      Set(proposal.keys) == ["notStale:node 200", "notStale:node 300", "busy:node 200"])
+      Set(proposal.keys) == ["notStale:vite 200", "notStale:vite 300", "busy:vite 200"])
   }
 
   // MARK: What speaks against it

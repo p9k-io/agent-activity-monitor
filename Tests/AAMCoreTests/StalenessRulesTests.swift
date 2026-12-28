@@ -148,6 +148,15 @@ struct StalenessRulesTests {
     #expect(!finding.canCleanUp)
   }
 
+  /// Nothing but its file is left to tell it by.
+  @Test func `a zombie is called what a person calls the program`() {
+    let zombie = ProcessRecord.make(105, parent: 100, path: "claude", zombie: true)
+
+    let result = findings([root, zombie], sessions: [session(.working, active: now)])
+
+    #expect(result.map(\.title) == ["Claude Code"])
+  }
+
   @Test func `older copies of the same MCP server in one Session are Ownerless leftovers`() throws {
     func server(_ pid: Int32, after seconds: TimeInterval) -> ProcessRecord {
       .make(
@@ -169,6 +178,7 @@ struct StalenessRulesTests {
     #expect(result.count == 1)
     #expect(finding.kind == .ownerlessLeftover)
     #expect(finding.reason == .olderDuplicate(of: 230))
+    #expect(finding.title == "some-mcp")
     #expect(finding.processes.map(\.pid) == [210, 211, 220])
     #expect(finding.memoryBytes == 25)
   }
@@ -222,6 +232,7 @@ struct StalenessRulesTests {
       findings([root, machine], sessions: [session(.idle, active: ago(hours: 3))]).first)
 
     #expect(finding.kind == .forgottenInducedLoad)
+    #expect(finding.title == "Virtual machine")
     #expect(finding.canCleanUp)
   }
 
@@ -295,6 +306,7 @@ struct StalenessRulesTests {
 
     #expect(finding.kind == .idleDevServer)
     #expect(finding.reason == .serverIdle(since: ago(hours: 3)))
+    #expect(finding.title == "dev.mjs")
     #expect(finding.session?.value == "s1")
     #expect(finding.processes.map(\.pid) == [800, 801])
     #expect(finding.memoryBytes == 340)

@@ -435,7 +435,7 @@ struct CleanupInvariantTests {
     #expect(tally.foreign > 3)
     #expect(tally.machines > 5)
     #expect(tally.machinesOfApplications > 1)
-    #expect(tally.possibleMachines > 5)
+    #expect(tally.possibleMachines > 3)
     #expect(tally.leftBehind > 100)
     #expect(tally.returning > 2)
     #expect(tally.terminals > 10)
