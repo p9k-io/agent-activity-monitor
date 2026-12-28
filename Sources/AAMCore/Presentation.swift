@@ -20,6 +20,11 @@ public enum Format {
     return "\(number) %"
   }
 
+  /// CPU use without decimals, for a sentence: `1,012 %`.
+  public static func wholeCPU(_ percent: Double, locale: Locale = .current) -> String {
+    "\(percent.formatted(.number.precision(.fractionLength(0)).locale(locale))) %"
+  }
+
   /// CPU time in hours and minutes. Hours are not turned into days: several cores can use
   /// more CPU time than the clock shows.
   public static func cpuTime(_ seconds: Double) -> String {

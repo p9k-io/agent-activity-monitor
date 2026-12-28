@@ -84,8 +84,10 @@ struct UsageCombiningTests {
 }
 
 struct CulpritTrackerTests {
-  func culprit(_ id: String) -> Culprit {
-    Culprit(id: id, title: id, owner: .none, cpuPercent: 100, memoryBytes: 0, processes: [])
+  func culprit(_ id: String) -> LoadGroup {
+    LoadGroup(
+      id: id, title: id, kind: .program, project: nil, cpuPercent: 100, memoryBytes: 0,
+      processes: [])
   }
 
   @Test func `a Culprit is hot since it was first seen and stays so while it lasts`() {
@@ -155,7 +157,8 @@ struct CulpritRankerTests {
     let culprit = try #require(culprits.first)
     #expect(culprits.count == 1)
     #expect(culprit.title == "Fix login")
-    #expect(culprit.owner == .session(session.id, Project(root: "/work/alpha")))
+    #expect(culprit.kind == .session(session.id))
+    #expect(culprit.project == Project(root: "/work/alpha"))
     #expect(culprit.cpuPercent == 50)
     #expect(culprit.memoryBytes == 3_000)
     #expect(culprit.processes.count == 2)
@@ -190,7 +193,7 @@ struct CulpritRankerTests {
     let culprit = try #require(culprits.first)
     #expect(culprits.count == 1)
     #expect(culprit.title == "Browser")
-    #expect(culprit.owner == .none)
+    #expect(culprit.project == nil)
     #expect(culprit.cpuPercent == 40)
   }
 
@@ -226,12 +229,14 @@ struct CulpritRankerTests {
     let (inventory, usage) = measure([(first, 3), (second, 3), (unrelated, 4)])
     let load = InducedLoad(
       id: "web:example", kind: .webContent(application: "example"),
-      title: "Web content of Example", processes: [first.key, second.key])
+      title: "Web content of Example",
+      program: Program(name: "Example", part: "page", recordedName: "Example"),
+      processes: [first.key, second.key])
 
     let culprits = CulpritRanker().culprits(in: inventory, usage: usage, inducedLoad: [load])
 
     #expect(culprits.map(\.title) == ["Web content of Example", "renderer"])
-    #expect(culprits.map(\.load) == [.webContent(application: "example"), nil])
+    #expect(culprits.map(\.kind) == [.pages(application: "example"), .program])
     #expect(culprits.first?.cpuPercent == 60)
     #expect(culprits.first?.processes.count == 2)
   }
@@ -247,7 +252,7 @@ struct CulpritRankerTests {
     let culprit = try #require(CulpritRanker().culprits(in: inventory, usage: usage).first)
 
     #expect(culprit.title == "watcher")
-    #expect(culprit.owner == .project(Project(root: "/work/alpha")))
+    #expect(culprit.project == Project(root: "/work/alpha"))
   }
 
   @Test func `an engine is one Culprit of its own, without what it runs for a Session`() throws {
@@ -274,7 +279,8 @@ struct CulpritRankerTests {
     #expect(
       culprits.map(\.title) == ["Write tests", "OpenCode service", "OpenCode server", "Fix login"])
     #expect(culprits.map(\.cpuPercent) == [80, 60, 40, 10])
-    #expect(culprits[1].owner == .none)
+    #expect(culprits[1].kind == .engine(.openCode))
+    #expect(culprits[1].project == nil)
     #expect(culprits[1].processes == [service.key, search.key])
     #expect(Set(culprits.map(\.id)).count == 4)
     // A Session can be ended as long as it has a window.

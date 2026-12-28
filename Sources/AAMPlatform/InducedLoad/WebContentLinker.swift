@@ -32,10 +32,12 @@ public final class WebContentLinker: InducedLoadLinker {
       }
     }
     return members.sorted { $0.key < $1.key }.map { owner, processes in
-      InducedLoad(
+      let name = applicationName(owner) ?? owner
+      return InducedLoad(
         id: "web-content:\(owner)",
         kind: .webContent(application: owner),
-        title: "Web content of \(applicationName(owner) ?? owner)",
+        title: "Web content of \(name)",
+        program: Program(name: name, part: "page", recordedName: name),
         processes: processes)
     }
   }
@@ -49,12 +51,11 @@ public final class WebContentLinker: InducedLoadLinker {
     return String(parts[folder + 1])
   }
 
-  /// The name of an installed application, as the Finder shows it.
+  /// The name of an installed application. It is the one its own processes have, so that they and
+  /// its pages count as one program. The Finder may show another one, in the person's language.
   public static func installedName(of identifier: String) -> String? {
-    guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: identifier) else {
-      return nil
+    NSWorkspace.shared.urlForApplication(withBundleIdentifier: identifier).map {
+      ProgramCatalog.standard.name(ofApplication: $0.path)
     }
-    let name = FileManager.default.displayName(atPath: url.path)
-    return name.hasSuffix(".app") ? String(name.dropLast(4)) : name
   }
 }

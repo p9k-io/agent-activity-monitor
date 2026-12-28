@@ -15,6 +15,8 @@ public struct Sample: Sendable {
   public let observation: Reading
   public let usage: Usage
   public let memory: Memory
+  /// Everything that runs, as things a person knows. In no particular order.
+  public let groups: [LoadGroup]
   public let culprits: [TrackedCulprit]
   public let inducedLoad: [InducedLoad]
   public let findings: [StaleFinding]
@@ -23,20 +25,34 @@ public struct Sample: Sendable {
   public let machine: MachineLoad?
   /// What the whole Mac did in the last ten minutes, the oldest first and `machine` last.
   public let recent: [MachineLoad]
+  /// CPU use of the whole Mac that none of the groups accounts for, in percent of one core. Like
+  /// the two below, it is zero when nothing is known about the whole Mac.
+  public let untracedCPU: Double
+  /// The same for the memory that programs and the system hold, in bytes.
+  public let untracedMemory: Double
+  /// The same for the disk, in bytes read and written a second.
+  public let untracedDisk: Double
+  /// Nil when the Mac is not overloaded.
+  public let overload: Overload?
 
   public init(
-    observation: Reading, usage: Usage, memory: Memory, culprits: [TrackedCulprit],
-    inducedLoad: [InducedLoad], findings: [StaleFinding], machine: MachineLoad?,
-    recent: [MachineLoad]
+    observation: Reading, usage: Usage, memory: Memory, groups: [LoadGroup],
+    culprits: [TrackedCulprit], inducedLoad: [InducedLoad], findings: [StaleFinding],
+    machine: MachineLoad?, recent: [MachineLoad], overload: Overload?
   ) {
     self.observation = observation
     self.usage = usage
     self.memory = memory
+    self.groups = groups
     self.culprits = culprits
     self.inducedLoad = inducedLoad
     self.findings = findings
     self.machine = machine
     self.recent = recent
+    self.overload = overload
+    untracedCPU = machine?.untraced(.cpu, besides: groups) ?? 0
+    untracedMemory = machine?.untraced(.memory, besides: groups) ?? 0
+    untracedDisk = machine?.untraced(.disk, besides: groups) ?? 0
   }
 
   public var takenAt: Date { observation.snapshot.takenAt }
@@ -79,7 +95,9 @@ public actor Sampler {
   private var index = AttributionIndex(memory: .empty)
   private var meter = UsageMeter(cores: ProcessInfo.processInfo.processorCount)
   private var activityWatch = ActivityWatch()
+  private var catalog = ProgramCatalog.standard
   private var tracker = CulpritTracker()
+  private var overloads = OverloadDetector()
   private var history = HistoryRecorder()
   private var ticks = 0
   /// The look before.
@@ -180,18 +198,28 @@ public actor Sampler {
     }
 
     let inducedLoad = observer.inducedLoad(in: snapshot)
-    let culprits = CulpritRanker(threshold: settings.culpritThreshold)
-      .culprits(in: observation.inventory, usage: usage, inducedLoad: inducedLoad)
+    catalog.learn(snapshot.processes)
+    let ranker = CulpritRanker(threshold: settings.culpritThreshold)
+    let groups = ranker.groups(
+      in: observation.inventory, usage: usage, inducedLoad: inducedLoad, memory: memory,
+      catalog: catalog)
+    if let load {
+      let programs = ranker.programs(
+        in: observation.inventory, usage: usage, inducedLoad: inducedLoad, catalog: catalog)
+      overloads.update(load, programs: programs)
+    }
     return Sample(
       observation: observation,
       usage: usage,
       memory: memory,
-      culprits: tracker.track(culprits, at: now),
+      groups: groups,
+      culprits: tracker.track(ranker.culprits(among: groups), at: now),
       inducedLoad: inducedLoad,
       findings: StalenessRules(thresholds: settings.thresholds)
         .findings(in: observation, memory: memory, now: now),
       machine: load,
-      recent: recent)
+      recent: recent,
+      overload: overloads.current)
   }
 
   /// Remembers which processes of the user worked. The time in which the app did not run is

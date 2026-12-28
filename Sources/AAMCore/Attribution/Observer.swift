@@ -120,8 +120,8 @@ public struct Observer: Sendable {
     }
   }
 
-  /// The induced load among the processes of a snapshot. Finding it costs more than a look, so
-  /// it is done only for whoever asks.
+  /// The induced load among the processes of a snapshot. It is not part of a Reading, because not
+  /// everybody who looks needs it.
   public func inducedLoad(in snapshot: Snapshot) -> [InducedLoad] {
     linkers.flatMap { $0.inducedLoad(in: snapshot) }
   }

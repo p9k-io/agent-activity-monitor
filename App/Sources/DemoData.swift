@@ -92,8 +92,8 @@
         // Between 0 and 1, and 0 at the latest look, so that it is the one that fits the rows.
         func wave(_ length: Double) -> Double { abs(sin(Double(looksAgo) / length)) }
         return MachineLoad(
-          takenAt: now - Double(looksAgo) * 10, startedAt: now - 100 * 3600, cores: cores,
-          cpuPercent: cpu - 24 * wave(11) - 9 * wave(2.3),
+          takenAt: now - Double(looksAgo) * 10, startedAt: now - 100 * 3600,
+          awake: .seconds(10), cores: cores, cpuPercent: cpu - 24 * wave(11) - 9 * wave(2.3),
           memory: MachineMemory(
             physical: UInt64(24 * gigabyte), used: UInt64((held - 1.6 * wave(25)) * gigabyte),
             swapUsed: UInt64(1.2 * gigabyte), freed: UInt64((2.3 + 0.5 * wave(17)) * gigabyte),
@@ -158,12 +158,20 @@
       let load = [
         InducedLoad(
           id: "simulator:demo", kind: .simulator(device: "AAAAAAAA-1111-4222-8333-BBBBBBBBBBBB"),
-          title: "iOS Simulator · Phone 99 Pro", processes: keys(100_500, 100_501, 100_502)),
+          title: "iOS Simulator · Phone 99 Pro",
+          program: Program(name: "Simulator", part: "Phone 99 Pro", recordedName: "Simulator"),
+          processes: keys(100_500, 100_501, 100_502)),
         InducedLoad(
           id: "web-content:demo", kind: .webContent(application: "com.example.terminal"),
-          title: "Web content of Example Terminal", processes: keys(100_600, 100_601, 100_602)),
+          title: "Web content of Example Terminal",
+          program: Program(
+            name: "Example Terminal", part: "page", recordedName: "Example Terminal"),
+          processes: keys(100_600, 100_601, 100_602)),
         InducedLoad(
-          id: "virtual-machine:demo", kind: .virtualMachine, title: "Virtual machine of Docker",
+          id: "virtual-machine:demo", kind: .virtualMachine(tool: "Docker Desktop"),
+          title: "Virtual machine of Docker Desktop",
+          program: Program(
+            name: "Docker Desktop", part: "virtual machine", recordedName: "Docker Desktop"),
           processes: keys(100_700)),
       ]
 
@@ -171,7 +179,8 @@
       let inventory = Attributor().inventory(of: snapshot, sessions: sessions, memory: memory)
       let usage = Usage(
         Dictionary(uniqueKeysWithValues: zip(processes, rows).map { ($0.key, $1.cpu) }))
-      let culprits = CulpritRanker().culprits(in: inventory, usage: usage, inducedLoad: load)
+      let groups = CulpritRanker().groups(
+        in: inventory, usage: usage, inducedLoad: load, memory: memory)
       let recent = loads(until: now)
       let observation = Reading(
         snapshot: snapshot, sessions: sessions, inventory: inventory,
@@ -190,13 +199,15 @@
         observation: observation,
         usage: usage,
         memory: memory,
-        culprits: culprits.enumerated().map { index, culprit in
+        groups: groups,
+        culprits: CulpritRanker().culprits(among: groups).enumerated().map { index, culprit in
           TrackedCulprit(culprit: culprit, hotSince: now - TimeInterval(index + 1) * 1500)
         },
         inducedLoad: load,
         findings: StalenessRules().findings(in: observation, memory: memory, now: now),
         machine: recent.last,
-        recent: recent)
+        recent: recent,
+        overload: nil)
     }
 
     /// A made-up week of CPU time for the Sessions above.

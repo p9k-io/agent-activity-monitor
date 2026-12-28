@@ -49,14 +49,12 @@ struct Tile: View {
   }
 }
 
-extension Culprit.Owner {
-  /// Whom a Culprit belongs to, in a few words.
-  var label: String {
-    switch self {
-    case .session(let id, let project): "\(id.harness.label) in \(project.name)"
-    case .project(let project): "Project \(project.name)"
-    case .none: "Not from a Session"
-    }
+extension LoadGroup {
+  /// Whom it belongs to, in a few words.
+  var ownerLabel: String {
+    guard let project else { return "Not from a Session" }
+    if case .session(let id) = kind { return "\(id.harness.label) in \(project.name)" }
+    return "Project \(project.name)"
   }
 }
 

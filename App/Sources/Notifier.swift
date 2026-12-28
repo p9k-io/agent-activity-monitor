@@ -10,9 +10,9 @@ enum Notifier {
 
   /// - Parameter id: Names what the notification is about, so that a later one about the
   ///   same thing replaces it instead of piling up.
-  static func post(_ text: String, id: String) {
+  static func post(_ text: String, title: String, id: String) {
     let content = UNMutableNotificationContent()
-    content.title = "Still using CPU"
+    content.title = title
     content.body = text
     UNUserNotificationCenter.current().add(
       UNNotificationRequest(identifier: id, content: content, trigger: nil))

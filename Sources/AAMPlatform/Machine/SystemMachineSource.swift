@@ -50,6 +50,7 @@ public struct SystemMachineSource: MachineSource {
       pages: MemoryPages(
         anonymous: UInt64(counts.internal_page_count), purgeable: UInt64(counts.purgeable_count),
         wired: UInt64(counts.wire_count), compressed: UInt64(counts.compressor_page_count),
+        packed: counts.total_uncompressed_pages_in_compressor, swapped: counts.swapped_count,
         freed: Self.value(of: "vm.page_reusable_count", Int32()).flatMap(UInt64.init(exactly:))),
       pageSize: pageSize, swapUsed: swap.xsu_used, pressure: MemoryPressure(level: Int(level)))
   }

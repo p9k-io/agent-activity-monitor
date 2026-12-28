@@ -21,19 +21,26 @@ public struct MemoryPages: Sendable, Equatable {
   public var purgeable: UInt64
   /// Pages that have to stay where they are, most of them the system's own.
   public var wired: UInt64
-  /// The pages that compressed memory takes up, not the ones it was before.
+  /// The pages that compressed memory takes up.
   public var compressed: UInt64
+  /// The pages it was before it was compressed.
+  public var packed: UInt64
+  /// The pages that were compressed and moved to the disk, as many as they were before.
+  public var swapped: UInt64
   /// The anonymous pages that programs have freed and the system has not taken back yet. Nil
   /// when the system does not tell.
   public var freed: UInt64?
 
   public init(
-    anonymous: UInt64, purgeable: UInt64, wired: UInt64, compressed: UInt64, freed: UInt64?
+    anonymous: UInt64, purgeable: UInt64, wired: UInt64, compressed: UInt64, packed: UInt64,
+    swapped: UInt64, freed: UInt64?
   ) {
     self.anonymous = anonymous
     self.purgeable = purgeable
     self.wired = wired
     self.compressed = compressed
+    self.packed = packed
+    self.swapped = swapped
     self.freed = freed
   }
 }
@@ -44,18 +51,25 @@ public struct MachineMemory: Sendable, Equatable {
   /// What programs and the system hold and cannot do without. The system counts what programs
   /// have freed as used too. That is left out here as far as it is known.
   public let used: UInt64
-  /// Memory that was moved to the disk.
+  /// What programs and the system hold, with what was compressed or moved to the disk counted as
+  /// large as it was. The memory of a process is counted like that, so the processes add up to
+  /// this and not to what is used. A Mac that has run short of memory can hold more than it has.
+  public let held: UInt64
+  /// How much of the disk is taken up by memory that was moved there.
   public let swapUsed: UInt64
   /// What programs have freed and the system has not taken back yet. It slows nothing down,
   /// because whoever needs memory gets it at once. Nil when the system does not tell.
   public let freed: UInt64?
   public let pressure: MemoryPressure
 
+  /// - Parameter held: Without it, nothing is compressed or on the disk.
   public init(
-    physical: UInt64, used: UInt64, swapUsed: UInt64, freed: UInt64?, pressure: MemoryPressure
+    physical: UInt64, used: UInt64, held: UInt64? = nil, swapUsed: UInt64, freed: UInt64?,
+    pressure: MemoryPressure
   ) {
     self.physical = physical
     self.used = used
+    self.held = held ?? used
     self.swapUsed = swapUsed
     self.freed = freed
     self.pressure = pressure
@@ -68,9 +82,11 @@ public struct MachineMemory: Sendable, Equatable {
   ) {
     // The counts are read one after another, so for a moment they may not fit together.
     let dispensable = min(pages.anonymous, pages.purgeable + (pages.freed ?? 0))
+    let uncompressed = pages.anonymous - dispensable + pages.wired
     self.init(
       physical: physical,
-      used: (pages.anonymous - dispensable + pages.wired + pages.compressed) * pageSize,
+      used: (uncompressed + pages.compressed) * pageSize,
+      held: (uncompressed + max(pages.compressed, pages.packed) + pages.swapped) * pageSize,
       swapUsed: swapUsed, freed: pages.freed.map { $0 * pageSize }, pressure: pressure)
   }
 }
@@ -113,6 +129,8 @@ public struct MachineLoad: Sendable, Equatable {
   public let takenAt: Date
   /// When the Mac started.
   public let startedAt: Date
+  /// How long the Mac was awake between the readings.
+  public let awake: Duration
   public let cores: Int
   /// CPU use of all cores together, from 0 to 100.
   public let cpuPercent: Double
@@ -123,11 +141,12 @@ public struct MachineLoad: Sendable, Equatable {
   public let writtenPerSecond: Double
 
   public init(
-    takenAt: Date, startedAt: Date, cores: Int, cpuPercent: Double, memory: MachineMemory,
-    readPerSecond: Double, writtenPerSecond: Double
+    takenAt: Date, startedAt: Date, awake: Duration, cores: Int, cpuPercent: Double,
+    memory: MachineMemory, readPerSecond: Double, writtenPerSecond: Double
   ) {
     self.takenAt = takenAt
     self.startedAt = startedAt
+    self.awake = awake
     self.cores = cores
     self.cpuPercent = cpuPercent
     self.memory = memory
@@ -138,17 +157,18 @@ public struct MachineLoad: Sendable, Equatable {
   /// Nil when the Mac was not awake between the readings or its ticks did not move, because
   /// then there is nothing to tell its load by.
   public init?(previous: MachineCounters, current: MachineCounters) {
-    let span = (current.awake - previous.awake).seconds
+    let awake = current.awake - previous.awake
     // The system may answer with ticks up to a second old when programs ask it often. Their
     // ratio holds all the same, which a division by the time between the readings would not.
     let busy = Self.ticks(from: previous.busyTicks, to: current.busyTicks)
     let total = Self.ticks(from: previous.totalTicks, to: current.totalTicks)
-    guard span > 0, total > 0 else { return nil }
+    guard awake > .zero, total > 0 else { return nil }
     let moved = current.disk.added(since: previous.disk)
     self.init(
-      takenAt: current.takenAt, startedAt: current.startedAt, cores: current.cores,
+      takenAt: current.takenAt, startedAt: current.startedAt, awake: awake, cores: current.cores,
       cpuPercent: min(100, busy / total * 100), memory: current.memory,
-      readPerSecond: Double(moved.read) / span, writtenPerSecond: Double(moved.written) / span)
+      readPerSecond: Double(moved.read) / awake.seconds,
+      writtenPerSecond: Double(moved.written) / awake.seconds)
   }
 
   /// The ticks between two sums of them. Only the last 32 bits of the difference mean anything,

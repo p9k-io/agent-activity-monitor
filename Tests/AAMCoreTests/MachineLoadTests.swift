@@ -136,6 +136,16 @@ struct MachineLoadTests {
     #expect(morning.writtenPerSecond == 4_000)
   }
 
+  @Test func `a load says how long the Mac was awake for it`() throws {
+    // Ninety seconds apart by the clock, and asleep for eighty of them.
+    let load = try #require(
+      MachineLoad(
+        previous: .make(after: 0, awake: .seconds(500)),
+        current: .make(after: 90, awake: .seconds(510), total: 4_000)))
+
+    #expect(load.awake == .seconds(10))
+  }
+
   @Test func `a drive that went away took its counts along and moved nothing`() throws {
     let load = try #require(
       MachineLoad(

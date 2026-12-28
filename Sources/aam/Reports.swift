@@ -158,16 +158,14 @@ struct CulpritRow: Encodable {
   let residentBytes: UInt64
   let pids: [Int32]
 
-  init(_ culprit: Culprit, in snapshot: Snapshot) {
+  init(_ culprit: LoadGroup, in snapshot: Snapshot) {
     title = culprit.title
+    let project = culprit.project?.root
     owner =
-      switch culprit.owner {
-      case .session(let id, let project):
-        Owner(kind: "session", session: id.description, project: project.root)
-      case .project(let project):
-        Owner(kind: "project", session: nil, project: project.root)
-      case .none:
-        Owner(kind: "none", session: nil, project: nil)
+      if case .session(let id) = culprit.kind {
+        Owner(kind: "session", session: id.description, project: project)
+      } else {
+        Owner(kind: project == nil ? "none" : "project", session: nil, project: project)
       }
     cpuPercent = (culprit.cpuPercent * 10).rounded() / 10
     memoryBytes = culprit.memoryBytes
@@ -181,7 +179,7 @@ struct CulpritsReport: Encodable {
   let intervalSeconds: Double
   let culprits: [CulpritRow]
 
-  init(_ observation: Reading, intervalSeconds: Double, culprits: [Culprit]) {
+  init(_ observation: Reading, intervalSeconds: Double, culprits: [LoadGroup]) {
     takenAt = observation.snapshot.takenAt
     self.intervalSeconds = intervalSeconds
     self.culprits = culprits.map { CulpritRow($0, in: observation.snapshot) }

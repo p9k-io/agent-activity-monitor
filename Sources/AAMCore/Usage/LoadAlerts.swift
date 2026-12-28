@@ -1,16 +1,23 @@
 import Foundation
 
-/// Decides when load that does not stop is worth telling a person about.
+/// Decides when load is worth telling a person about: a Culprit that does not stop, and an
+/// overload of the whole Mac.
 ///
 /// A stretch of load is told about once. When a Culprit stops being one and becomes one again
 /// later, that is a new stretch.
 public struct LoadAlerts: Sendable {
+  /// How long nothing is said about another overload. Tests alone can cause three in an hour, and
+  /// whoever is told about each of them soon switches the alerts off.
+  private static let pause: TimeInterval = 30 * 60
+
   /// How long a Culprit must have been one without a break.
   public var after: Duration
   /// CPU use, in percent of one core, below which a Culprit is not worth an alert.
   public var above: Double
 
   private var told: Set<String> = []
+  /// The overload that was told about last, by the moment it began, and when that was.
+  private var lastOverload: (beganAt: Date, toldAt: Date)?
 
   public init(after: Duration, above: Double = 0) {
     self.after = after
@@ -35,5 +42,44 @@ public struct LoadAlerts: Sendable {
     "\(tracked.culprit.title) has been using "
       + "\(Format.cpu(tracked.culprit.cpuPercent, locale: locale)) CPU "
       + "for \(Format.span(from: tracked.hotSince, to: now))."
+  }
+
+  // MARK: Overload
+
+  /// The overload that lasts now when it is time to tell about it. Each is returned once, and
+  /// not within half an hour of the one before. One that is still there after that is returned
+  /// then.
+  public mutating func due(_ overload: Overload?, now: Date) -> Overload? {
+    guard let overload else { return nil }
+    if let last = lastOverload {
+      // A clock that was set back puts the last time in the future.
+      let isRecent = (0..<Self.pause).contains(now.timeIntervalSince(last.toldAt))
+      if overload.beganAt == last.beganAt || isRecent { return nil }
+    }
+    lastOverload = (overload.beganAt, now)
+    return overload
+  }
+
+  /// What an alert about an overload is headed.
+  public static func title(for overload: Overload) -> String {
+    switch overload.firstCause {
+    case .cpu: "This Mac is overloaded"
+    case .memory: "Memory is running out"
+    }
+  }
+
+  /// What it says: the programs to look at first, with what they take.
+  public static func text(for overload: Overload, locale: Locale = .current) -> String {
+    let programs = overload.heaviest.enumerated().map { place, share in
+      let name = share.program.name
+      return switch overload.firstCause {
+      case .cpu:
+        name + (place == 0 ? " uses " : " ")
+          + Format.wholeCPU(share.usage.cpuPercent, locale: locale) + (place == 0 ? " CPU" : "")
+      case .memory:
+        name + (place == 0 ? " holds " : " ") + Format.memory(share.memoryBytes)
+      }
+    }
+    return programs.isEmpty ? "No program stands out." : programs.joined(separator: ", ") + "."
   }
 }

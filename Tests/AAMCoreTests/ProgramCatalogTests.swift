@@ -23,6 +23,21 @@ struct ProgramCatalogTests {
 
   // MARK: Applications
 
+  @Test(arguments: [
+    ("/Applications/Example Browser.app", "Example Browser"),
+    ("/Applications/Docker.app", "Docker Desktop"),
+    ("/Applications/Xcode-beta.app", "Xcode-beta"),
+    ("/System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app", "Safari"),
+  ])
+  func `an application has one name, by its bundle and by its main process`(
+    bundle: String, name: String
+  ) {
+    let file = bundle.split(separator: "/").last.map { $0.dropLast(".app".count) } ?? ""
+
+    #expect(catalog.name(ofApplication: bundle) == name)
+    #expect(program("\(bundle)/Contents/MacOS/\(file)").name == name)
+  }
+
   static let playwright = "/Users/me/Library/Caches/ms-playwright/"
 
   static let parts: [(path: String, arguments: [String], part: String?)] = [
@@ -333,5 +348,47 @@ struct ProgramCatalogTests {
 
   @Test func `an interpreter an application brought along is a part of that application`() {
     #expect(note("/Applications/Example Ledger.app/Contents/jre/bin/java", ["java"]) == nil)
+  }
+
+  // MARK: Names that were learned
+
+  @Test func `names learned beforehand are the ones it gives anyway`() {
+    let processes = LoadScene().processes
+    var learned = catalog
+    learned.learn(processes)
+
+    #expect(processes.map(learned.program) == processes.map(catalog.program))
+  }
+
+  @Test func `a process that went on as another program is called what it is now`() {
+    let shell = ProcessRecord.make(1, path: "/bin/zsh", arguments: ["zsh"])
+    // The same process, after it has replaced its program and then only the script it runs.
+    let server = ProcessRecord.make(
+      1, path: "/opt/bin/node", arguments: ["node", "/work/serve.js"])
+    let worker = ProcessRecord.make(1, path: "/opt/bin/node", arguments: ["node", "/work/pack.js"])
+    var learned = catalog
+
+    learned.learn([shell])
+    #expect(learned.program(of: server).name == "serve.js")
+    learned.learn([server])
+    #expect(learned.program(of: server).name == "serve.js")
+    #expect(learned.program(of: worker).name == "pack.js")
+
+    // A launcher hands its arguments on to the program it stands for.
+    learned.learn([.make(1, path: "/opt/shims/launcher", arguments: ["indexer"])])
+    let launched = ProcessRecord.make(1, path: "/opt/tools/indexer", arguments: ["indexer"])
+    #expect(learned.program(of: launched).name == "indexer")
+  }
+
+  @Test func `a name that says nothing by itself follows the folder a process works in`() {
+    func server(in folder: String) -> ProcessRecord {
+      .make(1, path: "/opt/bin/node", arguments: ["node", "server.js"], cwd: folder)
+    }
+    var learned = catalog
+    learned.learn([server(in: "/work/alpha")])
+
+    let moved = server(in: "/work/beta")
+    #expect(learned.program(of: moved) == catalog.program(of: moved))
+    #expect(learned.program(of: moved) != catalog.program(of: server(in: "/work/alpha")))
   }
 }

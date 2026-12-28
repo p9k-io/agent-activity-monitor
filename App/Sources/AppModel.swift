@@ -161,16 +161,24 @@ final class AppModel {
     alert(about: sample)
   }
 
-  /// Tells about load that has gone on for too long, when the person asked to be told.
+  /// Tells about load that has gone on for too long and about an overload, when the person asked
+  /// to be told.
   private func alert(about sample: Sample) {
     alerts.after = .seconds(settings.alertAfterMinutes * 60)
     alerts.above = settings.alertAboveCPU
     // Asked on every look, so that a stretch that began while alerts were off is not told
     // about the moment they are switched on.
-    let due = alerts.due(sample.culprits, now: sample.takenAt)
+    let culprits = alerts.due(sample.culprits, now: sample.takenAt)
+    let overload = alerts.due(sample.overload, now: sample.takenAt)
     guard settings.alertsEnabled else { return }
-    for tracked in due {
-      Notifier.post(LoadAlerts.text(for: tracked, now: sample.takenAt), id: tracked.id)
+    for tracked in culprits {
+      Notifier.post(
+        LoadAlerts.text(for: tracked, now: sample.takenAt), title: "Still using CPU",
+        id: tracked.id)
+    }
+    if let overload {
+      Notifier.post(
+        LoadAlerts.text(for: overload), title: LoadAlerts.title(for: overload), id: "overload")
     }
   }
 

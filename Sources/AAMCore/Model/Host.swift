@@ -54,4 +54,12 @@ extension ProcessRecord {
   fileprivate var isInsideApplication: Bool {
     executablePath.contains(".app/")
   }
+
+  /// The application the executable lives in, or the executable's own name outside of one.
+  fileprivate var applicationOrName: String {
+    guard let bundle = executablePath.range(of: ".app/") else { return name }
+    let before = executablePath[..<bundle.lowerBound]
+    guard let slash = before.lastIndex(of: "/") else { return String(before) }
+    return String(before[before.index(after: slash)...])
+  }
 }

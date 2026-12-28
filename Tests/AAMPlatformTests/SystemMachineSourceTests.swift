@@ -64,7 +64,14 @@ struct SystemMachineSourceTests {
       + pages("Pages occupied by compressor")
     let told = Double(memory.used + (try #require(memory.freed))) / Double(getpagesize())
     // Memory moves a little between the two.
-    #expect(abs(told / counted - 1) < 0.05)
+    let tolerance = counted * 0.05
+    #expect(abs(told - counted) < tolerance)
+
+    // The tool tells how much was compressed, but not how much of that has gone on to the disk.
+    let packed = try pages("Pages stored in compressor") - pages("Pages occupied by compressor")
+    let away = Double(memory.held - memory.used) / Double(getpagesize())
+    #expect(away > packed - tolerance)
+    if memory.swapUsed == 0 { #expect(away < packed + tolerance) }
   }
 
   @Test func `busy ticks are all but the ones the cores report as idle`() throws {

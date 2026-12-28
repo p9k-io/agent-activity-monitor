@@ -25,6 +25,16 @@ public struct ProcessUsage: Sendable, Equatable {
   public var cpuPercent: Double { ownPercent + collectedPercent }
   /// Bytes read and written together.
   public var diskPerSecond: Double { readPerSecond + writtenPerSecond }
+
+  /// Adds what another one used.
+  ///
+  /// - Parameter weight: How much of it counts, for an average over several looks.
+  mutating func add(_ other: ProcessUsage, weight: Double = 1) {
+    ownPercent += other.ownPercent * weight
+    collectedPercent += other.collectedPercent * weight
+    readPerSecond += other.readPerSecond * weight
+    writtenPerSecond += other.writtenPerSecond * weight
+  }
 }
 
 /// What each process used between two looks.

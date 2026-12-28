@@ -225,10 +225,10 @@ struct CleanupProposerTests {
 
   @Test func `the web content of an application can be ended`() throws {
     let helper = ProcessRecord.make(700, path: "/System/WebKit/com.apple.WebKit.WebContent")
-    let culprit = Culprit(
-      id: "machine:web-content:com.example.app", title: "Web content of Example", owner: .none,
-      cpuPercent: 120, memoryBytes: 0, processes: [helper.key],
-      load: .webContent(application: "com.example.app"))
+    let culprit = LoadGroup(
+      id: "machine:web-content:com.example.app", title: "Web content of Example",
+      kind: .pages(application: "com.example.app"), project: nil, cpuPercent: 120, memoryBytes: 0,
+      processes: [helper.key])
 
     let proposal = try #require(proposer([helper, bystander]).ending(culprit))
 
@@ -247,10 +247,10 @@ struct CleanupProposerTests {
   @Test func `a simulator is shut down by its device, not by ending its processes`() throws {
     let device = "AAAAAAAA-1111-4222-8333-BBBBBBBBBBBB"
     let launchd = ProcessRecord.make(800, path: "/Library/CoreSimulator/launchd_sim")
-    let culprit = Culprit(
-      id: "machine:simulator:\(device)", title: "iOS Simulator · Phone 99", owner: .none,
-      cpuPercent: 300, memoryBytes: 0, processes: [launchd.key],
-      load: .simulator(device: device))
+    let culprit = LoadGroup(
+      id: "machine:simulator:\(device)", title: "iOS Simulator · Phone 99",
+      kind: .simulator(device: device), project: nil, cpuPercent: 300, memoryBytes: 0,
+      processes: [launchd.key])
 
     let proposal = try #require(proposer([launchd]).ending(culprit))
 
@@ -261,13 +261,14 @@ struct CleanupProposerTests {
   }
 
   @Test(arguments: [
-    InducedLoad.Kind.simulator(device: nil), .virtualMachine, nil,
+    LoadGroup.Kind.simulator(device: nil), .virtualMachine(tool: "Docker Desktop"),
+    .virtualMachine(tool: nil), .engine(.openCode), .application, .program,
   ])
-  func `nothing is proposed for load that can only be shown`(load: InducedLoad.Kind?) {
+  func `nothing is proposed for load that can only be shown`(kind: LoadGroup.Kind) {
     let process = ProcessRecord.make(800, path: "/usr/libexec/something")
-    let culprit = Culprit(
-      id: "machine:x", title: "something", owner: .none, cpuPercent: 300, memoryBytes: 0,
-      processes: [process.key], load: load)
+    let culprit = LoadGroup(
+      id: "machine:x", title: "something", kind: kind, project: nil, cpuPercent: 300,
+      memoryBytes: 0, processes: [process.key])
 
     #expect(culprit.cleanupCommand == nil)
     #expect(proposer([process]).ending(culprit) == nil)
@@ -275,8 +276,8 @@ struct CleanupProposerTests {
 
   @Test func `a Culprit that is a Session is ended as that Session`() throws {
     let busy = session(.working)
-    let culprit = Culprit(
-      id: "session:\(busy.id)", title: "fix the build", owner: .session(busy.id, alpha),
+    let culprit = LoadGroup(
+      id: "session:\(busy.id)", title: "fix the build", kind: .session(busy.id), project: alpha,
       cpuPercent: 200, memoryBytes: 0, processes: [root.key, server.key])
     let proposer = proposer([root, server, worker], sessions: [busy])
 

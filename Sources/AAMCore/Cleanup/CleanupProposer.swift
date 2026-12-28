@@ -72,12 +72,12 @@ public struct CleanupProposer: Sendable {
   }
 
   /// Ending what a Culprit is made of. Nil for a Culprit that can only be shown: a Session
-  /// without a window, a virtual machine, a simulator whose device is not known, or processes
-  /// outside every Session.
-  public func ending(_ culprit: Culprit) -> CleanupProposal? {
-    if case .session(let id, _) = culprit.owner { return ending(id) }
-    switch culprit.load {
-    case .webContent:
+  /// without a window, an engine, a virtual machine, a simulator whose device is not known, or
+  /// any other program outside every Session.
+  public func ending(_ culprit: LoadGroup) -> CleanupProposal? {
+    switch culprit.kind {
+    case .session(let id): return ending(id)
+    case .pages:
       return proposal(
         id: "culprit:\(culprit.id)",
         title: "End \(quoted(culprit.title))?",
@@ -94,7 +94,7 @@ public struct CleanupProposer: Sendable {
         message: "The simulator is shut down the way Xcode does it. What runs in it ends with it.",
         means: .shutDownSimulator(device: device),
         asking: culprit.processes)
-    case .simulator(nil), .virtualMachine, nil:
+    case .simulator(nil), .virtualMachine, .engine, .application, .program:
       return nil
     }
   }
@@ -215,15 +215,15 @@ public struct CleanupProposer: Sendable {
   }
 }
 
-extension Culprit {
-  /// The command that proposes a Cleanup of this Culprit, or nil when it can only be shown.
+extension LoadGroup {
+  /// The command that proposes a Cleanup of this group, or nil when it can only be shown.
   /// It agrees with `CleanupProposer.ending(_:)`.
   public var cleanupCommand: String? {
-    if case .session = owner { return isWindowless ? nil : "End Session…" }
-    return switch load {
-    case .webContent: "End…"
+    switch kind {
+    case .session: isWindowless ? nil : "End Session…"
+    case .pages: "End…"
     case .simulator(.some): "Shut Down…"
-    case .simulator(nil), .virtualMachine, nil: nil
+    case .simulator(nil), .virtualMachine, .engine, .application, .program: nil
     }
   }
 }

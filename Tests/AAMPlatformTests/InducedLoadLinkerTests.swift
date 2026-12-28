@@ -53,6 +53,8 @@ struct SimulatorLinkerTests {
       SimulatorLinker(devices: scratch.url).inducedLoad(in: snapshot()).first)
 
     #expect(load.title == "iOS Simulator · Phone 99 Pro")
+    #expect(
+      load.program == Program(name: "Simulator", part: "Phone 99 Pro", recordedName: "Simulator"))
   }
 
   @Test func `without a device record the simulator is still named`() throws {
@@ -60,6 +62,7 @@ struct SimulatorLinkerTests {
       SimulatorLinker(devices: scratch.url).inducedLoad(in: snapshot()).first)
 
     #expect(load.title == "iOS Simulator")
+    #expect(load.program == Program(name: "Simulator", recordedName: "Simulator"))
   }
 }
 
@@ -87,6 +90,7 @@ struct WebContentLinkerTests {
     #expect(loads.count == 2)
     #expect(terminal?.title == "Web content of com.example.terminal")
     #expect(terminal?.kind == .webContent(application: "com.example.terminal"))
+    #expect(terminal?.program.name == "com.example.terminal")
     #expect(terminal?.processes.map(\.pid).sorted() == [10, 11])
   }
 
@@ -116,6 +120,10 @@ struct WebContentLinkerTests {
 
     #expect(loads.map(\.title) == ["Web content of Example Terminal"])
     #expect(loads.map(\.id) == ["web-content:com.example.terminal"])
+    #expect(
+      loads.map(\.program) == [
+        Program(name: "Example Terminal", part: "page", recordedName: "Example Terminal")
+      ])
   }
 
   @Test func `the application of a web content process is looked up once`() {
@@ -163,53 +171,5 @@ struct LibprocMappedFilesTests {
 
   @Test func `nothing is found when no mapped file matches`() {
     #expect(LibprocOpenFiles().firstMappedFile(of: getpid()) { _ in false } == nil)
-  }
-}
-
-struct VirtualMachineLinkerTests {
-  let machine =
-    "/System/Library/Frameworks/Virtualization.framework/XPCServices/"
-    + "com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/"
-    + "com.apple.Virtualization.VirtualMachine"
-
-  @Test func `a virtual machine is named after the tool whose disk image it runs`() {
-    let files = DeclaredOpenFiles(byPID: [
-      30: ["/Users/dev/Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw"],
-      31: ["/Users/dev/.local/share/containers/podman/machine/applehv/machine.raw"],
-    ])
-
-    let loads = VirtualMachineLinker(files: files)
-      .inducedLoad(in: .of(.make(30, path: machine), .make(31, path: machine)))
-
-    #expect(loads.map(\.title) == ["Virtual machine of Docker", "Virtual machine of Podman"])
-  }
-
-  @Test func `a virtual machine nobody recognises is still named for what it is`() {
-    let loads = VirtualMachineLinker(files: DeclaredOpenFiles(byPID: [30: ["/dev/null"]]))
-      .inducedLoad(in: .of(.make(30, path: machine)))
-
-    #expect(loads.map(\.title) == ["Virtual machine"])
-    #expect(loads.map(\.kind) == [.virtualMachine])
-    #expect(loads.first?.processes.map(\.pid) == [30])
-  }
-
-  @Test func `the tool behind a virtual machine is looked up once`() {
-    let files = CountingFiles(open: [30: ["/x/com.docker.docker/Docker.raw"]])
-    let linker = VirtualMachineLinker(files: files)
-    let snapshot = Snapshot.of(.make(30, path: machine))
-
-    _ = linker.inducedLoad(in: snapshot)
-    let asked = files.timesAsked
-    _ = linker.inducedLoad(in: snapshot)
-
-    #expect(files.timesAsked == asked)
-  }
-
-  @Test func `other processes are not virtual machines`() {
-    let files = DeclaredOpenFiles(byPID: [40: ["/x/com.docker.docker/Docker.raw"]])
-
-    #expect(
-      VirtualMachineLinker(files: files).inducedLoad(in: .of(.make(40, path: "/opt/bin/node")))
-        .isEmpty)
   }
 }

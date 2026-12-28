@@ -7,18 +7,25 @@ public struct InducedLoad: Sendable, Equatable, Identifiable {
     case simulator(device: String?)
     /// The pages of one application, by the application's identifier.
     case webContent(application: String)
-    case virtualMachine
+    /// A virtual machine, with the name a person knows its tool by when that can be told.
+    case virtualMachine(tool: String?)
   }
 
   public let id: String
   public let kind: Kind
   public let title: String
+  /// The program a person has this load from. The system starts it, so its processes are called
+  /// something nobody has heard of. All of them count as this program.
+  public let program: Program
   public let processes: [ProcessRecord.Key]
 
-  public init(id: String, kind: Kind, title: String, processes: [ProcessRecord.Key]) {
+  public init(
+    id: String, kind: Kind, title: String, program: Program, processes: [ProcessRecord.Key]
+  ) {
     self.id = id
     self.kind = kind
     self.title = title
+    self.program = program
     self.processes = processes
   }
 }

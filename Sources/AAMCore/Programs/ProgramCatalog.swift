@@ -54,6 +54,8 @@ public struct ProgramCatalog: Sendable {
   private let systemByFile: [String: Entry]
   private let programs: [String: [Entry]]
   private let scripts: [String: [Entry]]
+  /// The names that were worked out beforehand.
+  private var learned: [ProcessRecord.Key: LearnedName] = [:]
 
   init(system: [Entry], developer: [Entry]) {
     self.system = system
@@ -69,7 +71,25 @@ public struct ProgramCatalog: Sendable {
     scripts = programs.mapValues { $0.filter(\.isScript) }
   }
 
-  public func program(of process: ProcessRecord) -> Program { identify(process).program }
+  public func program(of process: ProcessRecord) -> Program {
+    if let known = learned[process.key], known.fits(process) { return known.program }
+    return identify(process).program
+  }
+
+  /// Works out what these processes are called, so that asking for it is quick, and forgets all
+  /// others. A name is worked out once for as long as the process runs. Whoever looks again and
+  /// again calls this at every look.
+  public mutating func learn(_ processes: [ProcessRecord]) {
+    var names: [ProcessRecord.Key: LearnedName] = [:]
+    names.reserveCapacity(processes.count)
+    for process in processes {
+      names[process.key] = LearnedName(process, program: program(of: process))
+    }
+    learned = names
+  }
+
+  /// What an application is called, by the path of its bundle. Its processes have the same name.
+  public func name(ofApplication path: String) -> String { bundle(at: path).name }
 
   /// What the catalogue says about a program it knows. Nil for a script nobody knows, because
   /// what its interpreter does would say nothing about it.
@@ -117,6 +137,27 @@ public struct ProgramCatalog: Sendable {
   private static func isTooWide(_ project: Project) -> Bool {
     let parts = project.root.split(separator: "/")
     return parts.count <= 2 && parts.first.map { $0 == "Users" } ?? true
+  }
+}
+
+/// What a process is called, with everything the name depends on. A process can replace its program
+/// and stay the same process.
+private struct LearnedName: Sendable {
+  let path: String
+  let arguments: [String]
+  let workingDirectory: String?
+  let program: Program
+
+  init(_ process: ProcessRecord, program: Program) {
+    path = process.executablePath
+    arguments = process.arguments
+    workingDirectory = process.workingDirectory
+    self.program = program
+  }
+
+  func fits(_ process: ProcessRecord) -> Bool {
+    path == process.executablePath && arguments == process.arguments
+      && workingDirectory == process.workingDirectory
   }
 }
 
@@ -219,15 +260,20 @@ extension ProgramCatalog {
     return Identity(name: name, shape.matches(ProcessClassifier.mcpServer) ? Self.mcpServer : nil)
   }
 
-  private func identify(_ process: ProcessRecord, partOf application: String) -> Identity {
-    let path = process.executablePath
-    let file = process.name
-    let bundle = application.split(separator: "/").last.map(String.init) ?? application
+  /// The name of an application, that of its folder, and what the catalogue has about it.
+  private func bundle(at path: String) -> (name: String, folder: String, entry: Entry?) {
+    let bundle = path.split(separator: "/").last.map(String.init) ?? path
     let folder = String(bundle.dropLast(".app".count))
     // People keep several versions of Xcode and tell them apart by their folders.
     let isXcode = folder.hasPrefix("Xcode") && folder.dropFirst(5).first?.isLetter != true
-    let own = programs[isXcode ? "Xcode.app" : bundle]?.first
-    let name = isXcode ? folder : own?.name ?? folder
+    let entry = programs[isXcode ? "Xcode.app" : bundle]?.first
+    return (isXcode ? folder : entry?.name ?? folder, folder, entry)
+  }
+
+  private func identify(_ process: ProcessRecord, partOf application: String) -> Identity {
+    let path = process.executablePath
+    let file = process.name
+    let (name, folder, own) = bundle(at: application)
     func identity(_ part: String?, _ note: ProgramNote? = nil) -> Identity {
       Identity(name: name, part: part, note)
     }

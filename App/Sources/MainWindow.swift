@@ -60,7 +60,7 @@ struct OverviewView: View {
           TableColumn("What") { tracked in
             VStack(alignment: .leading, spacing: 1) {
               Text(tracked.culprit.title)
-              Text(tracked.culprit.owner.label)
+              Text(tracked.culprit.ownerLabel)
                 .font(.caption)
                 .foregroundStyle(.secondary)
             }

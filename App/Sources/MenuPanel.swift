@@ -55,7 +55,7 @@ struct MenuPanel: View {
               Text(tracked.culprit.title)
                 .lineLimit(1)
               Text(
-                "\(tracked.culprit.owner.label) · for \(Format.span(from: tracked.hotSince, to: model.now))"
+                "\(tracked.culprit.ownerLabel) · for \(Format.span(from: tracked.hotSince, to: model.now))"
               )
               .font(.caption)
               .foregroundStyle(.secondary)

@@ -8,20 +8,25 @@ final class OwnerCache: Sendable {
 
   /// The owner of each helper, looked up with `find` only for helpers not seen before.
   /// Helpers that are gone are forgotten.
+  ///
+  /// - Parameter isFinal: Whether it stays that way when no owner is found. A helper that has only
+  ///   just started may not have opened its files yet, and is asked again at the next look.
   func owners(
-    of helpers: [ProcessRecord], find: (ProcessRecord) -> String?
+    of helpers: [ProcessRecord], find: (ProcessRecord) -> String?,
+    isFinal: (ProcessRecord) -> Bool = { _ in true }
   ) -> [ProcessRecord.Key: String?] {
     var result: [ProcessRecord.Key: String?] = [:]
+    var open: Set<ProcessRecord.Key> = []
     for helper in helpers {
       if let known = owners.withLock({ $0[helper.key] }) {
         result[helper.key] = known
       } else {
         let owner = find(helper)
-        owners.withLock { $0[helper.key] = .some(owner) }
+        if owner == nil, !isFinal(helper) { open.insert(helper.key) }
         result[helper.key] = .some(owner)
       }
     }
-    owners.withLock { $0 = result }
+    owners.withLock { $0 = result.filter { !open.contains($0.key) } }
     return result
   }
 }
