@@ -93,10 +93,14 @@ struct RunningHelper {
   /// Who it is. Nil once it has ended.
   var key: ProcessRecord.Key? { Helper.source.record(for: pid)?.key }
 
+  /// How often to look, twenty times a second, until something has started. A Mac that is
+  /// overloaded takes seconds to start a program it does not know.
+  private static let patience = 80
+
   /// Everything it has started, directly or not, once there are so many of them. The nearest
   /// first.
   func family(of count: Int) async throws -> [ProcessRecord] {
-    for _ in 0..<40 {
+    for _ in 0..<Self.patience {
       let tree = ProcessTree(Helper.source.snapshot(refreshingOtherUsers: false).processes)
       let family = tree.descendants(of: pid).sorted {
         tree.ancestors(of: $0.pid).count < tree.ancestors(of: $1.pid).count
@@ -110,7 +114,7 @@ struct RunningHelper {
 
   /// Waits until it takes a polite request the way it was told to.
   func untilItListens(_ isReady: (ProcessRecord) -> Bool) async throws {
-    for _ in 0..<40 {
+    for _ in 0..<Self.patience {
       if let record = Helper.source.record(for: pid), isReady(record) { return }
       try await Task.sleep(for: .milliseconds(50))
     }

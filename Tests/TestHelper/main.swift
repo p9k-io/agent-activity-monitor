@@ -88,6 +88,9 @@ func askToStayAwake(_ kind: String) {
   guard result == kIOReturnSuccess else { exit(76) }
 }
 
+// No test takes that long. Whatever goes wrong, nobody waits for this process forever.
+alarm(60)
+
 let arguments = Array(CommandLine.arguments.dropFirst())
 if arguments.count == 2, runSocketMode(arguments[0], arguments[1]) {
   exit(0)

@@ -28,17 +28,30 @@ func runSocketMode(_ mode: String, _ argument: String) -> Bool {
 }
 
 /// Listens on a port of the address, with a copy of this process connected to it.
+///
+/// Somebody else on this Mac may listen on the same port, but only on 127.0.0.1. Whoever connects
+/// there gets to them and never comes here, so then it is tried with another port.
 private func listen(on address: String) {
-  let (server, place) = makeSocket(SOCK_STREAM, for: address)
-  must(bind(server, place.ai_addr, place.ai_addrlen))
-  must(listen(server, 1))
-  keepFromCopies(server)
-  let port = port(of: server)
-  print(port)
-  print(start("connect", "\(address == "::1" ? address : "127.0.0.1") \(port)"))
-  let connection = must(accept(server, nil, nil))
-  // A program that uses a connection for its input and its output holds it twice.
-  must(dup(connection))
+  for _ in 0..<4 {
+    let (server, place) = makeSocket(SOCK_STREAM, for: address)
+    must(bind(server, place.ai_addr, place.ai_addrlen))
+    must(listen(server, 1))
+    keepFromCopies(server)
+    let port = port(of: server)
+    let client = start("connect", "\(address == "::1" ? address : "127.0.0.1") \(port)")
+    var arrival = pollfd(fd: server, events: Int16(POLLIN), revents: 0)
+    if must(poll(&arrival, 1, 1000)) == 1 {
+      print(port)
+      print(client)
+      // A program that uses a connection for its input and its output holds it twice.
+      must(dup(must(accept(server, nil, nil))))
+      return
+    }
+    kill(client, SIGKILL)
+    waitpid(client, nil, 0)
+    close(server)
+  }
+  exit(77)
 }
 
 /// The same with a Unix socket. The path is short enough only when it starts in this directory.

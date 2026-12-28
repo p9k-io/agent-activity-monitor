@@ -56,11 +56,14 @@ struct WorkingHelper {
   private let input = Pipe()
   private let output = Pipe()
 
-  /// - Parameter argument: What the mode wants to know, such as an amount or an address.
+  /// - Parameters:
+  ///   - argument: What the mode wants to know, such as an amount or an address.
+  ///   - program: The helper, or a copy of it.
   init(
-    _ mode: String, _ argument: some CustomStringConvertible, in directory: URL? = nil
+    _ mode: String, _ argument: some CustomStringConvertible, in directory: URL? = nil,
+    from program: URL = Helper.url
   ) throws {
-    process.executableURL = Helper.url
+    process.executableURL = program
     process.arguments = [mode, argument.description]
     process.currentDirectoryURL = directory
     process.standardInput = input

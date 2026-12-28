@@ -28,14 +28,6 @@ struct MachineRightsTests {
     return copy
   }
 
-  private func start(_ program: URL) throws -> Process {
-    let process = Process()
-    process.executableURL = program
-    process.arguments = ["sleep", "30"]
-    try process.run()
-    return process
-  }
-
   @Test(
     arguments: [
       (["com.apple.security.virtualization": true], true),
@@ -48,12 +40,15 @@ struct MachineRightsTests {
     rights: [String: Bool], isHolder: Bool
   ) throws {
     let program = try helper("copy", rights)
-    let process = try start(program)
-    defer { process.terminate() }
+    let process = try WorkingHelper("allocate", 0, from: program)
+    defer { process.letGo() }
+    // macOS checks a program it does not know when it is started, and ends it when its file goes
+    // before that is done. A process that does something has been checked.
+    _ = try process.work()
 
-    #expect(MachineRights.isHolder(process.processIdentifier) == isHolder)
+    #expect(MachineRights.isHolder(process.pid) == isHolder)
     try FileManager.default.removeItem(at: program)
-    #expect(MachineRights.isHolder(process.processIdentifier) == isHolder)
+    #expect(MachineRights.isHolder(process.pid) == isHolder)
   }
 
   @Test func `macOS is asked about a process once, unless that runs another program by now`() throws
