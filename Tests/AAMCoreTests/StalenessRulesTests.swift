@@ -404,6 +404,51 @@ struct StalenessRulesTests {
     #expect(result.first?.reason == .serverIdle(since: ago(hours: 4)))
   }
 
+  // MARK: What has ended
+
+  /// macOS lists what has ended until whoever has started it asks how. By then it tells nothing
+  /// but the name, and some names are enough to know what it was.
+  static let ended = ["fswatch", "launchd_sim", "vfkit"]
+
+  @Test(arguments: ended)
+  func `what has ended in a Session is told once, as something nobody can end`(name: String) {
+    let ended = ProcessRecord.make(800, parent: 100, path: name, zombie: true)
+
+    let result = findings(
+      [root, ended], sessions: [session(.idle, active: ago(hours: 5))],
+      memory: busy(ended, at: ago(hours: 3)))
+
+    #expect(result.map(\.reason) == [.zombie(parent: 100)])
+    #expect(result.map(\.canCleanUp) == [false])
+  }
+
+  @Test(arguments: ended)
+  func `what has ended outside of a Session is not offered for a Cleanup`(name: String) {
+    let tool = ProcessRecord.make(700, path: "/opt/bin/tool", cwd: "/work/alpha")
+    let ended = ProcessRecord.make(800, parent: 700, path: name, zombie: true)
+
+    let result = findings(
+      [root, tool, ended], sessions: [session(.idle, active: ago(hours: 5))],
+      memory: busy(ended, at: ago(hours: 3)))
+
+    #expect(result.isEmpty)
+  }
+
+  /// The numbers of processes begin anew, so what was started later may come first.
+  @Test func `what has ended below a finding is no part of it`() {
+    let ended = ProcessRecord.make(90, parent: 800, path: "esbuild", zombie: true)
+    let memory = busy(ended, at: ago(hours: 3), in: busy(server, at: ago(hours: 3)))
+
+    let idle = findings(
+      [root, server, ended], sessions: [session(.idle, active: ago(hours: 5))], memory: memory)
+    let whole = findings(
+      [root, server, ended], sessions: [session(.idle, active: ago(hours: 25))])
+
+    #expect(idle.filter(\.canCleanUp).map(\.id) == ["idleDevServer:800"])
+    #expect(idle.filter(\.canCleanUp).map { $0.processes.map(\.pid) } == [[800]])
+    #expect(whole.filter(\.canCleanUp).map { $0.processes.map(\.pid) } == [[100, 800]])
+  }
+
   // MARK: Order
 
   @Test func `findings are listed from the one that frees the most memory`() {

@@ -220,8 +220,9 @@ extension CleanupInvariantTests {
       }
   }
 
-  /// Every finding of which the Verdict and the dialog do not say the same. Whether a dialog tells
-  /// all there is to tell is looked at elsewhere, so whatever holds for that holds for the Verdict.
+  /// Every finding that opens no dialog, or of which the Verdict and the dialog do not say the same.
+  /// Whether a dialog tells all there is to tell is looked at elsewhere, so whatever holds for that
+  /// holds for the Verdict.
   ///
   /// It takes as long as everything else together, so not every Mac is asked.
   func faults(inVerdictsOf row: Case, tally: inout Tally) -> [String] {
@@ -232,6 +233,8 @@ extension CleanupInvariantTests {
       reading: row.look.reading, usage: scene.usage, memory: scene.knownMemory, findings: findings,
       facts: scene.facts, planner: scene.planner, now: VerdictScene.now)
     return findings.compactMap { finding in
+      guard let dialog = row.look.proposer.proposal(for: .findings([FindingReference(finding)]))
+      else { return "seed \(row.seed): \(finding.id) is offered, and no dialog opens" }
       let sharing = findings.filter { !Set($0.processes).isDisjoint(with: finding.processes) }
       // Nobody sees the Sessions of somebody else, so none has a window that runs for them.
       let isForeign = row.now.sessions.contains { session in
@@ -239,8 +242,7 @@ extension CleanupInvariantTests {
           && session.openWindows.contains { row.now.spec($0.pid)?.user != 501 }
       }
       guard sharing.count == 1, !isForeign, let first = finding.processes.first,
-        let verdict = profiler.profile(of: first.pid)?.verdict, verdict.kind != .leaveIt,
-        let dialog = row.look.proposer.proposal(for: .findings([FindingReference(finding)]))
+        let verdict = profiler.profile(of: first.pid)?.verdict, verdict.kind != .leaveIt
       else { return nil }
       let agrees: Bool
       if verdict.kind == .canGo {

@@ -415,13 +415,15 @@ private struct Pass {
       .sorted { $0.pid < $1.pid }
   }
 
-  /// Nil when another user runs all of it. What others run goes on whatever becomes of the rest,
-  /// so it is no part of what a person is told to clean up.
+  /// Nil when nothing of it can be ended. What others run goes on whatever becomes of the rest, and
+  /// what has ended is only listed until somebody collects it. So neither is part of what a person
+  /// is told to clean up.
   private func finding(
     _ kind: StaleFinding.Kind, _ reason: StaleFinding.Reason, title: String, project: Project?,
     session: SessionID?, _ processes: [ProcessRecord], canCleanUp: Bool = true
   ) -> StaleFinding? {
-    let processes = canCleanUp ? processes.filter { $0.userID == ownUser } : processes
+    let processes =
+      canCleanUp ? processes.filter { $0.userID == ownUser && !$0.isZombie } : processes
     guard !processes.isEmpty else { return nil }
     return StaleFinding(
       kind: kind, reason: reason, title: title, project: project, session: session,
