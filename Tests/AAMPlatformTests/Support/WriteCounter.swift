@@ -10,7 +10,11 @@ struct WriteCounter {
   init(_ url: URL) throws {
     database = try Database(url: url)
     try database.execute("CREATE TABLE written (name TEXT)")
-    for table in ["sessions", "lineage", "activity", "meta", "history"] {
+    let tables = [
+      "sessions", "lineage", "activity", "meta", "history", "program_load", "machine_load",
+      "starts",
+    ]
+    for table in tables {
       for event in ["INSERT", "UPDATE", "DELETE"] {
         try database.execute(
           """

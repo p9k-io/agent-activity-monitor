@@ -24,6 +24,8 @@ struct SampleBuilder {
   private var tracker = CulpritTracker()
   private var overloads = OverloadDetector()
   private var recent: [MachineLoad] = []
+  /// What every program took at the latest look at which the Mac told its load.
+  private(set) var programs: [ProgramShare] = []
   private let places = ProjectPlaces()
   /// Who signed the programs that ran at the latest look that asked for it.
   private var signed: [String: CodeSignature] = [:]
@@ -98,7 +100,7 @@ struct SampleBuilder {
       catalog: catalog)
     remember(load, at: now)
     if let load {
-      let programs = ranker.programs(
+      programs = ranker.programs(
         in: reading.inventory, usage: usage, inducedLoad: facts.inducedLoad, catalog: catalog)
       overloads.update(load, programs: programs)
     }

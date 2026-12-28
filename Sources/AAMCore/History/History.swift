@@ -59,8 +59,7 @@ public struct HistoryRecorder: Sendable {
     _ inventory: Inventory, usage: Usage, elapsed: TimeInterval, at now: Date
   ) {
     guard elapsed > 0 else { return }
-    let seconds = now.timeIntervalSinceReferenceDate
-    let minute = Date(timeIntervalSinceReferenceDate: seconds - seconds.remainder(by: 60))
+    let minute = now.roundedDown(to: 60)
     for project in inventory.projects {
       for group in project.sessions {
         add(group.processes, minute, project.project, group.session.id, usage, elapsed)
@@ -102,10 +101,11 @@ public struct HistoryRecorder: Sendable {
   }
 }
 
-extension Double {
-  /// What is left after taking out whole multiples of `divisor`, never negative.
-  fileprivate func remainder(by divisor: Double) -> Double {
-    let rest = truncatingRemainder(dividingBy: divisor)
-    return rest < 0 ? rest + divisor : rest
+extension Date {
+  /// The last moment not after this one that is a whole number of so many seconds.
+  func roundedDown(to seconds: TimeInterval) -> Date {
+    Date(
+      timeIntervalSinceReferenceDate: (timeIntervalSinceReferenceDate / seconds).rounded(.down)
+        * seconds)
   }
 }

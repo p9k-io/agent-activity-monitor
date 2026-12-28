@@ -104,13 +104,14 @@ struct ClaudeLike: HarnessAdapter {
   let markerNames: Set<String> = []
   var state = SessionState.idle
   var lastActivityAt: Date?
+  var title: String?
 
   func sessions(in snapshot: Snapshot) -> [Session] {
     snapshot.processes.filter { $0.name == "claude" }.map { root in
       Session(
         id: SessionID(harness: harness, value: "s-\(root.pid)"), root: root.key,
         project: Project(root: root.workingDirectory ?? "/"),
-        workingDirectory: root.workingDirectory ?? "/", title: nil, state: state,
+        workingDirectory: root.workingDirectory ?? "/", title: title, state: state,
         lastActivityAt: lastActivityAt, resumeCommand: nil, markers: [:])
     }
   }

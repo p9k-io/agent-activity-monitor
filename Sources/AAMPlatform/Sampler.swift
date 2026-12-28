@@ -45,7 +45,7 @@ public actor Sampler {
   private let launchItems: (any LaunchItemSource)?
   private let sockets: (any SocketSource)?
   private let signatures: (any SignatureSource)?
-  private let store: Store?
+  let store: Store?
   private let ownUser: UInt32
   private let refreshOthersEvery: Int
 
@@ -56,7 +56,8 @@ public actor Sampler {
   private var meter = UsageMeter(cores: ProcessInfo.processInfo.processorCount)
   private var activityWatch = ActivityWatch()
   private var builder: SampleBuilder
-  private var history = HistoryRecorder()
+  var history = HistoryRecorder()
+  var programHistory = ProgramHistory()
   private var ticks = 0
   /// The look before.
   private var last: Snapshot?
@@ -70,7 +71,7 @@ public actor Sampler {
   private var errands: [Errand: Task<Void, Never>] = [:]
 
   /// The last minutes before a Mac freezes are the ones history is there for.
-  private var historyIsDue = Recurrence(every: .seconds(60))
+  var historyIsDue = Recurrence(every: .seconds(60))
   /// What is remembered is only read by the command line tool and at the next start.
   private var savingIsDue = Recurrence(every: .seconds(180))
   private var pruningIsDue = Recurrence(every: .seconds(3 * 3600))
@@ -174,12 +175,10 @@ public actor Sampler {
       // Right after a save, when the store knows every process the app does.
       if pruningIsDue.now(at: snapshot.awake) {
         let limit = now.addingTimeInterval(-Self.retention)
+        try? store?.joinMinutes(before: now.addingTimeInterval(-Self.minuteRetention))
         try? store?.prune(before: limit)
         memory.forget(sessionsEndedBefore: limit)
       }
-    }
-    if historyIsDue.now(at: snapshot.awake) {
-      saveHistory()
     }
 
     if !detail.contains(.foreignPorts) {
@@ -193,6 +192,7 @@ public actor Sampler {
       observation: observation, memory: memory, usage: usage, thresholds: settings.thresholds)
     let (sample, needsYoungerLaunchState) = builder.sample(
       from: look, facts: facts, load: load, detail: detail)
+    keepHistory(of: sample, programs: builder.programs)
     findOut(for: sample, detail: detail, needsYoungerLaunchState: needsYoungerLaunchState)
     return sample
   }
@@ -279,27 +279,18 @@ public actor Sampler {
   /// Writes what is remembered to the store now, as before the app quits.
   public func flush() {
     saveMemory()
-    saveHistory()
+    saveHistory(ofSessions: true, includingRunningMinute: true)
   }
 
   private func saveMemory() {
     guard let last else { return }
     try? store?.save(memory, now: last.takenAt)
   }
-
-  private func saveHistory() {
-    // Taken out first: without a store it would otherwise pile up for as long as the app runs.
-    let buckets = history.drain()
-    try? store?.record(buckets)
-  }
-
-  /// How many minutes of history wait to be written.
-  public var historyBacklog: Int { history.count }
 }
 
 /// Tells when it is time again for something that is done now and then. Looks are 3 or 10 seconds
 /// apart, so the time the Mac was awake decides, and not how many there were.
-private struct Recurrence {
+struct Recurrence {
   private let interval: Duration
   private var last: Duration?
 
