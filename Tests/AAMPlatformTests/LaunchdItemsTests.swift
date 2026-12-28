@@ -22,7 +22,7 @@ struct LaunchdItemsTests {
     let tool = try disk.file("bin/launchctl", "#!/bin/sh\ncd \"$(dirname \"$0\")\"\n\(script)\n")
     try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: tool.path)
     return LaunchdItems(
-      root: disk.url, home: disk.url.appending(path: "Users/me"),
+      root: disk.url, home: disk.url.appending(path: "Users/me"), user: "me",
       tool: ToolRunner(tool, arguments: ["list"], limit: limit))
   }
 
@@ -159,6 +159,27 @@ struct LaunchdItemsTests {
     #expect(item.file == file.path)
     #expect(item.isApple == isApple)
     #expect(item.isSystemWide == isSystemWide)
+  }
+
+  @Test(arguments: [
+    ("Library/LaunchDaemons", "me", true),
+    ("Library/LaunchDaemons", "root", false),
+    ("Library/LaunchDaemons", "they", false),
+    ("Library/LaunchDaemons", nil, false),
+    // `launchctl` tells the person about these, and the name in their file means nothing.
+    ("Library/LaunchAgents", "me", false),
+    ("Users/me/Library/LaunchAgents", "me", false),
+    ("System/Library/LaunchDaemons", "me", false),
+  ])
+  func `what runs for the whole Mac under the account of the person is told apart`(
+    folder: String, user: String?, isPersonal: Bool
+  ) throws {
+    let name = user.map { "<key>UserName</key><string>\($0)</string>" } ?? ""
+    try write(folder + "/sync.plist", name, label: "com.example.sync")
+
+    let item = try #require(try items().state()?.items["com.example.sync"])
+
+    #expect(item.isPersonal == isPersonal)
   }
 
   @Test func `an application says where in it the program lies`() throws {

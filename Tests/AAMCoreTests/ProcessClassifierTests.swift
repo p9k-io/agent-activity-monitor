@@ -132,6 +132,7 @@ struct ProcessClassifierTests {
     ("/opt/bin/podman", ["podman", "run", "example"]),
     ("/opt/bin/nerdctl", ["nerdctl", "ps"]),
     ("/usr/local/bin/container", ["container", "run", "example"]),
+    ("/opt/bin/act", ["act", "push"]),
     // What it asks for inside the container does not make it something else.
     ("/opt/bin/docker", ["docker", "run", "-w", "/app", "example", "npm", "run", "dev"]),
     ("/opt/bin/docker", ["docker", "compose", "up", "--watch"]),
@@ -151,6 +152,10 @@ struct ProcessClassifierTests {
     ("/opt/libexec/podman/gvproxy", ["gvproxy", "-mtu", "1500"]),
     ("/opt/bin/limactl", ["limactl", "hostagent", "--pidfile", "/work/ha.pid", "example"]),
     ("/opt/bin/colima", ["colima", "daemon", "start"]),
+    ("/opt/lib/tart.app/Contents/MacOS/tart", ["tart", "run", "example"]),
+    ("/opt/bin/lume", ["lume", "run", "example"]),
+    // Whoever asks this server for a machine gets one in it.
+    ("/opt/bin/lume", ["lume", "serve", "--port", "7777"]),
   ])
   func `a virtual machine and what keeps it alive are one kind`(path: String, arguments: [String]) {
     #expect(classifier.kind(of: .make(1, path: path, arguments: arguments)) == .virtualMachine)
@@ -168,6 +173,9 @@ struct ProcessClassifierTests {
     ("/opt/dotnet/dotnet", ["dotnet", "/opt/dotnet/sdk/10.0.100/MSBuild.dll", "app.sln"]),
     ("/opt/bin/turbo", ["turbo", "run", "build"]),
     ("/opt/bin/node", ["node", "/work/node_modules/.bin/tsc", "--noEmit"]),
+    // It fetches an image, or tells which there are, and no machine runs in it.
+    ("/opt/bin/tart", ["tart", "pull", "example"]),
+    ("/opt/bin/lume", ["lume", "ls"]),
   ])
   func `a program that only shares a name with one of them is not taken for it`(
     path: String, arguments: [String]

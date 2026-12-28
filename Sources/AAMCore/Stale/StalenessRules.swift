@@ -6,12 +6,17 @@ import Foundation
 /// is not known is not judged.
 public struct StalenessRules: Sendable {
   public var thresholds: StaleThresholds
+  private let ownUser: UInt32
   private let catalog: ProgramCatalog
 
-  /// - Parameter catalog: Knows what programs are called, and which of them are idle helpers.
+  /// - Parameters:
+  ///   - ownUser: Only what this user runs can be ended, so only that is found.
+  ///   - catalog: Knows what programs are called, and which of them are idle helpers.
   public init(
-    thresholds: StaleThresholds = StaleThresholds(), catalog: ProgramCatalog = .standard
+    ownUser: UInt32, thresholds: StaleThresholds = StaleThresholds(),
+    catalog: ProgramCatalog = .standard
   ) {
+    self.ownUser = ownUser
     self.thresholds = thresholds
     self.catalog = catalog
   }
@@ -30,8 +35,9 @@ public struct StalenessRules: Sendable {
   ) -> (findings: [StaleFinding], needsYoungerLaunchState: Bool) {
     let inventory = reading.inventory
     var pass = Pass(
-      thresholds: thresholds, inventory: inventory, memory: memory, now: now, tree: reading.tree,
-      catalog: catalog, background: BackgroundWork(tree: reading.tree, launch: launch))
+      ownUser: ownUser, thresholds: thresholds, inventory: inventory, memory: memory, now: now,
+      tree: reading.tree, catalog: catalog,
+      background: BackgroundWork(tree: reading.tree, launch: launch))
     var findings: [StaleFinding] = []
     for project in inventory.projects {
       for group in project.sessions {
@@ -57,6 +63,7 @@ public struct StalenessRules: Sendable {
 
 /// One run of the rules over an Inventory.
 private struct Pass {
+  let ownUser: UInt32
   let thresholds: StaleThresholds
   let inventory: Inventory
   let memory: Memory
@@ -116,7 +123,7 @@ private struct Pass {
   }
 
   func zombies(in group: SessionInventory) -> [StaleFinding] {
-    group.processes.filter(\.process.isZombie).map { zombie in
+    group.processes.filter(\.process.isZombie).compactMap { zombie in
       finding(
         .ownerlessLeftover, .zombie(parent: zombie.process.parentPID),
         title: zombie.process.name, project: group.session.project, session: group.session.id,
@@ -193,12 +200,11 @@ private struct Pass {
         && tree.parent(of: $0.process.pid).map { members.contains($0.pid) } != true
     }
     if !induced.isEmpty, let since = quietSince(project) {
-      for root in induced {
-        findings.append(
-          finding(
-            .forgottenInducedLoad, .projectQuiet(since: since),
-            title: root.process.name, project: project.project, session: nil,
-            subtree(of: root.process, within: members)))
+      findings += induced.compactMap { root in
+        finding(
+          .forgottenInducedLoad, .projectQuiet(since: since),
+          title: root.process.name, project: project.project, session: nil,
+          subtree(of: root.process, within: members))
       }
     }
     return findings
@@ -217,7 +223,7 @@ private struct Pass {
       guard isNobodysItem(process) else { continue }
       programs[catalog.program(of: process).name, default: []].append(process)
     }
-    return programs.map { name, tops in
+    return programs.compactMap { name, tops in
       finding(
         .ownerlessLeftover, reason, title: name, project: project, session: nil,
         tops.flatMap { subtree(of: $0, within: members) }.sorted { $0.pid < $1.pid })
@@ -227,9 +233,9 @@ private struct Pass {
   /// Whether launchd has nothing to do with something that looks like nobody needs it. It is
   /// asked last, because when nobody can tell yet, somebody has to ask launchd again.
   private mutating func isNobodysItem(_ process: ProcessRecord) -> Bool {
-    let isPart = background.isPartOfItem(process)
-    if isPart == nil { needsYoungerLaunchState = true }
-    return isPart == false
+    let answer = background.isPartOfItem(process)
+    if answer == .notYet { needsYoungerLaunchState = true }
+    return answer == .no
   }
 
   private static func isInduced(_ attributed: AttributedProcess) -> Bool {
@@ -320,10 +326,11 @@ private struct Pass {
         let since = idleSince(processes.filter { !$0.isZombie }),
         hasPassed(Self.idleHelper, since: since), isNobodysItem(process)
       else { continue }
-      findings.append(
+      findings += [
         finding(
           .idleHelper, .helperIdle(since: since, startsAgain: startsAgain), title: program.name,
-          project: project, session: nil, processes))
+          project: project, session: nil, processes)
+      ].compactMap(\.self)
     }
     return findings
   }
@@ -353,11 +360,15 @@ private struct Pass {
       .sorted { $0.pid < $1.pid }
   }
 
+  /// Nil when another user runs all of it. What others run goes on whatever becomes of the rest,
+  /// so it is no part of what a person is told to clean up.
   private func finding(
     _ kind: StaleFinding.Kind, _ reason: StaleFinding.Reason, title: String, project: Project?,
     session: SessionID?, _ processes: [ProcessRecord], canCleanUp: Bool = true
-  ) -> StaleFinding {
-    StaleFinding(
+  ) -> StaleFinding? {
+    let processes = canCleanUp ? processes.filter { $0.userID == ownUser } : processes
+    guard !processes.isEmpty else { return nil }
+    return StaleFinding(
       kind: kind, reason: reason, title: title, project: project, session: session,
       processes: processes.map(\.key),
       memoryBytes: processes.reduce(0) { $0 + $1.memoryBytes },

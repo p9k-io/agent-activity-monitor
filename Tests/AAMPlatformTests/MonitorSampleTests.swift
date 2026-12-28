@@ -150,6 +150,30 @@ struct MonitorSampleTests {
     return look([left], after: 600)
   }
 
+  @Test func `of what is Stale it reads the signature before it says whether that can go`() throws {
+    let scratch = try TemporaryDirectory()
+    let store = try Store(url: scratch.url.appendingPathComponent("aam.sqlite"))
+    let left = ProcessRecord.make(
+      101, path: "/opt/bin/node", startedAfter: -Self.hour, terminal: false)
+    func monitor(_ looks: (TimeInterval, [ProcessRecord])...) -> Monitor {
+      let source = ScriptedSource(
+        looks.map { Snapshot(takenAt: epoch.addingTimeInterval($0.0), processes: $0.1) })
+      return Monitor(
+        observer: Observer(source: source, adapters: [ClaudeLike()]),
+        launchItems: ScriptedLaunchItems([LaunchState(readAt: epoch.addingTimeInterval(700))]),
+        signatures: signatures, store: store, ownUser: 501)
+    }
+    _ = monitor((0, [Self.window, Self.server(), Self.daemon])).look()
+    _ = monitor((10, [left, Self.daemon])).look()
+
+    let sample = monitor((600, [left, Self.daemon]), (602, [left, Self.daemon]))
+      .sample(over: 0, detail: .profiles)
+
+    #expect(sample.findings.map(\.title) == ["node"])
+    #expect(signatures.read == ["/opt/bin/node"])
+    #expect(sample.facts.signatures == ["/opt/bin/node": DeclaredSignatures.signature])
+  }
+
   @Test func `what launchd runs was not left behind, and without its answer nobody can tell`()
     throws
   {

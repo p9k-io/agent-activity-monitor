@@ -84,17 +84,18 @@ struct MemoryReportTests {
   }
 
   @Test func `a finding tells what it holds beside its resident memory`() throws {
-    let findings = StalenessRules().findings(
+    let findings = StalenessRules(ownUser: 501).findings(
       in: reading, memory: .empty, launch: LaunchState(readAt: epoch), now: epoch)
 
     let report = try json(StaleReport(reading, findings: findings, memory: .empty))
 
     let rows = try #require(report["findings"]?.array)
     #expect(rows.map { $0["kind"] } == [.string("forgottenInducedLoad"), .string("idleSession")])
-    #expect(rows.map { $0["memoryBytes"] } == [.integer(1500 << 20), held])
-    #expect(rows.map { $0["residentBytes"] } == [.integer(2000 << 20), resident])
+    // What another user runs in the Session goes on, so nobody gets the memory of that back.
+    #expect(rows.map { $0["memoryBytes"] } == [.integer(1500 << 20), .integer(650 << 20)])
+    #expect(rows.map { $0["residentBytes"] } == [.integer(2000 << 20), .integer(1600 << 20)])
     // Both can be cleaned up, and what they hold is what comes free.
-    #expect(report["reclaimableBytes"] == .integer((1500 + 680) << 20))
+    #expect(report["reclaimableBytes"] == .integer((1500 + 650) << 20))
   }
 
   /// What `aam report` is made of: one Session that held 300 MB at most, with 800 MB resident.
@@ -124,7 +125,7 @@ struct MemoryReportTests {
     let reading = reading
     let group = try #require(reading.inventory.session(owning: 100))
     let culprits = CulpritRanker().culprits(in: reading.inventory, usage: Usage([root.key: 60]))
-    let findings = StalenessRules().findings(
+    let findings = StalenessRules(ownUser: 501).findings(
       in: reading, memory: .empty, launch: LaunchState(readAt: epoch), now: epoch)
 
     check(SessionsReport(reading).table(now: epoch), shows: [680], not: [1630])
@@ -139,7 +140,7 @@ struct MemoryReportTests {
       not: [1630])
     check(
       StaleReport(reading, findings: findings, memory: .empty).text(now: epoch),
-      shows: [680, 1500], not: [1630, 2000])
+      shows: [650, 1500], not: [680, 1600, 1630, 2000])
     check(usage.text, shows: [300], not: [800])
   }
 

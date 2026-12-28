@@ -14,6 +14,11 @@ extension LookIndex {
     isMachine(process) || kind(of: process) == .virtualMachine
   }
 
+  /// Whether a machine may run in a process, although nothing else tells of one.
+  func mayRunMachine(_ process: ProcessRecord) -> Bool {
+    facts.signatures[process.executablePath]?.canRunMachines == true
+  }
+
   /// The machine that stops with a process, as far as it is known.
   func machineLoad(heldBy process: ProcessRecord) -> InducedLoad? {
     load(heldBy: process).flatMap { load in
@@ -24,7 +29,7 @@ extension LookIndex {
   /// Whether there may be containers in the machine a process is or holds.
   func isForContainers(_ process: ProcessRecord) -> Bool {
     guard let load = machineLoad(heldBy: process), case .virtualMachine(let tool) = load.kind
-    else { return ProcessClassifier.keepsMachine(process) }
+    else { return ProcessClassifier.keepsContainers(process) }
     return tool.map { $0 != "UTM" } ?? false
   }
 

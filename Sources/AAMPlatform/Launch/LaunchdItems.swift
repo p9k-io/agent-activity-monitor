@@ -10,20 +10,24 @@ public final class LaunchdItems: LaunchItemSource {
 
   private let root: String
   private let home: String
+  private let user: String
   private let tool: ToolRunner
   /// What the folders held the last time, by their paths.
   private let known = Mutex<[String: Contents]>([:])
 
   /// - Parameters:
   ///   - root: The disk all folders but the home folder are looked for on.
+  ///   - user: The account name of whoever has this home folder.
   ///   - tool: Prints what launchd runs.
   public init(
     root: URL = URL(fileURLWithPath: "/"),
     home: URL = FileManager.default.homeDirectoryForCurrentUser,
+    user: String = NSUserName(),
     tool: ToolRunner = LaunchdItems.list
   ) {
     self.root = root.path == "/" ? "" : root.path
     self.home = home.path
+    self.user = user
     self.tool = tool
   }
 
@@ -98,7 +102,7 @@ public final class LaunchdItems: LaunchItemSource {
           let path = place.path + "/" + name
           guard let stamp = FileStamp(path: path) else { continue }
           if contents.items[name]?.stamp != stamp {
-            contents.items[name] = (stamp, Self.item(at: path, in: place))
+            contents.items[name] = (stamp, item(at: path, in: place))
           }
           if let item = contents.items[name]?.item { items[item.label] = item }
         }
@@ -113,7 +117,7 @@ public final class LaunchdItems: LaunchItemSource {
 
   /// The item a property list describes. The arguments in it can hold anything, passwords
   /// included, so they are looked at here and go nowhere.
-  private static func item(at path: String, in place: Place) -> LaunchItem? {
+  private func item(at path: String, in place: Place) -> LaunchItem? {
     guard let data = FileManager.default.contents(atPath: path),
       let fields = try? PropertyListSerialization.propertyList(from: data, format: nil)
         as? [String: Any],
@@ -135,11 +139,12 @@ public final class LaunchdItems: LaunchItemSource {
       file: path,
       program: program.flatMap { $0.hasPrefix("/") ? $0 : nil },
       script: command.script,
-      restart: restart(fields),
+      restart: Self.restart(fields),
       everySeconds: seconds > 0 ? seconds : nil,
-      hasSchedule: hasSchedule(fields["StartCalendarInterval"]),
+      hasSchedule: Self.hasSchedule(fields["StartCalendarInterval"]),
       isApple: place.isApple,
       isSystemWide: place.isSystemWide,
+      isPersonal: place.isSystemWide && !place.isApple && fields["UserName"] as? String == user,
       fetchesOrDecodes: command.fetchesOrDecodes)
   }
 

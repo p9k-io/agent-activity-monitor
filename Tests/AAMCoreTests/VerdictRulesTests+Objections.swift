@@ -145,6 +145,24 @@ extension VerdictRulesTests {
         + "whether something uses what runs in it.",
       in: .leftBehind(left, .make(201, parent: 200, path: "/opt/bin/vfkit"))),
     Case(
+      "a virtual machine of Tart that was left behind", .yourCall,
+      "Its Session ended 5h 2m ago, but it keeps a virtual machine running, and nobody can tell "
+        + "whether something uses what runs in it.",
+      in: .leftBehind(
+        .make(200, path: "/opt/bin/tart", arguments: ["tart", "run", "example"], markers: ofGone))),
+    Case(
+      "a sandbox that was left behind and that macOS lets run virtual machines", .yourCall,
+      "Its Session ended 5h 2m ago, but a virtual machine may run in it, and nobody can tell "
+        + "whether something uses that.",
+      in: sandbox),
+    Case(
+      "a script that was left behind with such a sandbox in it", .yourCall,
+      "Its Session ended 5h 2m ago, but a virtual machine may run in it, and nobody can tell "
+        + "whether something uses that.",
+      in: Scene.leftBehind(left, .make(201, parent: 200, path: "/opt/bin/sandbox")).with {
+        $0.signatures = sandbox.signatures
+      }),
+    Case(
       "a leftover that keeps the Mac awake", .yourCall,
       "Its Session ended 5h 2m ago, but it keeps this Mac awake.",
       in: Scene.leftBehind(.make(200, path: "/usr/bin/caffeinate", markers: ofGone)).with {
@@ -154,6 +172,25 @@ extension VerdictRulesTests {
       "a leftover the app was started from", .yourCall,
       "Its Session ended 5h 2m ago, but Agent Activity Monitor runs in it.", of: 202,
       in: withApp),
+    Case(
+      "a script that was left behind and waits for what it runs as root", .yourCall,
+      "Its Session ended 5h 2m ago, but restic runs in it as root, and nobody can tell whether "
+        + "that still works.",
+      in: .leftBehind(left, sudo(201, in: 200), .make(202, parent: 201, path: restic, user: 0))),
+    Case(
+      "a script that was left behind and runs something for the person through root", .yourCall,
+      "Its Session ended 5h 2m ago, but sudo runs in it as root, and nobody can tell whether "
+        + "that still works.",
+      in: .leftBehind(left, sudo(201, in: 200), .make(202, parent: 201, path: "/opt/bin/worker"))),
+    Case(
+      "a script that was left behind with a program of another person in it", .yourCall,
+      "Its Session ended 5h 2m ago, but worker runs in it as another user, and nobody can tell "
+        + "whether that still works.",
+      in: .leftBehind(left, .make(201, parent: 200, path: "/opt/bin/worker", user: 502))),
+    Case(
+      "a Session nobody touched for a day with something in it that runs as root", .yourCall,
+      "No activity for 1d 6h, but sudo runs in it as root, and nobody can tell whether that still "
+        + "works.", of: 100, in: .session(.idle, active: 30, sudo)),
     Case(
       "a leftover nobody has watched", .yourCall,
       "Its Session ended 5h 2m ago, but nobody has watched whether it still works.",
@@ -260,6 +297,18 @@ extension VerdictRulesTests {
         $0.keepAwake = [200]
       }),
     Case(
+      "a virtual machine runs in it, and another one may", .yourCall,
+      "Its Session ended 5h 2m ago, but it keeps a virtual machine running, and nobody can tell "
+        + "whether something uses what runs in it.",
+      in: sandbox.with {
+        $0.processes.append(.make(201, parent: 200, path: "/opt/bin/vfkit"))
+      }),
+    Case(
+      "a virtual machine may run in it, and it keeps the Mac awake", .yourCall,
+      "Its Session ended 5h 2m ago, but a virtual machine may run in it, and nobody can tell "
+        + "whether something uses that.",
+      in: sandbox.with { $0.keepAwake = [200] }),
+    Case(
       "it keeps the Mac awake, and the app was started from it", .yourCall,
       "Its Session ended 5h 2m ago, but it keeps this Mac awake.", of: 202,
       in: withApp.with { $0.keepAwake = [202] }),
@@ -271,11 +320,16 @@ extension VerdictRulesTests {
           .make(203, parent: 202, path: "/Applications/Example.app/Contents/MacOS/Example"))
       }),
     Case(
-      "something else would end too, and nobody has watched it", .yourCall,
+      "something else would end too, and something runs in it as root", .yourCall,
       "Its Session ended 5h 2m ago, but Example runs in it and would end too.",
-      in: Scene.leftBehind(
-        left, .make(201, parent: 200, path: "/Applications/Example.app/Contents/MacOS/Example")
-      ).with { $0.idle[201] = .notWatched }),
+      in: .leftBehind(
+        left, .make(201, parent: 200, path: "/Applications/Example.app/Contents/MacOS/Example"),
+        sudo(202, in: 200))),
+    Case(
+      "something runs in it as root, and nobody has watched the rest", .yourCall,
+      "Its Session ended 5h 2m ago, but sudo runs in it as root, and nobody can tell whether "
+        + "that still works.",
+      in: Scene.leftBehind(left, sudo(201, in: 200)).with { $0.idle[200] = .notWatched }),
     Case(
       "nobody has watched one part of it, and another part not for long", .yourCall,
       "Its Session ended 5h 2m ago, but nobody has watched whether it still works.",
@@ -304,6 +358,20 @@ extension VerdictRulesTests {
     .make(
       "\(window)", root: .make(window, path: "/opt/bin/claude"), title: "Rate limiter",
       lastActivity: Scene.ago(hours: 1))
+  }
+
+  private static let restic = "/opt/bin/restic"
+
+  private static func sudo(_ pid: Int32, in parent: Int32) -> ProcessRecord {
+    .make(pid, parent: parent, path: "/usr/bin/sudo", user: 0)
+  }
+
+  /// A program that was left behind. Its signature says that macOS lets it run virtual machines.
+  static let sandbox = Scene.leftBehind(
+    .make(200, path: "/opt/bin/sandbox", markers: ofGone)
+  ).with {
+    $0.signatures["/opt/bin/sandbox"] = CodeSignature(
+      signer: .localOnly, identifier: nil, canRunMachines: true)
   }
 
   /// A script that was left behind, and from which somebody has started the app and a worker.

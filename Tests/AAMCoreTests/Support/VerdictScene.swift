@@ -67,7 +67,8 @@ struct VerdictScene: Sendable {
   }
 
   var findings: [StaleFinding] {
-    StalenessRules().findings(in: reading, memory: knownMemory, launch: launch, now: Self.now)
+    StalenessRules(ownUser: 501).findings(
+      in: reading, memory: knownMemory, launch: launch, now: Self.now)
   }
 
   var profiler: ProcessProfiler { profiler() }
@@ -112,7 +113,8 @@ struct VerdictScene: Sendable {
     let memory = knownMemory
     let findings =
       given
-      ?? StalenessRules().findings(in: reading, memory: memory, launch: launch, now: Self.now)
+      ?? StalenessRules(ownUser: 501).findings(
+        in: reading, memory: memory, launch: launch, now: Self.now)
     let groups = CulpritRanker().groups(
       in: reading.inventory, usage: usage, inducedLoad: inducedLoad, memory: memory)
     return Look(

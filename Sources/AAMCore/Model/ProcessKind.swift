@@ -82,11 +82,16 @@ extension ProcessClassifier {
       // What starts a machine, keeps it alive or connects it.
       $0.executables = ["krunkit", "gvproxy", "limactl", "colima"]
     },
+    rule(.virtualMachine) {
+      // These also fetch images and tell which there are, and then no machine runs in them.
+      $0.arguments = ["run", "serve"]
+      $0.argumentsRequireProgram = ["tart", "lume"]
+    },
     // Before every rule about arguments: `docker run -w /app` does not watch anything, and
     // `docker exec web biome lsp-proxy` is no language server.
     rule(.container) {
       $0.executables = [
-        "docker", "docker-compose", "docker-buildx", "podman", "nerdctl", "container",
+        "docker", "docker-compose", "docker-buildx", "podman", "nerdctl", "container", "act",
       ]
     },
     rule(.database) {
@@ -167,6 +172,11 @@ extension ProcessClassifier {
   /// Whether a process of the kind `virtualMachine` only starts a machine, keeps it alive or
   /// connects it, and is none itself.
   static func keepsMachine(_ process: ProcessRecord) -> Bool {
+    keepsContainers(process) || ["tart", "lume"].contains(process.name)
+  }
+
+  /// Whether the machine that a process keeps alive is there for containers.
+  static func keepsContainers(_ process: ProcessRecord) -> Bool {
     ["limactl", "colima", "gvproxy"].contains(process.name)
   }
 

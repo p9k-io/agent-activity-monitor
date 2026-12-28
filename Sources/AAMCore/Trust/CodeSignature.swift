@@ -20,10 +20,14 @@ public struct CodeSignature: Sendable, Equatable {
   /// What the program calls itself in it, for example `com.example.sync`. Anybody can sign with
   /// any identifier, so it is worth as much as the signer.
   public let identifier: String?
+  /// Whether it asks to run virtual machines. macOS lets no program do that without asking for it
+  /// here, whatever the program is called.
+  public let canRunMachines: Bool
 
-  public init(signer: CodeSigner, identifier: String?) {
+  public init(signer: CodeSigner, identifier: String?, canRunMachines: Bool = false) {
     self.signer = signer
     self.identifier = identifier
+    self.canRunMachines = canRunMachines
   }
 }
 

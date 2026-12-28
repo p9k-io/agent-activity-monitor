@@ -228,11 +228,13 @@ public actor Sampler {
       let own = Set(snapshot.pids(of: ownUser))
       start(.foreignPorts) { await $0.readForeignPorts(besides: own) }
     }
-    if detail.contains(.signatures) {
-      let unread = snapshot.programs.filter { sample.facts.signatures[$0] == nil }
-        .prefix(Self.filesPerLook)
-      if !unread.isEmpty { start(.signatures) { await $0.readSignatures(of: unread) } }
-    }
+    // Those of what is Stale first, because whether it can go depends on them.
+    let first = detail.contains(.profiles) ? sample.findings.programs(in: sample.observation) : []
+    let others =
+      detail.contains(.signatures) ? snapshot.programs.filter { !first.contains($0) } : []
+    let unread = (first + others).filter { sample.facts.signatures[$0] == nil }
+      .prefix(Self.filesPerLook)
+    if !unread.isEmpty { start(.signatures) { await $0.readSignatures(of: unread) } }
   }
 
   /// Asks launchd what it runs. When it gives no answer the last one stays. Without it, whatever

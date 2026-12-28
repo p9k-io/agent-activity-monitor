@@ -52,7 +52,7 @@ struct QuietProjectTests {
   func findings(
     _ processes: [ProcessRecord], sessions: [Session] = [], memory: Memory
   ) -> [StaleFinding] {
-    StalenessRules().findings(
+    StalenessRules(ownUser: 501).findings(
       in: .of(processes, at: now, sessions: sessions, memory: memory), memory: memory,
       launch: LaunchState(readAt: now), now: now)
   }
@@ -146,7 +146,7 @@ struct QuietProjectTests {
     var memory = memory(ended: [(alpha, 48)])
     memory.activity[server.key] = Memory.Activity(lastBusyAt: ago(hours: 9), isExact: true)
     func found(unknown: Set<String>) -> [StaleFinding.Kind] {
-      StalenessRules().findings(
+      StalenessRules(ownUser: 501).findings(
         in: .of(
           [simulator(700, in: alpha), server, stranger], at: now, memory: memory,
           unknownMarkers: ["ID": unknown]),
@@ -183,11 +183,13 @@ struct QuietProjectTests {
     for _ in 0..<15 {
       without.append(
         cpuTime {
-          _ = StalenessRules().findings(in: inUse, memory: memory, launch: launch, now: now)
+          _ = StalenessRules(ownUser: 501).findings(
+            in: inUse, memory: memory, launch: launch, now: now)
         })
       with.append(
         cpuTime {
-          _ = StalenessRules().findings(in: atRest, memory: memory, launch: launch, now: now)
+          _ = StalenessRules(ownUser: 501).findings(
+            in: atRest, memory: memory, launch: launch, now: now)
         })
     }
 

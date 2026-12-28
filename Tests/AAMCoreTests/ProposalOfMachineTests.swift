@@ -119,6 +119,31 @@ struct ProposalOfMachineTests {
     #expect(proposal.keys == ["containers"])
   }
 
+  @Test func `a tool that is an application itself stops its machine when it quits`() throws {
+    let tart = ProcessRecord.make(
+      200, path: "/opt/tart/tart.app/Contents/MacOS/tart", arguments: ["tart", "run", "example"])
+
+    let proposal = try proposal(Scene(processes: [tart]))
+
+    #expect(proposal.applications == [tart.key])
+    #expect(
+      proposal.cautions == [
+        Caution(key: "containers", text: "Everything that runs in the virtual machine stops.")
+      ])
+  }
+
+  @Test func `a program that may run a machine is ended with a warning, and only then`() throws {
+    let sandbox = VerdictRulesTests.sandbox
+
+    #expect(
+      try proposal(sandbox).cautions == [
+        Caution(
+          key: "containers",
+          text: "A virtual machine may run in sandbox. If one does, everything in it stops.")
+      ])
+    #expect(try proposal(sandbox.with { $0.signatures = [:] }).cautions == [])
+  }
+
   @Test func `the application of another person is not asked`() throws {
     let scene = Self.docker.with {
       $0.processes[1] = .make(60, path: Self.supervisor.executablePath, user: 502)

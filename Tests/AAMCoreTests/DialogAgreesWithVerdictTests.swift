@@ -74,6 +74,7 @@ struct DialogAgreesWithVerdictTests {
     ("Agent Activity Monitor runs in it", "app"),
     ("Example runs in it and would end too", "application:Example"),
     ("would end too", "alsoEnds:"),
+    ("nobody can tell whether that still works", "foreign:"),
     ("runs in it", "inside:"),
     ("run in it", "inside:"),
     ("has watched", "unwatched:"),

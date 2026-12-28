@@ -128,6 +128,9 @@ extension ProgramCatalog {
         lost: "A container it is attached to stops as well.")
     } + [
       Entry(
+        "act", "Runs the workflows of GitHub Actions on this Mac, in containers.",
+        busyWhen: "a workflow runs", lost: "The workflow it runs breaks off."),
+      Entry(
         "Docker Desktop", files: ["Docker.app", "com.docker.backend"],
         "Runs containers in a virtual computer on this Mac.",
         busyWhen: "containers work or an image is built",
@@ -143,6 +146,12 @@ extension ProgramCatalog {
       Entry(
         "Lima", files: ["limactl"], "Runs virtual computers with Linux, also those of Colima.",
         lost: "The virtual computer it looks after may stop, with all containers in it."),
+      Entry(
+        "Tart", files: ["tart"], "Builds and runs virtual computers with macOS or Linux.",
+        busyWhen: "something in one works", lost: "The virtual computer that runs in it stops."),
+      Entry(
+        "Lume", files: ["lume"], "Creates and runs virtual computers with macOS or Linux.",
+        busyWhen: "something in one works", lost: "The virtual computers that run in it stop."),
       Entry(
         "vfkit", "Runs a virtual computer, usually one for containers.",
         busyWhen: "something in it works", lost: "Everything that runs in it stops."),

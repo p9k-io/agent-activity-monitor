@@ -164,6 +164,39 @@ struct VerdictOfFindingsTests {
     #expect((verdict == scene.verdict(of: 200)) == !canCleanUp)
   }
 
+  @Test func `a finding is about nothing but what its Cleanup may end`() throws {
+    let scene = Scene.leftBehind(
+      .make(
+        200, path: "/bin/bash", arguments: ["bash", "scripts/backup.sh"], cwd: Scene.storefront,
+        rss: 100, markers: Scene.markerOfGone),
+      .make(201, parent: 200, path: "/usr/bin/sudo", rss: 1000, user: 0),
+      .make(202, parent: 201, path: "/opt/bin/restic", rss: 10_000, user: 0),
+      .make(203, parent: 202, path: "/opt/bin/worker", rss: 20))
+    let finding = try #require(scene.findings.first)
+
+    #expect(scene.findings.count == 1)
+    #expect(finding.processes.map(\.pid) == [200, 203])
+    #expect(finding.memoryBytes == 120)
+    #expect(
+      [200, 201, 202, 203].map { scene.verdict(of: $0)?.kind }
+        == [.yourCall, .leaveIt, .leaveIt, .yourCall])
+  }
+
+  @Test func `there is none about what only others run`() {
+    let scene = Scene.leftBehind(
+      .make(200, path: "/usr/bin/sudo", cwd: Scene.storefront, user: 0, markers: ["ID": "gone"]))
+
+    #expect(scene.findings.isEmpty)
+    #expect(scene.verdict(of: 200)?.kind == .leaveIt)
+  }
+
+  @Test func `what root has run and nobody collects is still told`() {
+    let scene = Scene.session(
+      .working, .make(200, parent: 100, path: "helper", user: 0, zombie: true))
+
+    #expect(scene.findings.map(\.reason) == [.zombie(parent: 100)])
+  }
+
   // MARK: Who uses whom
 
   /// A server, a browser that shows a page of it, and a script that drives the browser. Something

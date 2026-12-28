@@ -47,7 +47,8 @@ struct ProposalCautions {
   }
 
   private var unknown: [Caution] {
-    draft.parts.compactMap(unwatched) + (draft.engine == nil ? unknownClients : [])
+    draft.parts.compactMap(foreign) + draft.parts.compactMap(unwatched)
+      + (draft.engine == nil ? unknownClients : [])
       + unknownAwake
   }
 
@@ -116,6 +117,16 @@ struct ProposalCautions {
   private func scheduledWork(_ process: ProcessRecord) -> String? {
     judged.isStale(process)
       ? nil : VerdictRules.scheduledWork(of: JudgedProcess(process, in: look, findings: judged))
+  }
+
+  /// What goes on because somebody else runs it. Whatever waits for that ends all the same.
+  private func foreign(_ part: ProposalDraft.Part) -> Caution? {
+    look.foreign(below: part.members).map {
+      Caution(
+        key: "foreign:\(part.key)",
+        text: "\(look.presence(of: $0)). It is not ended, and nobody can tell whether it is "
+          + "working.")
+    }
   }
 
   /// Whether anybody can tell that something Stale does not work any more.
@@ -198,9 +209,11 @@ struct ProposalCautions {
   /// Nobody can see from outside what works in a virtual machine.
   private var machines: [Caution] {
     let stopped = draft.plan.targets.filter(look.stopsMachine)
-    let left = draft.plan.applications.compactMap(look.running).flatMap(look.machines)
+    let left = draft.plan.applications.compactMap(look.running).flatMap {
+      look.machines(of: $0) + [$0].filter(look.stopsMachine)
+    }
     let concerned = stopped.isEmpty ? left : stopped
-    guard !concerned.isEmpty else { return [] }
+    guard !concerned.isEmpty else { return possibleMachines }
     let what =
       concerned.contains(where: look.isForContainers)
       ? "Every container and image build inside it stops"
@@ -209,6 +222,18 @@ struct ProposalCautions {
       stopped.isEmpty
       ? "." : " at once, as in a power cut." + (command == nil ? "" : " This stops it in order:")
     return [Caution(key: "containers", text: what + how)]
+  }
+
+  /// An application that quits looks after its machines itself.
+  private var possibleMachines: [Caution] {
+    let able = draft.plan.targets.filter(look.mayRunMachine)
+    guard !able.isEmpty else { return [] }
+    return [
+      Caution(
+        key: "containers",
+        text: "A virtual machine may run in \(names(of: able)). If one does, everything in it "
+          + "stops.")
+    ]
   }
 
   private var containerCommands: [Caution] {

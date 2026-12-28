@@ -130,8 +130,8 @@ struct JudgedFindings {
   private var objections: [(Entry) -> Objection?] {
     [
       stillWorks, hasClient, needsPerson, holdsOpenSession, mayShowAnother, isOlderCopy,
-      runsContainer, runsMachine, keepsAwake, holdsApp, endsMore,
-      isUnwatched, isNewlyWatched, mayHaveClient, mayKeepAwake,
+      runsContainer, runsMachine, mayRunMachine, keepsAwake, holdsApp, endsMore,
+      runsForOthers, isUnwatched, isNewlyWatched, mayHaveClient, mayKeepAwake,
     ]
   }
 
@@ -228,6 +228,12 @@ struct JudgedFindings {
         + "tell whether something uses what runs in it")
   }
 
+  private func mayRunMachine(_ entry: Entry) -> Objection? {
+    entry.targets.contains(where: look.mayRunMachine)
+      ? .but("a virtual machine may run in it, and nobody can tell whether something uses that")
+      : nil
+  }
+
   private func keepsAwake(_ entry: Entry) -> Objection? {
     look.facts.keepAwake?.isDisjoint(with: entry.pids) == false
       ? .but("it keeps this Mac awake") : nil
@@ -242,6 +248,13 @@ struct JudgedFindings {
   private func endsMore(_ entry: Entry) -> Objection? {
     entry.targets.first { !isFree($0.pid, for: entry) }.map {
       .endsToo("\(look.names.program(of: $0).name) runs in it and would end too")
+    }
+  }
+
+  /// It may be there for nothing but to wait for that.
+  private func runsForOthers(_ entry: Entry) -> Objection? {
+    look.foreign(below: entry.targets).map {
+      .but("\(look.presence(of: $0)), and nobody can tell whether that still works")
     }
   }
 

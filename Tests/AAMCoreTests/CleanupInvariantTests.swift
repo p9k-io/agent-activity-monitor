@@ -20,6 +20,8 @@ struct CleanupInvariantTests {
     var changed = 0
     var leftOver = 0
     var working = 0
+    var foreign = 0
+    var machines = 0
   }
 
   /// One Mac when a dialog is made, and the same when a person says yes.
@@ -142,6 +144,16 @@ struct CleanupInvariantTests {
       }
     }
 
+    /// What goes on although whoever has started it gets a signal, because somebody else runs it.
+    /// What an application has started is up to that application.
+    func foreign(below signalled: [CleanupProposal.Target]) -> [RandomMac.Spec] {
+      let signalled = Set(signalled.map(\.id))
+      return now.specs.filter { spec in
+        spec.user != 501 && !spec.isZombie
+          && ancestors(of: spec).first { $0.user == 501 }.map { signalled.contains($0.key) } == true
+      }
+    }
+
     // MARK: What may go
 
     /// Who a process hangs below as far as an end reaches: an engine works for others as well, so
@@ -229,6 +241,15 @@ struct CleanupInvariantTests {
         fault(spec.pid, "works, and the dialog did not say so")
       }
     }
+    for spec in row.foreign(below: confirmed.targets)
+    where !row.shown.keys.contains(where: { $0.hasPrefix("foreign:") }) {
+      fault(spec.pid, "belongs to somebody else and goes on, and the dialog did not say so")
+    }
+    for target in confirmed.targets where !row.shown.keys.contains("containers") {
+      if row.now.spec(target.process.pid)?.stopsMachine == true {
+        fault(target.process.pid, "stops a virtual machine, and the dialog did not say so")
+      }
+    }
     return faults
   }
 
@@ -291,6 +312,10 @@ struct CleanupInvariantTests {
       tally.sessions += row.now.sessions.count { $0.openWindows.contains(where: ending.contains) }
       if ending.count < proposal.ending.count { tally.changed += 1 }
       tally.working += row.now.specs.count { ending.contains($0.key) && row.now.works($0) }
+      tally.foreign += row.foreign(below: confirmed.targets).count
+      tally.machines += confirmed.targets.count {
+        row.now.spec($0.process.pid)?.stopsMachine == true
+      }
     }
     return (faults, tally)
   }
@@ -311,6 +336,8 @@ struct CleanupInvariantTests {
     #expect(tally.changed > 5)
     #expect(tally.leftOver > 5)
     #expect(tally.working > 5)
+    #expect(tally.foreign > 3)
+    #expect(tally.machines > 5)
   }
 }
 

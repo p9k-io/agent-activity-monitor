@@ -153,6 +153,27 @@ final class LookIndex {
     return program.name == session.id.harness.label && program.part == "server"
   }
 
+  /// What some processes that would end have started and somebody else runs. It goes on without
+  /// them, and nobody watches whether it still works. Nil when there is none.
+  func foreign(below processes: [ProcessRecord]) -> ProcessRecord? {
+    let ending = Set(processes.map(\.pid))
+    let started = processes.flatMap { tree.children(of: $0.pid) }.filter {
+      $0.userID != planner.ownUser && !ending.contains($0.pid)
+    }
+    let all = started.flatMap { [$0] + tree.descendants(of: $0.pid) }.filter {
+      $0.userID != planner.ownUser && !$0.isZombie
+    }
+    // It only runs something for somebody else.
+    return all.first { $0.name != "sudo" } ?? all.first
+  }
+
+  /// What a process of somebody else does in the middle of what a person runs: "restic runs in it
+  /// as root".
+  func presence(of foreign: ProcessRecord) -> String {
+    "\(names.program(of: foreign).name) runs in it as "
+      + (foreign.userID == 0 ? "root" : "another user")
+  }
+
   func clients(of pids: Set<Int32>) -> Clients {
     guard let sockets = facts.sockets else { return Clients(known: Peers(), isComplete: false) }
     return Clients(

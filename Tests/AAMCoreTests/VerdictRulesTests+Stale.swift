@@ -110,6 +110,10 @@ extension VerdictRulesTests {
       "what an ended Session left behind", .canGo, "Its Session ended 5h 2m ago.",
       in: .leftBehind(left)),
     Case(
+      "one in which a program of root has ended that nobody has collected yet", .canGo,
+      "Its Session ended 5h 2m ago.",
+      in: .leftBehind(left, .make(201, parent: 200, path: "helper", user: 0, zombie: true))),
+    Case(
       "one that has done nothing for ten minutes and not a second longer", .canGo,
       "Its Session ended 5h 2m ago.",
       in: Scene.leftBehind(left).with { $0.idle[200] = seen(minutes: 10) }),

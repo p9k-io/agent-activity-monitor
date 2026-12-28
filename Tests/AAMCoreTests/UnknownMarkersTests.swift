@@ -164,7 +164,7 @@ struct UnknownMarkersTests {
     memory.activity[process.key] = Memory.Activity(
       lastBusyAt: now.addingTimeInterval(-24 * 3600), isExact: true)
     func found(unknown: Set<String>) -> [StaleFinding.Kind] {
-      StalenessRules().findings(
+      StalenessRules(ownUser: 501).findings(
         in: .of([process], at: now, memory: memory, unknownMarkers: ["ID": unknown]),
         memory: memory, launch: LaunchState(readAt: now), now: now
       ).map(\.kind)
@@ -185,7 +185,7 @@ struct UnknownMarkersTests {
         lastBusyAt: now.addingTimeInterval(-24 * 3600), isExact: true)
     }
 
-    let findings = StalenessRules().findings(
+    let findings = StalenessRules(ownUser: 501).findings(
       in: .of([left, below], at: now, memory: memory, unknownMarkers: ["ID": ["a"]]),
       memory: memory, launch: LaunchState(readAt: now), now: now)
 

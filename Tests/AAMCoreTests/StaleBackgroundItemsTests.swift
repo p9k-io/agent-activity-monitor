@@ -180,7 +180,7 @@ struct StaleBackgroundItemsTests {
       200, path: "/opt/bin/node", arguments: ["node", "jobs/import.mjs"], startedAfter: 1000,
       markers: ["ID": "gone"])
     func isWaiting(_ scene: Scene) -> Bool {
-      StalenessRules().judge(
+      StalenessRules(ownUser: 501).judge(
         scene.reading, memory: scene.knownMemory, launch: scene.launch, now: Scene.now
       ).needsYoungerLaunchState
     }

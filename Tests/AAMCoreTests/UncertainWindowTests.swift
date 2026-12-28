@@ -40,7 +40,7 @@ struct UncertainWindowTests {
   func findings(
     _ processes: [ProcessRecord], _ session: Session, _ memory: Memory
   ) -> [StaleFinding] {
-    StalenessRules().findings(
+    StalenessRules(ownUser: 501).findings(
       in: .of(processes, at: now, sessions: [session], memory: memory), memory: memory,
       launch: LaunchState(readAt: now), now: now)
   }

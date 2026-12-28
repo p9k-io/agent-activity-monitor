@@ -32,6 +32,9 @@ public struct LaunchItem: Sendable, Equatable, Identifiable {
   public let isApple: Bool
   /// Whether it runs for the whole Mac, whoever is logged in.
   public let isSystemWide: Bool
+  /// Whether it runs for the whole Mac and still under the account of the person who asks. Which
+  /// process that is `launchctl` tells nobody but the administrator.
+  public let isPersonal: Bool
   /// Whether its command line fetches something from the internet or unpacks something.
   public let fetchesOrDecodes: Bool
 
@@ -42,7 +45,8 @@ public struct LaunchItem: Sendable, Equatable, Identifiable {
   public init(
     label: String, file: String, program: String?, script: String? = nil,
     restart: Restart = .never, everySeconds: Int? = nil, hasSchedule: Bool = false,
-    isApple: Bool = false, isSystemWide: Bool = false, fetchesOrDecodes: Bool = false
+    isApple: Bool = false, isSystemWide: Bool = false, isPersonal: Bool = false,
+    fetchesOrDecodes: Bool = false
   ) {
     self.label = label
     self.file = file
@@ -53,7 +57,20 @@ public struct LaunchItem: Sendable, Equatable, Identifiable {
     self.hasSchedule = hasSchedule
     self.isApple = isApple
     self.isSystemWide = isSystemWide
+    self.isPersonal = isPersonal
     self.fetchesOrDecodes = fetchesOrDecodes
+  }
+
+  /// Whether launchd has started a process for it, as far as the command line tells.
+  func hasStarted(_ process: ProcessRecord) -> Bool {
+    guard process.parentPID == 1 else { return false }
+    let running = CommandShape(process).reading.script?.path
+    if let script { return running == script }
+    // launchd passes the name of the program on as it is written in the file. That may be a link,
+    // and a script goes on as its interpreter.
+    return program.map {
+      [process.executablePath, process.arguments.first, running].contains($0)
+    } ?? false
   }
 
   /// The command that ends the item and keeps it from starting again. A person copies it into a
@@ -80,6 +97,8 @@ public struct LaunchState: Sendable, Equatable {
   public let lastExit: [String: Int32]
   /// Every item there is a readable file for, by its label, whether it runs or not.
   public let items: [String: LaunchItem]
+  /// Those that may run without `launchctl` saying so.
+  let personal: [LaunchItem]
 
   public init(
     readAt: Date, labelByPID: [Int32: String] = [:], lastExit: [String: Int32] = [:],
@@ -89,12 +108,14 @@ public struct LaunchState: Sendable, Equatable {
     self.labelByPID = labelByPID
     self.lastExit = lastExit
     self.items = items
+    personal = items.values.filter(\.isPersonal).sorted { $0.label < $1.label }
   }
 
   /// The label launchd runs a process under. Nil for one that started after launchd was asked,
   /// because its number may have been that of another process then.
   public func label(of process: ProcessRecord) -> String? {
-    process.startedAt <= readAt ? labelByPID[process.pid] : nil
+    guard process.startedAt <= readAt else { return nil }
+    return labelByPID[process.pid] ?? personal.first { $0.hasStarted(process) }?.label
   }
 
   /// The item launchd runs a process for. Nil as well when there is no file that describes it.

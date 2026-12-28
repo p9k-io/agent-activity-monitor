@@ -23,7 +23,7 @@ struct StalenessRulesTests {
   func findings(
     _ processes: [ProcessRecord], sessions: [Session] = [], memory: Memory = .empty
   ) -> [StaleFinding] {
-    StalenessRules().findings(
+    StalenessRules(ownUser: 501).findings(
       in: .of(processes, at: now, sessions: sessions, memory: memory), memory: memory,
       launch: LaunchState(readAt: now), now: now)
   }
@@ -61,11 +61,13 @@ struct StalenessRulesTests {
       100, path: "/opt/bin/claude", rss: 900, footprint: 350, terminal: true)
     let child = ProcessRecord.make(
       101, parent: 100, path: "/opt/bin/node", rss: 600, footprint: 120)
-    // Of another user's process only the resident memory is known, so that is what counts.
-    let system = ProcessRecord.make(102, parent: 100, path: "/usr/bin/sudo", rss: 30, user: 0)
+    // Of this one only the resident memory is known, so that is what counts.
+    let other = ProcessRecord.make(102, parent: 100, path: "/opt/bin/node", rss: 30)
+    // What another user runs goes on, so nobody gets its memory back.
+    let system = ProcessRecord.make(103, parent: 100, path: "/usr/bin/sudo", rss: 4000, user: 0)
     let idle = session(.idle, active: ago(hours: 25))
 
-    let finding = try #require(findings([root, child, system], sessions: [idle]).first)
+    let finding = try #require(findings([root, child, other, system], sessions: [idle]).first)
 
     #expect(finding.memoryBytes == 500)
   }

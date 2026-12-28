@@ -210,7 +210,7 @@
         culprits: CulpritRanker().culprits(among: groups).enumerated().map { index, culprit in
           TrackedCulprit(culprit: culprit, hotSince: now - TimeInterval(index + 1) * 1500)
         },
-        findings: StalenessRules().findings(
+        findings: StalenessRules(ownUser: 501).findings(
           in: observation, memory: memory, launch: LaunchState(readAt: now), now: now),
         facts: MachineFacts(
           inducedLoad: load, sockets: SocketTable(), launch: LaunchState(readAt: now),

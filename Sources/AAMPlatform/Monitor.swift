@@ -89,7 +89,7 @@ public struct Monitor: Sendable {
   /// What is Stale by the thresholds a person chose in the app. It waits for launchd to say what
   /// it runs.
   public func findings(in look: Look) -> [StaleFinding] {
-    StalenessRules(thresholds: look.thresholds).findings(
+    StalenessRules(ownUser: ownUser, thresholds: look.thresholds).findings(
       in: look.observation, memory: look.memory, launch: launchItems?.state(),
       now: look.observation.snapshot.takenAt)
   }
@@ -103,7 +103,7 @@ public struct Monitor: Sendable {
   public func sample(over interval: TimeInterval, detail: SampleDetail = []) -> Sample {
     var builder = SampleBuilder(
       observer: observer, sockets: sockets, stillness: stillness, signatures: signatures,
-      ownUser: ownUser)
+      ownUser: ownUser, waitsForSignatures: true)
     var first: MachineCounters?
     let before = look(after: nil) { _ in first = machine?.counters() }
     Thread.sleep(forTimeInterval: interval)

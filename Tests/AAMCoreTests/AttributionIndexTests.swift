@@ -104,7 +104,7 @@ struct AttributionIndexTests {
         cpuTime {
           let reading = observer.observe(source.taken, remembering: shown, index: indexes[which])
           memories[which].absorb(reading)
-          findings = StalenessRules().findings(
+          findings = StalenessRules(ownUser: 501).findings(
             in: reading, memory: memories[which],
             launch: LaunchState(readAt: source.taken.takenAt), now: source.taken.takenAt)
         })

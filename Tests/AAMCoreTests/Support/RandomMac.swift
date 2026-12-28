@@ -56,12 +56,19 @@ struct RandomMac {
     /// Whether it is the machine the system has started for Docker Desktop.
     var isDockers: Bool { path == RandomMac.machine }
     var isDocker: Bool { path == RandomMac.docker }
+    /// Whether everything in a virtual machine stops when it gets a signal.
+    var stopsMachine: Bool {
+      ["/opt/bin/vfkit", "/opt/bin/limactl", "/opt/bin/tart", RandomMac.sandbox].contains(path)
+        || isDockers
+    }
     /// Whether macOS needs it.
     var isNeeded: Bool { path == VerdictRulesTests.lsd || path == VerdictRulesTests.loginwindow }
   }
 
   static let service = ["opencode", "serve", "--service"]
   static let ownServer = ["opencode", "serve", "--stdio"]
+  /// Nothing but its signature tells that it can run a virtual machine.
+  fileprivate static let sandbox = "/opt/bin/sandbox"
   private static let app = "/Applications/Example.app/Contents/MacOS/Example"
   fileprivate static let docker = "/Applications/Docker.app/Contents/MacOS/Docker Desktop"
   fileprivate static let machine = BelongingTests.machine.executablePath
@@ -74,7 +81,7 @@ struct RandomMac {
     (app, []), (app, []), ("/opt/bin/opencode", ownServer),
     ("/opt/bin/files-mcp", []), ("/opt/bin/gopls", []), ("/opt/bin/docker", ["docker", "run"]),
     ("/opt/bin/vfkit", []), ("/opt/bin/limactl", ["limactl", "hostagent"]),
-    (docker, []), (machine, []),
+    ("/opt/bin/tart", ["tart", "run"]), (sandbox, []), (docker, []), (machine, []),
     ("/usr/libexec/exampled", []), (VerdictRulesTests.lsd, []), (VerdictRulesTests.loginwindow, []),
   ]
 
@@ -283,11 +290,15 @@ struct RandomMac {
       inducedLoad: machines.filter(\.isDockers).map {
         BelongingTests.load(
           .virtualMachine(tool: "Docker Desktop"), of: "Docker Desktop", $0.record)
-      }, sockets: sockets, kept: kept, protected: protected, requests: requests
+      }, sockets: sockets,
+      signatures: [
+        Self.sandbox: CodeSignature(signer: .localOnly, identifier: nil, canRunMachines: true)
+      ], kept: kept, protected: protected, requests: requests
     ).with { $0.remember("gone", endedAt: VerdictScene.ago(hours: 5)) }
   }
 
-  /// Something a person may want to end on this Mac.
+  /// Something a person may want to end on this Mac. A look puts neither its groups nor its
+  /// findings in an order that is the same in every run, so they get one here.
   mutating func subject(in look: VerdictScene.Look) -> CleanupSubject? {
     switch Int.random(in: 0..<7, using: &random) {
     case 0: return sessions.randomElement(using: &random).map { .session($0.id) }
@@ -296,10 +307,14 @@ struct RandomMac {
         .process($0.key, withWhatItStarted: random.hits(75))
       }
     case 3: return .processes(pick(upTo: 4))
-    case 4: return look.groups.randomElement(using: &random).map { .group($0.id) }
+    case 4:
+      return look.groups.map(\.id).sorted().randomElement(using: &random).map { .group($0) }
     case 5: return .request("r1")
     default:
-      var references = look.findings.map(FindingReference.init)
+      var references = look.findings.sorted {
+        ($0.title, $0.processes.map(\.pid).min() ?? 0)
+          < ($1.title, $1.processes.map(\.pid).min() ?? 0)
+      }.map(FindingReference.init)
       if random.hits(20) {
         // One of which nobody can say where it came from.
         references.append(

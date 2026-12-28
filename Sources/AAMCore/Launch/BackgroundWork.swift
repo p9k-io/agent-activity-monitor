@@ -9,8 +9,27 @@ struct BackgroundWork {
     let item: LaunchItem?
   }
 
+  /// Whether launchd has a hand in something.
+  enum Answer {
+    case yes, no
+    /// It has given no answer yet that is young enough to tell.
+    case notYet
+    /// It runs something it does not tell about, and nobody can tell what that is.
+    case nobodyKnows
+  }
+
   let tree: ProcessTree
   let launch: LaunchState?
+  /// Whether an item may run of which nobody can tell which process it is.
+  private let hasHiddenItem: Bool
+
+  init(tree: ProcessTree, launch: LaunchState?) {
+    self.tree = tree
+    self.launch = launch
+    hasHiddenItem =
+      launch?.personal.contains { item in !tree.processes.contains(where: item.hasStarted) }
+      ?? false
+  }
 
   /// The nearest process that launchd runs under a label: this one, or one above it.
   func job(around process: ProcessRecord) -> Job? {
@@ -38,20 +57,17 @@ struct BackgroundWork {
     return nil
   }
 
-  /// Whether launchd may have a hand in a process that looks like nobody needs it: it has a label,
-  /// or it has no terminal and something above it has a label.
-  ///
-  /// Nil when nobody can tell: launchd has given no answer, or the process or what started it is
-  /// younger than the answer.
-  func isPartOfItem(_ process: ProcessRecord) -> Bool? {
-    if launch?.label(of: process) != nil { return true }
-    if process.parentPID == 1, isYoungerThanAnswer(process) { return nil }
-    if process.hasTerminal { return false }
-    for ancestor in tree.ancestors(of: process.pid) {
-      if launch?.label(of: ancestor) != nil { return true }
-      if ancestor.parentPID == 1, isYoungerThanAnswer(ancestor) { return nil }
+  /// Whether launchd has a hand in a process that looks like nobody needs it: it has a label, or
+  /// it has no terminal and something above it has a label.
+  func isPartOfItem(_ process: ProcessRecord) -> Answer {
+    for step in [process] + (process.hasTerminal ? [] : tree.ancestors(of: process.pid)) {
+      if launch?.label(of: step) != nil { return .yes }
+      guard step.parentPID == 1 else { continue }
+      if isYoungerThanAnswer(step) { return .notYet }
+      // launchd gives nothing a terminal, and nothing the marker of a Session.
+      if hasHiddenItem, !step.hasTerminal, step.markers.isEmpty { return .nobodyKnows }
     }
-    return false
+    return .no
   }
 
   private func isYoungerThanAnswer(_ process: ProcessRecord) -> Bool {

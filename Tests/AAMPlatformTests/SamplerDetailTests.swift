@@ -304,4 +304,57 @@ struct SamplerDetailTests {
     #expect(known.facts.signatures[path] != nil)
     #expect(later.facts.signatures[path] == nil)
   }
+
+  // MARK: Signatures of what is Stale
+
+  static let others = (0..<50).map {
+    ProcessRecord.make(1_000 + Int32($0), path: "/opt/bin/tool-\($0)")
+  }
+  /// What a Session leaves behind that ends after the first look.
+  static let left = ProcessRecord.make(
+    101, path: "/opt/bin/node", startedAfter: -hour, terminal: false)
+  static let leaving: [Look] =
+    [(0, others + [claude, server])] + [10, 600, 603].map { ($0, others + [left]) }
+
+  /// What the last look says about it, and which files were read in which order.
+  func signatures(asking detail: SampleDetail) async -> (last: Sample, read: [String]) {
+    let signatures = DeclaredSignatures()
+    let sampler = sampler(
+      Self.leaving,
+      launchItems: ScriptedLaunchItems([LaunchState(readAt: epoch.addingTimeInterval(700))]),
+      signatures: signatures)
+    for _ in Self.leaving.dropLast() {
+      _ = await sampler.tick(detail)
+      await sampler.settle()
+    }
+    return (await sampler.tick(detail), signatures.read)
+  }
+
+  @Test func `whether something Stale can go is known without anybody asking for signatures`()
+    async
+  {
+    let (sample, read) = await signatures(asking: .profiles)
+
+    #expect(sample.findings.map(\.title) == ["node"])
+    #expect(sample.facts.signatures == ["/opt/bin/node": DeclaredSignatures.signature])
+    #expect(read == ["/opt/bin/node"])
+  }
+
+  @Test func `whoever asks for all of them gets those of what is Stale first`() async {
+    let (sample, read) = await signatures(asking: [.profiles, .signatures])
+
+    #expect(sample.findings.map(\.title) == ["node"])
+    // Two looks read twenty files each before anything was Stale.
+    #expect(read.firstIndex(of: "/opt/bin/node") == 40)
+    // Each file once, although two processes could ask for it.
+    #expect(read.count == Set(read).count)
+    #expect(read.count == 51)
+  }
+
+  @Test func `without profiles nobody needs them`() async {
+    let (sample, read) = await signatures(asking: [])
+
+    #expect(sample.findings.map(\.title) == ["node"])
+    #expect(read.isEmpty)
+  }
 }

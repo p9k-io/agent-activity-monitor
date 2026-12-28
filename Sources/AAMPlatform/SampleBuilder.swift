@@ -17,6 +17,7 @@ struct SampleBuilder {
   private let stillness: (any StillnessSource)?
   private let signatures: (any SignatureSource)?
   private let ownUser: UInt32
+  private let waitsForSignatures: Bool
 
   /// Knows the programs of the latest look, so that it is quick to ask about them.
   private(set) var catalog = ProgramCatalog.standard
@@ -29,15 +30,18 @@ struct SampleBuilder {
   /// The processes of that look, each with its program.
   private var signedFor: [ProcessRecord.Key: String] = [:]
 
+  /// - Parameter waitsForSignatures: Whether the signatures of what is Stale are read when nobody
+  ///   knows them yet. That can take a while, so whoever looks again soon goes without them once.
   init(
     observer: Observer, sockets: (any SocketSource)?, stillness: (any StillnessSource)?,
-    signatures: (any SignatureSource)?, ownUser: UInt32
+    signatures: (any SignatureSource)?, ownUser: UInt32, waitsForSignatures: Bool = false
   ) {
     self.observer = observer
     self.sockets = sockets
     self.stillness = stillness
     self.signatures = signatures
     self.ownUser = ownUser
+    self.waitsForSignatures = waitsForSignatures
   }
 
   /// What can be found out about the Mac at once. It is about the same moment as the snapshot
@@ -98,10 +102,20 @@ struct SampleBuilder {
         in: reading.inventory, usage: usage, inducedLoad: facts.inducedLoad, catalog: catalog)
       overloads.update(load, programs: programs)
     }
-    let stale = StalenessRules(thresholds: look.thresholds, catalog: catalog)
-      .judge(reading, memory: look.memory, launch: facts.launch, now: now)
+    let stale = StalenessRules(
+      ownUser: ownUser, thresholds: look.thresholds, catalog: catalog
+    )
+    .judge(reading, memory: look.memory, launch: facts.launch, now: now)
+    var facts = facts
     var profiles: [ProcessProfile] = []
     if detail.contains(.profiles) {
+      if let signatures {
+        // Whether something can go depends on them, whatever else anybody wants to know.
+        for path in stale.findings.programs(in: reading) where facts.signatures[path] == nil {
+          facts.signatures[path] =
+            waitsForSignatures ? signatures.read(path) : signatures.known(path)
+        }
+      }
       profiles = ProcessProfiler(
         reading: reading, usage: usage, memory: look.memory, findings: stale.findings,
         facts: facts,
@@ -123,6 +137,15 @@ struct SampleBuilder {
     // Below zero is what a clock that was set back since has put in the future.
     recent.removeAll { !(0..<Self.recentSpan).contains(now.timeIntervalSince($0.takenAt)) }
     if let load { recent.append(load) }
+  }
+}
+
+extension [StaleFinding] {
+  /// The path of every program in them, once.
+  func programs(in reading: Reading) -> [String] {
+    var seen: Set<String> = []
+    return flatMap(\.processes).compactMap { reading.tree.process($0.pid)?.executablePath }
+      .filter { seen.insert($0).inserted }
   }
 }
 
