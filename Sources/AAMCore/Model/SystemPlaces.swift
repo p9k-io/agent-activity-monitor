@@ -69,15 +69,17 @@ public enum SystemPlaces {
 
   /// The path of the application a process is the main process of, or of its own file when it
   /// has an icon in the Dock but no bundle. Nil for helpers and command line tools.
+  ///
+  /// - Parameter catalog: Quicker to ask about the processes it has learned.
   public static func application(
-    startedAs process: ProcessRecord, in tree: ProcessTree
+    startedAs process: ProcessRecord, in tree: ProcessTree, catalog: ProgramCatalog = .standard
   ) -> String? {
     let path = process.executablePath
-    let application = application(of: path)
+    let application = catalog.facts(about: process).application
     // It has windows, and maybe unsaved work in them, even when it is only a script.
     if process.isInDock { return application ?? path }
     guard let application, isMainFile(path, of: application) else { return nil }
-    let parent = tree.process(process.parentPID).flatMap { self.application(of: $0.executablePath) }
+    let parent = tree.process(process.parentPID).flatMap { catalog.facts(about: $0).application }
     return parent == application ? nil : application
   }
 
@@ -85,15 +87,24 @@ public enum SystemPlaces {
   ///
   /// That launchd is above it is not enough: whatever outlives the one that started it ends up
   /// there too, such as a script in `/bin/bash`.
+  ///
+  /// - Parameter catalog: Quicker to ask about the processes it has learned.
   public static func isService(
-    _ process: ProcessRecord, in tree: ProcessTree, launch: LaunchState?
+    _ process: ProcessRecord, in tree: ProcessTree, launch: LaunchState?,
+    catalog: ProgramCatalog = .standard
   ) -> Bool {
     guard process.parentPID == 1, !process.hasTerminal else { return false }
     // It knows better than any place: people let programs of macOS run for them, too.
     if let item = launch?.item(of: process) { return item.isApple }
+    return catalog.facts(about: process).isForMacOS
+      && application(startedAs: process, in: tree, catalog: catalog) == nil
+  }
+
+  /// Whether macOS has the program of a process for itself: not for everybody to run, and not for
+  /// what it does on behalf of an application.
+  static func isForMacOS(_ process: ProcessRecord) -> Bool {
     let path = process.executablePath
     return isPartOfMacOS(path) && !toolFolders.contains(where: path.hasPrefix)
-      && application(startedAs: process, in: tree) == nil
       && startedForApplications.kind(of: process) == .other
   }
 

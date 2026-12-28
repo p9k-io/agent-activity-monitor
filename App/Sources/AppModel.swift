@@ -35,6 +35,8 @@ final class AppModel {
   private(set) var requests: [CleanupRequest] = []
   /// Words a Cleanup of what the latest sample shows.
   private(set) var proposer: CleanupProposer?
+  /// The findings that can be cleaned up with one confirmation.
+  private(set) var cleanableTogether: [StaleFinding] = []
   /// The Cleanup a person is looking at: proposed, being carried out or finished.
   var cleanup: CleanupFlow?
   /// The section the window shows. `-section stale` on the command line chooses where it opens.
@@ -184,7 +186,9 @@ final class AppModel {
 
   private func show(_ sample: Sample) {
     self.sample = sample
-    proposer = CleanupProposer(reading: sample.observation, planner: terminator.planner)
+    let proposer = CleanupProposer(reading: sample.observation, planner: terminator.planner)
+    self.proposer = proposer
+    cleanableTogether = proposer.cleanableTogether(sample.findings)
   }
 
   /// Records what was decided about a Cleanup request, in the store and in what is on show.
@@ -208,7 +212,7 @@ final class AppModel {
   var findings: [StaleFinding] { sample?.findings ?? [] }
 
   var reclaimableBytes: UInt64 {
-    findings.filter(\.canCleanUp).reduce(0) { $0 + $1.memoryBytes }
+    cleanableTogether.reduce(0) { $0 + $1.memoryBytes }
   }
 
   var culpritCPU: Double {

@@ -53,7 +53,8 @@ struct QuietProjectTests {
     _ processes: [ProcessRecord], sessions: [Session] = [], memory: Memory
   ) -> [StaleFinding] {
     StalenessRules().findings(
-      in: .of(processes, at: now, sessions: sessions, memory: memory), memory: memory, now: now)
+      in: .of(processes, at: now, sessions: sessions, memory: memory), memory: memory,
+      launch: LaunchState(readAt: now), now: now)
   }
 
   @Test func `each Project is quiet since the last of its own Sessions ended`() {
@@ -64,7 +65,7 @@ struct QuietProjectTests {
     let result = findings([simulator(700, in: alpha), simulator(701, in: beta)], memory: memory)
 
     #expect(
-      result.sorted { $0.project.root < $1.project.root }.map(\.reason)
+      result.sorted { ($0.project?.root ?? "") < ($1.project?.root ?? "") }.map(\.reason)
         == [.projectQuiet(since: ago(hours: 3)), .projectQuiet(since: ago(hours: 4))])
   }
 
@@ -149,7 +150,7 @@ struct QuietProjectTests {
         in: .of(
           [simulator(700, in: alpha), server, stranger], at: now, memory: memory,
           unknownMarkers: ["ID": unknown]),
-        memory: memory, now: now
+        memory: memory, launch: LaunchState(readAt: now), now: now
       ).map(\.kind)
     }
 
@@ -177,10 +178,17 @@ struct QuietProjectTests {
     }
     let (inUse, atRest) = (look(active: 1), look(active: 3))
 
+    let launch = LaunchState(readAt: now)
     var (without, with): ([UInt64], [UInt64]) = ([], [])
     for _ in 0..<15 {
-      without.append(cpuTime { _ = StalenessRules().findings(in: inUse, memory: memory, now: now) })
-      with.append(cpuTime { _ = StalenessRules().findings(in: atRest, memory: memory, now: now) })
+      without.append(
+        cpuTime {
+          _ = StalenessRules().findings(in: inUse, memory: memory, launch: launch, now: now)
+        })
+      with.append(
+        cpuTime {
+          _ = StalenessRules().findings(in: atRest, memory: memory, launch: launch, now: now)
+        })
     }
 
     #expect(2 * median(without) < median(with))

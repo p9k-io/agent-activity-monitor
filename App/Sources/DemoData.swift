@@ -64,6 +64,11 @@
       Row(
         pid: 100_400, path: node, arguments: ["node", "scripts/dev.mjs"], megabytes: 180, hours: 9),
       Row(pid: 100_401, path: "/opt/bin/redis-server", megabytes: 24, hours: 9),
+      // Waits for the next build, in no Project.
+      Row(
+        pid: 100_450, path: "/opt/jdk/bin/java",
+        arguments: ["java", "org.gradle.launcher.daemon.bootstrap.GradleDaemon", "9.2"],
+        megabytes: 640, hours: 7),
       // Induced load, and something that has nothing to do with any Session.
       Row(pid: 100_500, path: "/usr/libexec/launchd_sim", megabytes: 12, hours: 5, cpu: 2),
       Row(
@@ -151,6 +156,8 @@
         lastSeenAt: now - 3 * hour, endedAt: now - 3 * hour)
       for key in keys(100_400, 100_401) {
         memory.lineage[key] = Memory.Lineage(session: ended, project: Project(root: api))
+      }
+      for key in keys(100_400, 100_401, 100_450) {
         memory.activity[key] = Memory.Activity(lastBusyAt: now - 5 * hour, isExact: true)
       }
       memory.activityAsOf = now
@@ -203,8 +210,9 @@
         culprits: CulpritRanker().culprits(among: groups).enumerated().map { index, culprit in
           TrackedCulprit(culprit: culprit, hotSince: now - TimeInterval(index + 1) * 1500)
         },
-        inducedLoad: load,
-        findings: StalenessRules().findings(in: observation, memory: memory, now: now),
+        findings: StalenessRules().findings(
+          in: observation, memory: memory, launch: LaunchState(readAt: now), now: now),
+        facts: MachineFacts(inducedLoad: load, launch: LaunchState(readAt: now)),
         machine: recent.last,
         recent: recent,
         overload: nil)

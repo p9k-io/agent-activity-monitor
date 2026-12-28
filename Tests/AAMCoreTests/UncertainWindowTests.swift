@@ -41,7 +41,8 @@ struct UncertainWindowTests {
     _ processes: [ProcessRecord], _ session: Session, _ memory: Memory
   ) -> [StaleFinding] {
     StalenessRules().findings(
-      in: .of(processes, at: now, sessions: [session], memory: memory), memory: memory, now: now)
+      in: .of(processes, at: now, sessions: [session], memory: memory), memory: memory,
+      launch: LaunchState(readAt: now), now: now)
   }
 
   /// For how many hours the conversation has rested, the window and its server, and since when

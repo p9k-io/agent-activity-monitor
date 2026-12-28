@@ -50,6 +50,19 @@ public struct CleanupProposer: Sendable {
       resume: [resume(session)].compactMap(\.self))
   }
 
+  /// The findings a person can clean up with one confirmation. What runs a container or a virtual
+  /// machine is left out: nobody can tell who uses what is in there, so each of them is a decision
+  /// of its own.
+  public func cleanableTogether(_ findings: [StaleFinding]) -> [StaleFinding] {
+    findings.filter { finding in
+      finding.canCleanUp
+        && !planner.plan(for: finding.processes, in: reading.tree).targets.contains { target in
+          let kind = places[target.pid]?.kind ?? ProcessClassifier.standard.kind(of: target)
+          return kind == .container || kind == .virtualMachine
+        }
+    }
+  }
+
   /// Cleaning up Stale findings. Findings that cannot be cleaned up are left out, and with none
   /// left there is nothing to propose.
   public func cleaningUp(_ findings: [StaleFinding]) -> CleanupProposal? {
@@ -58,15 +71,19 @@ public struct CleanupProposer: Sendable {
     // An Idle session is ended as a whole, so it is treated like any Session that is ended.
     let ended = findings.filter { $0.kind == .idleSession }
       .compactMap { $0.session.flatMap(group)?.session }
-    let projects = Set(findings.map(\.project)).count
+    let place = first.project.map { " in \($0.name)" } ?? ""
+    let projects = Set(findings.compactMap(\.project)).count
     return proposal(
       id: "findings:" + findings.map(\.id).joined(separator: ","),
       title: findings.count == 1
         ? "Clean up \(quoted(first.title))?" : "Clean up \(findings.count) findings?",
       message: findings.count == 1
-        ? "\(first.kind.label) in \(first.project.name): \(first.reason.text(now: now))."
-        : "In \(projects) \(projects == 1 ? "Project" : "Projects").",
-      cautions: ended.compactMap(stateCaution) + findings.compactMap(duplicateCaution),
+        ? "\(first.kind.label)\(place): \(first.reason.text(now: now))."
+        : projects == 0
+          ? "They belong to no Project."
+          : "In \(projects) \(projects == 1 ? "Project" : "Projects").",
+      cautions: ended.compactMap(stateCaution) + findings.compactMap(duplicateCaution)
+        + findings.compactMap(machineCaution),
       asking: findings.flatMap(\.processes),
       resume: ended.compactMap(resume))
   }
@@ -158,6 +175,14 @@ public struct CleanupProposer: Sendable {
     guard case .olderDuplicate = finding.reason else { return nil }
     return "A newer copy of \(quoted(finding.title)) runs in the same Session, so the older one "
       + "is probably left behind. If the Session still uses it, what it offers stops working there."
+  }
+
+  /// What a virtual machine takes with it. Nobody can see from outside what that is.
+  private func machineCaution(_ finding: StaleFinding) -> String? {
+    guard finding.processes.contains(where: { places[$0.pid]?.kind == .virtualMachine })
+    else { return nil }
+    return "Everything that runs in the virtual machine ends with it, and what is not saved there "
+      + "is lost."
   }
 
   /// Who asked for a Cleanup request, in a sentence.

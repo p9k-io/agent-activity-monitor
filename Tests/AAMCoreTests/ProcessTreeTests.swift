@@ -101,5 +101,28 @@ struct ProcessTreeTests {
 
     #expect(tree.descendants(of: 10).map(\.pid) == [11])
     #expect(tree.ancestors(of: 10).map(\.pid) == [11])
+    #expect(tree.starters(of: 10).map(\.pid) == [11])
+  }
+
+  @Test func `a process that was given to one that is gone stays where it was`() {
+    let machine = ProcessRecord.make(30, parent: 10)
+    let tree = ProcessTree([window, tool, machine], parents: [30: 99])
+
+    #expect(tree.parent(of: 30)?.pid == 10)
+    #expect(tree.descendants(of: 10).map(\.pid).sorted() == [11, 30])
+  }
+
+  // MARK: Who started it
+
+  @Test func `who started something is told across an engine and the parent it was given`() {
+    let holder = ProcessRecord.make(40, parent: 21)
+    let machine = ProcessRecord.make(41)
+    let tree = ProcessTree(
+      [window, tool, engine, served, below, holder, machine], engines: [20], parents: [41: 40])
+
+    #expect(tree.starters(of: 22).map(\.pid) == [21, 20, 10])
+    #expect(tree.starters(of: 41).map(\.pid) == [40, 21, 20, 10])
+    #expect(tree.starters(of: 10).isEmpty)
+    #expect(tree.starters(of: 999).isEmpty)
   }
 }

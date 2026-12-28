@@ -36,6 +36,8 @@ public struct LaunchItem: Sendable, Equatable, Identifiable {
   public let fetchesOrDecodes: Bool
 
   public var id: String { label }
+  /// Whether it starts, does its work and ends again, over and over.
+  var isScheduled: Bool { everySeconds != nil || hasSchedule }
 
   public init(
     label: String, file: String, program: String?, script: String? = nil,
@@ -58,22 +60,11 @@ public struct LaunchItem: Sendable, Equatable, Identifiable {
   /// terminal, so there is none for a label that does not show there what it is. Nor is there one
   /// for a part of macOS: that is nothing to switch off.
   public var stopCommand: String? {
-    guard !isApple, label.unicodeScalars.allSatisfy(Self.isShown) else { return nil }
+    guard !isApple, let quoted = ShellText.quoted(label) else { return nil }
     let rights = isSystemWide ? "sudo " : ""
     let domain = isSystemWide ? "system" : "gui/$(id -u)"
-    // A shell takes everything between two of these as it is, except for the mark itself.
-    let quoted = "'" + label.replacing("'", with: #"'\''"#) + "'"
     return "\(rights)launchctl bootout \(domain)/\(quoted); "
       + "\(rights)launchctl disable \(domain)/\(quoted)"
-  }
-
-  /// Whether a character stands for itself, and neither ends the line nor hides or turns around
-  /// what is next to it.
-  private static func isShown(_ character: Unicode.Scalar) -> Bool {
-    switch character.properties.generalCategory {
-    case .control, .format, .lineSeparator, .paragraphSeparator: false
-    default: true
-    }
   }
 }
 

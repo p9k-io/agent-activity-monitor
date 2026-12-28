@@ -1,0 +1,112 @@
+import Foundation
+
+/// Puts together what one look found out about each process.
+///
+/// The app, the command line tool and the MCP server all ask this one, so that they say the same
+/// about a process.
+public struct ProcessProfiler {
+  /// Commands that use a virtual machine of containers, by the tools they belong to. With any
+  /// other tool they cannot reach its machine. A command that is not in here can reach every one.
+  private static let ownCommands: [String: Set<String>] = [
+    // Apple's own tool, whose machines nobody can tell from others.
+    "podman": ["Podman"], "container": [],
+  ]
+
+  private let look: LookIndex
+  private let findings: JudgedFindings
+  private let usage: Usage
+
+  /// - Parameters:
+  ///   - findings: What is Stale by the thresholds a person chose.
+  ///   - planner: Knows what a Cleanup would end and what it must leave running.
+  ///   - projects: Decides which Project the folder of a script or a program belongs to.
+  ///   - places: What it has decided before, from whoever looks again and again.
+  public init(
+    reading: Reading, usage: Usage, memory: Memory, findings: [StaleFinding], facts: MachineFacts,
+    planner: CleanupPlanner, now: Date, catalog: ProgramCatalog = .standard,
+    projects: any ProjectResolver = DirectoryAsProject(), places: ProjectPlaces = ProjectPlaces()
+  ) {
+    look = LookIndex(
+      reading: reading, memory: memory, facts: facts, planner: planner, now: now,
+      catalog: catalog, projects: projects, places: places)
+    self.findings = JudgedFindings(findings, in: look)
+    self.usage = usage
+  }
+
+  /// Every process there is, from the oldest.
+  public func profiles() -> [ProcessProfile] {
+    look.reading.snapshot.processes.map(profile)
+  }
+
+  /// Nil when no such process runs.
+  public func profile(of pid: Int32) -> ProcessProfile? {
+    look.tree.process(pid).map(profile)
+  }
+
+  private func profile(of process: ProcessRecord) -> ProcessProfile {
+    let judged = JudgedProcess(process, in: look, findings: findings)
+    let facts = look.facts
+    let label = look.facts.launch?.label(of: process)
+    return ProcessProfile(
+      process: process,
+      program: judged.program,
+      note: judged.note,
+      summary: judged.summary,
+      kind: judged.kind,
+      belonging: judged.belonging,
+      evidence: judged.place?.attributed.evidence,
+      startedBy: starters(of: process),
+      usage: usage[process.key],
+      idle: look.memory.idleTime(of: process.key, now: look.now),
+      growth: look.memory.growth(of: process),
+      ports: look.ports[process.pid] ?? [],
+      peers: peers(of: process),
+      verdict: VerdictRules.verdict(on: judged),
+      signature: facts.signatures[process.executablePath],
+      launchItem: judged.item,
+      isSlowed: facts.slowed.contains(process.key),
+      oddities: facts.oddities.filter {
+        $0.process == process.key || $0.item.map { $0 == label } == true
+      },
+      commands: commands(in: process))
+  }
+
+  /// The names of what started a process, without launchd, which is above everything.
+  private func starters(of process: ProcessRecord) -> [String] {
+    var names: [String] = []
+    for starter in look.tree.starters(of: process.pid) where starter.pid > 1 {
+      let name = look.names.program(of: starter).name
+      if names.last != name { names.append(name) }
+    }
+    return names
+  }
+
+  private func peers(of process: ProcessRecord) -> Peers? {
+    guard let sockets = look.facts.sockets, process.userID == look.planner.ownUser,
+      !sockets.unreadable.contains(process.pid)
+    else { return nil }
+    return sockets.peers(of: [process.pid])
+  }
+
+  /// The commands that use a virtual machine, the one that has run for longest first. One that
+  /// another one started is a part of that, and what a tool runs for itself says nothing.
+  private func commands(in machine: ProcessRecord) -> [ContainerCommand] {
+    guard let load = look.names.load(of: machine), case .virtualMachine(let tool) = load.kind,
+      tool != "UTM"
+    else { return [] }
+    return look.reading.snapshot.processes.filter { process in
+      guard !process.isZombie, look.kind(of: process) == .container else { return false }
+      if let tools = Self.ownCommands[process.name], let tool, !tools.contains(tool) {
+        return false
+      }
+      guard let parent = look.tree.process(process.parentPID) else { return true }
+      return look.kind(of: parent) != .container
+        && !LookIndex.machineApplications.contains(look.names.program(of: parent).name)
+    }
+    .sorted { ($0.startedAt, $0.pid) < ($1.startedAt, $1.pid) }
+    .map {
+      ContainerCommand(
+        program: look.names.program(of: $0), belonging: look.belonging(of: $0), since: $0.startedAt)
+    }
+  }
+}

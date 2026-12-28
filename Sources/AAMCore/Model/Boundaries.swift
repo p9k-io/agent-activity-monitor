@@ -21,6 +21,14 @@ public protocol SocketSource: Sendable {
   func foreignListeners(besides pids: Set<Int32>) -> [ForeignListener]?
 }
 
+/// Where the signs of work come from that are too small for the Idle time.
+public protocol StillnessSource: Sendable {
+  /// - Parameter pids: Whose own signs are wanted. Who keeps the Mac awake is told of everybody.
+  /// - Returns: Nil when macOS does not say who keeps it awake. Whoever does would otherwise look
+  ///   like something nobody needs.
+  func signs(of pids: [Int32]) -> StillnessSigns?
+}
+
 /// Where it comes from what launchd runs in the background.
 public protocol LaunchItemSource: Sendable {
   /// Nil when launchd gives no answer. Taken for an empty one, that would make everything it runs

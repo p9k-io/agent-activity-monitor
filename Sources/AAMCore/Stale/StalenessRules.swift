@@ -6,15 +6,32 @@ import Foundation
 /// is not known is not judged.
 public struct StalenessRules: Sendable {
   public var thresholds: StaleThresholds
+  private let catalog: ProgramCatalog
 
-  public init(thresholds: StaleThresholds = StaleThresholds()) {
+  /// - Parameter catalog: Knows what programs are called, and which of them are idle helpers.
+  public init(
+    thresholds: StaleThresholds = StaleThresholds(), catalog: ProgramCatalog = .standard
+  ) {
     self.thresholds = thresholds
+    self.catalog = catalog
   }
 
-  public func findings(in reading: Reading, memory: Memory, now: Date) -> [StaleFinding] {
+  /// - Parameter launch: What launchd runs. Nil when it has given no answer.
+  public func findings(
+    in reading: Reading, memory: Memory, launch: LaunchState?, now: Date
+  ) -> [StaleFinding] {
+    judge(reading, memory: memory, launch: launch, now: now).findings
+  }
+
+  /// What is Stale, and whether there may be more of it: something that looks like it and started
+  /// after launchd was asked may be a background item, so it takes a younger answer to tell.
+  public func judge(
+    _ reading: Reading, memory: Memory, launch: LaunchState?, now: Date
+  ) -> (findings: [StaleFinding], needsYoungerLaunchState: Bool) {
     let inventory = reading.inventory
     var pass = Pass(
-      thresholds: thresholds, inventory: inventory, memory: memory, now: now, tree: reading.tree)
+      thresholds: thresholds, inventory: inventory, memory: memory, now: now, tree: reading.tree,
+      catalog: catalog, background: BackgroundWork(tree: reading.tree, launch: launch))
     var findings: [StaleFinding] = []
     for project in inventory.projects {
       for group in project.sessions {
@@ -29,10 +46,12 @@ public struct StalenessRules: Sendable {
       }
       findings += pass.looseFindings(in: project)
     }
-    return findings.sorted {
+    findings += pass.idleHelpers(besides: findings)
+    findings.sort {
       ($1.memoryBytes, $0.processes.first?.pid ?? 0)
         < ($0.memoryBytes, $1.processes.first?.pid ?? 0)
     }
+    return (findings, pass.needsYoungerLaunchState)
   }
 }
 
@@ -43,6 +62,11 @@ private struct Pass {
   let memory: Memory
   let now: Date
   let tree: ProcessTree
+  let catalog: ProgramCatalog
+  let background: BackgroundWork
+
+  /// Whether something was left out only because launchd may run it.
+  private(set) var needsYoungerLaunchState = false
 
   /// When the last remembered Session of each Project in the Inventory ended. Thousands are
   /// remembered, so they are gone through once, and only when a Project has to be judged by it.
@@ -62,6 +86,9 @@ private struct Pass {
   private static let restingStates: Set<SessionState> = [.idle, .waiting, .background]
   /// How much later a server must have started for an earlier copy to count as left behind.
   private static let restartGap: TimeInterval = 60
+  /// How long a helper must have done nothing. The next command takes a little longer without it,
+  /// and nothing else is lost, so there is no need to wait for hours.
+  private static let idleHelper: Duration = .seconds(600)
 
   // MARK: Sessions
 
@@ -118,13 +145,16 @@ private struct Pass {
       }
   }
 
-  func idleDevServers(in group: SessionInventory) -> [StaleFinding] {
+  mutating func idleDevServers(in group: SessionInventory) -> [StaleFinding] {
     guard Self.restingStates.contains(group.session.state) else { return [] }
     let members = Set(group.processes.map(\.process.pid))
-    return devServerRoots(among: group.processes).compactMap { server in
-      idleDevServer(
+    var findings: [StaleFinding] = []
+    for server in devServerRoots(among: group.processes) {
+      let idle = idleDevServer(
         server, within: members, project: group.session.project, session: group.session.id)
+      if let idle, isNobodysItem(server) { findings.append(idle) }
     }
+    return findings
   }
 
   // MARK: Loose processes
@@ -144,9 +174,8 @@ private struct Pass {
       let attributed = loose.first { $0.process.pid == server.pid }
       guard attributed?.isOrphan == true || !mayHaveSessions || quietSince(project) != nil
       else { continue }
-      if let idle = idleDevServer(server, within: members, project: project.project, session: nil) {
-        findings.append(idle)
-      }
+      let idle = idleDevServer(server, within: members, project: project.project, session: nil)
+      if let idle, isNobodysItem(server) { findings.append(idle) }
     }
 
     let orphans = loose.filter { $0.isOrphan && !serverTrees.contains($0.process.pid) }
@@ -154,11 +183,9 @@ private struct Pass {
       let since = former.flatMap { memory.sessions[$0]?.endedAt }
       let youngest = group.map(\.process.startedAt).max() ?? now
       guard hasPassed(thresholds.orphan, since: since ?? youngest) else { continue }
-      findings.append(
-        finding(
-          .ownerlessLeftover, .orphan(formerSession: former, since: since),
-          title: "Left behind in \(project.project.name)",
-          project: project.project, session: nil, group.map(\.process)))
+      findings += leftovers(
+        group.map(\.process), in: project.project,
+        because: .orphan(formerSession: former, since: since))
     }
 
     let induced = loose.filter {
@@ -171,12 +198,38 @@ private struct Pass {
           finding(
             .forgottenInducedLoad, .projectQuiet(since: since),
             title: root.process.name, project: project.project, session: nil,
-            subtree(of: root.process, within: members),
-            // Ending a virtual machine ends every container in it. It is only shown.
-            canCleanUp: root.kind != .virtualMachine))
+            subtree(of: root.process, within: members)))
       }
     }
     return findings
+  }
+
+  /// What one Session left behind, one finding for each program. Whatever else goes on working
+  /// then does not stand in the way of those that do nothing.
+  private mutating func leftovers(
+    _ orphans: [ProcessRecord], in project: Project, because reason: StaleFinding.Reason
+  ) -> [StaleFinding] {
+    let members = Set(orphans.map(\.pid))
+    var programs: [String: [ProcessRecord]] = [:]
+    for process in orphans where !process.isZombie {
+      // What an Orphan has started goes with it.
+      if let parent = tree.parent(of: process.pid), members.contains(parent.pid) { continue }
+      guard isNobodysItem(process) else { continue }
+      programs[catalog.program(of: process).name, default: []].append(process)
+    }
+    return programs.map { name, tops in
+      finding(
+        .ownerlessLeftover, reason, title: name, project: project, session: nil,
+        tops.flatMap { subtree(of: $0, within: members) }.sorted { $0.pid < $1.pid })
+    }
+  }
+
+  /// Whether launchd has nothing to do with something that looks like nobody needs it. It is
+  /// asked last, because when nobody can tell yet, somebody has to ask launchd again.
+  private mutating func isNobodysItem(_ process: ProcessRecord) -> Bool {
+    let isPart = background.isPartOfItem(process)
+    if isPart == nil { needsYoungerLaunchState = true }
+    return isPart == false
   }
 
   private static func isInduced(_ attributed: AttributedProcess) -> Bool {
@@ -223,7 +276,8 @@ private struct Pass {
   /// kind says something else about it.
   private static func isServer(_ attributed: AttributedProcess) -> Bool {
     attributed.kind == .devServer
-      || attributed.kind == .container && ProcessClassifier.isWatching(attributed.process)
+      || attributed.kind == .container
+        && ProcessClassifier.isWatchingForContainers(attributed.process)
   }
 
   private func idleDevServer(
@@ -235,6 +289,43 @@ private struct Pass {
     return finding(
       .idleDevServer, .serverIdle(since: since),
       title: server.name, project: project, session: session, processes)
+  }
+
+  // MARK: Helpers of developers
+
+  /// Helpers that wait for the next command. They go on when what started them has ended, so what
+  /// still hangs below something else is in use there.
+  ///
+  /// - Parameter found: What is Stale already for another reason.
+  mutating func idleHelpers(besides found: [StaleFinding]) -> [StaleFinding] {
+    let found = Set(found.flatMap(\.processes))
+    /// Those that nobody known has started, with the Project they run in.
+    var free: [Int32: Project?] = [:]
+    for process in inventory.unattributed { free[process.pid] = .some(nil) }
+    for project in inventory.projects {
+      for attributed in project.loose where !attributed.isOwnerUnknown {
+        free[attributed.process.pid] = project.project
+      }
+    }
+
+    var findings: [StaleFinding] = []
+    for process in inventory.unattributed + inventory.projects.flatMap({ $0.loose.map(\.process) })
+    where process.parentPID == 1 {
+      let program = catalog.program(of: process)
+      guard ProgramCatalog.idleHelpers.contains(program.name), let project = free[process.pid],
+        let startsAgain = catalog.note(on: process)?.startsAgain
+      else { continue }
+      let processes = ([process] + tree.descendants(of: process.pid)).sorted { $0.pid < $1.pid }
+      guard processes.allSatisfy({ free[$0.pid] != nil && !found.contains($0.key) }),
+        let since = idleSince(processes.filter { !$0.isZombie }),
+        hasPassed(Self.idleHelper, since: since), isNobodysItem(process)
+      else { continue }
+      findings.append(
+        finding(
+          .idleHelper, .helperIdle(since: since, startsAgain: startsAgain), title: program.name,
+          project: project, session: nil, processes))
+    }
+    return findings
   }
 
   /// Since when none of the processes has done anything. Nil when one of them works, or when
@@ -263,7 +354,7 @@ private struct Pass {
   }
 
   private func finding(
-    _ kind: StaleFinding.Kind, _ reason: StaleFinding.Reason, title: String, project: Project,
+    _ kind: StaleFinding.Kind, _ reason: StaleFinding.Reason, title: String, project: Project?,
     session: SessionID?, _ processes: [ProcessRecord], canCleanUp: Bool = true
   ) -> StaleFinding {
     StaleFinding(

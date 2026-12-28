@@ -105,7 +105,8 @@ struct AttributionIndexTests {
           let reading = observer.observe(source.taken, remembering: shown, index: indexes[which])
           memories[which].absorb(reading)
           findings = StalenessRules().findings(
-            in: reading, memory: memories[which], now: source.taken.takenAt)
+            in: reading, memory: memories[which],
+            launch: LaunchState(readAt: source.taken.takenAt), now: source.taken.takenAt)
         })
       withExtendedLifetime(shown) {}
     }

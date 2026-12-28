@@ -166,6 +166,75 @@ struct CleanupProposerTests {
     #expect(proposal.targets.map(\.process.pid) == [500, 101, 102])
   }
 
+  @Test func `a finding that belongs to no Project does not name one`() throws {
+    func helper(_ pid: Int32) -> (ProcessRecord, StaleFinding) {
+      let process = ProcessRecord.make(pid, path: "/opt/bin/adb")
+      return (
+        process,
+        StaleFinding(
+          kind: .idleHelper,
+          reason: .helperIdle(
+            since: epoch.addingTimeInterval(-7500), startsAgain: "the next adb command starts it"),
+          title: "adb server", project: nil, session: nil, processes: [process.key],
+          memoryBytes: 0)
+      )
+    }
+    let (one, first) = helper(600)
+    let (other, second) = helper(601)
+    let inProject = finding(.idleDevServer, .serverIdle(since: epoch), [server])
+    let proposer = proposer([root, server, one, other], sessions: [session()])
+
+    #expect(
+      proposer.cleaningUp([first])?.message
+        == "Idle helper: no work for 2h 5m, the next adb command starts it.")
+    #expect(proposer.cleaningUp([first, second])?.message == "They belong to no Project.")
+    #expect(proposer.cleaningUp([first, inProject])?.message == "In 1 Project.")
+  }
+
+  @Test func `ending a virtual machine is said to end everything in it`() throws {
+    let machine = ProcessRecord.make(
+      710, path: "/opt/bin/com.apple.Virtualization.VirtualMachine", cwd: "/work/alpha")
+    let forgotten = finding(
+      .forgottenInducedLoad, .projectQuiet(since: epoch), title: machine.name, [machine])
+
+    let proposal = try #require(
+      proposer([root, machine], sessions: [session()]).cleaningUp([forgotten]))
+
+    #expect(
+      proposal.cautions == [
+        "Everything that runs in the virtual machine ends with it, and what is not saved there "
+          + "is lost."
+      ])
+  }
+
+  @Test func `what runs a container or a virtual machine is never cleaned up along with others`() {
+    let zombie = ProcessRecord.make(105, parent: 100, path: "node", zombie: true)
+    let machine = ProcessRecord.make(710, path: "/opt/bin/vfkit", cwd: "/work/alpha")
+    let command = ProcessRecord.make(720, path: "/opt/bin/docker", cwd: "/work/alpha")
+    let script = ProcessRecord.make(730, path: "/opt/bin/up", cwd: "/work/alpha")
+    let started = ProcessRecord.make(731, parent: 730, path: "/opt/bin/podman", cwd: "/work/alpha")
+    let helper = ProcessRecord.make(740, path: "/opt/bin/adb")
+    let inHelper = ProcessRecord.make(741, parent: 740, path: "/opt/bin/docker")
+    let left = StaleFinding.Reason.orphan(formerSession: nil, since: epoch)
+    let idle = finding(.idleDevServer, .serverIdle(since: epoch), [server])
+    let findings = [
+      finding(.ownerlessLeftover, .zombie(parent: 100), [zombie], canCleanUp: false),
+      finding(.forgottenInducedLoad, .projectQuiet(since: epoch), [machine]),
+      finding(.ownerlessLeftover, left, [command]),
+      // What it has started ends with it, whether the finding names that or not.
+      finding(.ownerlessLeftover, left, [script]),
+      // These two belong to no Project.
+      finding(.idleHelper, .helperIdle(since: epoch, startsAgain: "it starts again"), [helper]),
+      idle,
+    ]
+
+    let proposer = proposer(
+      [root, server, worker, zombie, machine, command, script, started, helper, inHelper],
+      sessions: [session()])
+
+    #expect(proposer.cleanableTogether(findings) == [idle])
+  }
+
   @Test func `a finding that cannot be cleaned up is left out`() throws {
     let zombie = ProcessRecord.make(105, parent: 100, path: "node", zombie: true)
     let stuck = finding(.ownerlessLeftover, .zombie(parent: 100), [zombie], canCleanUp: false)

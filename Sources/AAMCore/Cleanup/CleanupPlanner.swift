@@ -40,7 +40,16 @@ public struct CleanupPlan: Sendable, Equatable {
 /// A process is identified by its identifier together with its start time, so an identifier
 /// the system has reused is never mistaken for the process that was meant.
 public struct CleanupPlanner: Sendable {
-  private let ownUser: UInt32
+  /// Programs of macOS that must be left running, by the name of their file, with the reason.
+  private static let needed = [
+    "loginwindow": "Ending it logs you out.",
+    "lsd": "Its manual says that it must not be ended.",
+  ]
+  /// Where the app lies in its bundle, wherever that is.
+  private static let app =
+    "/Agent Activity Monitor.app/Contents/MacOS/Agent Activity Monitor"
+
+  let ownUser: UInt32
   private let protected: Set<Int32>
 
   /// - Parameters:
@@ -49,6 +58,18 @@ public struct CleanupPlanner: Sendable {
   public init(ownUser: UInt32, protected: Set<Int32>) {
     self.ownUser = ownUser
     self.protected = protected
+  }
+
+  /// A planner that leaves the app running, and everything the app was started from.
+  ///
+  /// It finds the app by its file and asks no process who it is, so whoever makes one, the app or
+  /// the command line tool, comes to the same answers. The tool is not protected: it belongs to
+  /// the Session that runs it, and ends with it.
+  public init(ownUser: UInt32, protectingAppIn tree: ProcessTree) {
+    let apps = tree.processes.filter { $0.executablePath.hasSuffix(Self.app) }.map(\.pid)
+    self.init(
+      ownUser: ownUser,
+      protected: Set(apps + apps.flatMap { tree.ancestors(of: $0).map(\.pid) }))
   }
 
   /// - Parameters:
@@ -90,6 +111,14 @@ public struct CleanupPlanner: Sendable {
       refused: refused)
   }
 
+  /// A process with everything a Cleanup of it would end.
+  func reach(of process: ProcessRecord, in tree: ProcessTree) -> [ProcessRecord] {
+    [process] + descendants(of: process, in: tree)
+  }
+
+  /// Whether the app is this process, or was started from it.
+  func holdsApp(_ pid: Int32) -> Bool { protected.contains(pid) }
+
   /// What a process started, without what may not be ended and without anything below that.
   private func descendants(of process: ProcessRecord, in tree: ProcessTree) -> [ProcessRecord] {
     var result: [ProcessRecord] = []
@@ -103,8 +132,20 @@ public struct CleanupPlanner: Sendable {
     return result
   }
 
+  /// Why a process must be left running, as a sentence. Nil for one that may be ended.
+  func protection(of process: ProcessRecord) -> String? {
+    if holdsApp(process.pid) {
+      return process.executablePath.hasSuffix(Self.app)
+        ? "This is Agent Activity Monitor itself." : "Agent Activity Monitor runs in it."
+    }
+    guard let reason = Self.needed[process.name],
+      SystemPlaces.isPartOfMacOS(process.executablePath)
+    else { return nil }
+    return reason
+  }
+
   private func refusal(of process: ProcessRecord) -> CleanupPlan.Reason? {
-    if process.pid <= 1 || protected.contains(process.pid) { return .protected }
+    if process.pid <= 1 || protection(of: process) != nil { return .protected }
     if process.userID != ownUser { return .notYours }
     if process.isZombie { return .zombie }
     return nil

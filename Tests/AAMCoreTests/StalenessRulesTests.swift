@@ -24,7 +24,8 @@ struct StalenessRulesTests {
     _ processes: [ProcessRecord], sessions: [Session] = [], memory: Memory = .empty
   ) -> [StaleFinding] {
     StalenessRules().findings(
-      in: .of(processes, at: now, sessions: sessions, memory: memory), memory: memory, now: now)
+      in: .of(processes, at: now, sessions: sessions, memory: memory), memory: memory,
+      launch: LaunchState(readAt: now), now: now)
   }
 
   /// Memory of a Session in Project alpha that ended at `endedAt`.
@@ -211,8 +212,7 @@ struct StalenessRulesTests {
     #expect(finding.processes.map(\.pid) == [700])
   }
 
-  @Test func `a forgotten virtual machine is shown but cannot be cleaned up`() throws {
-    // Ending a virtual machine ends every container in it.
+  @Test func `a forgotten virtual machine can be cleaned up`() throws {
     let machine = ProcessRecord.make(
       710, path: "/usr/libexec/com.apple.Virtualization.VirtualMachine", cwd: "/work/alpha")
 
@@ -220,7 +220,7 @@ struct StalenessRulesTests {
       findings([root, machine], sessions: [session(.idle, active: ago(hours: 3))]).first)
 
     #expect(finding.kind == .forgottenInducedLoad)
-    #expect(!finding.canCleanUp)
+    #expect(finding.canCleanUp)
   }
 
   @Test(arguments: [
@@ -358,7 +358,6 @@ struct StalenessRulesTests {
 
   @Test(arguments: [
     ["docker", "compose", "up", "--watch"], ["docker", "compose", "watch"],
-    ["docker", "run", "-w", "/app", "example"],
   ])
   func `a container command that waits as a dev server does is judged like one`(
     arguments: [String]
@@ -371,6 +370,9 @@ struct StalenessRulesTests {
 
   @Test(arguments: [
     ("/opt/bin/docker", ["docker", "run", "--name", "web", "example"]),
+    // Everywhere else this is short for `--watch`. Here it is a folder.
+    ("/opt/bin/docker", ["docker", "run", "-w", "/app", "example"]),
+    ("/opt/bin/docker", ["docker", "run", "example", "serve", "--reload"]),
     ("/opt/bin/postgres", ["postgres", "-D", "/work/data"]),
     ("/opt/bin/redis-server", ["redis-server"]),
     ("/opt/jdk/bin/java", ["java", "org.gradle.launcher.daemon.bootstrap.GradleDaemon", "9.2"]),

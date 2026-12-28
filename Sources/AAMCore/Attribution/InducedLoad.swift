@@ -18,19 +18,38 @@ public struct InducedLoad: Sendable, Equatable, Identifiable {
   /// something nobody has heard of. All of them count as this program.
   public let program: Program
   public let processes: [ProcessRecord.Key]
+  /// The process of its tool that a virtual machine runs for and ends with. The system starts the
+  /// machine, so the process table does not tell. Nil when there is none, or none that is known.
+  public let holder: ProcessRecord.Key?
+  /// The command that stops this virtual machine the way its tool does, so that what works in it
+  /// can finish. Nil for one that belongs to an application, and when it is not sure which machine
+  /// the command would stop.
+  public let stopCommand: String?
 
   public init(
-    id: String, kind: Kind, title: String, program: Program, processes: [ProcessRecord.Key]
+    id: String, kind: Kind, title: String, program: Program, processes: [ProcessRecord.Key],
+    holder: ProcessRecord.Key? = nil, stopCommand: String? = nil
   ) {
     self.id = id
     self.kind = kind
     self.title = title
     self.program = program
     self.processes = processes
+    self.holder = holder
+    self.stopCommand = stopCommand
   }
 }
 
 /// Finds one kind of induced load among the processes of a snapshot.
 public protocol InducedLoadLinker: Sendable {
   func inducedLoad(in snapshot: Snapshot) -> [InducedLoad]
+
+  /// The process that holds a part of the load, for each part of which that is known. The part
+  /// hangs below it instead of what started it. Whoever looks needs this before anything else,
+  /// so it has to be quick.
+  func parents(in snapshot: Snapshot) -> [Int32: Int32]
+}
+
+extension InducedLoadLinker {
+  public func parents(in snapshot: Snapshot) -> [Int32: Int32] { [:] }
 }

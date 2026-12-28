@@ -1,0 +1,105 @@
+import AAMCore
+import AAMPlatform
+import Foundation
+import Synchronization
+
+/// Sockets as a test declares them, instead of asking the system. It notes who was asked about.
+final class DeclaredSockets: SocketSource {
+  private struct Asked {
+    var tables: [[Int32]] = []
+    var foreign: [Set<Int32>] = []
+  }
+
+  private let asked = Mutex(Asked())
+  private let table: SocketTable
+  private let foreign: [ForeignListener]?
+
+  init(_ table: SocketTable = SocketTable(), foreign: [ForeignListener]? = nil) {
+    self.table = table
+    self.foreign = foreign
+  }
+
+  /// The processes of each question about sockets.
+  var tables: [[Int32]] { asked.withLock { $0.tables } }
+  /// The processes that were left out of each question about the ports of others.
+  var foreignQuestions: [Set<Int32>] { asked.withLock { $0.foreign } }
+
+  func table(of pids: [Int32]) -> SocketTable {
+    asked.withLock { $0.tables.append(pids) }
+    return table
+  }
+
+  func foreignListeners(besides pids: Set<Int32>) -> [ForeignListener]? {
+    asked.withLock { $0.foreign.append(pids) }
+    return foreign
+  }
+}
+
+/// Who keeps the Mac awake, as a test declares it. Nil is what macOS does not say.
+struct DeclaredStillness: StillnessSource {
+  var keepAwake: Set<Int32>?
+
+  func signs(of pids: [Int32]) -> StillnessSigns? {
+    keepAwake.map { StillnessSigns(keepAwake: $0) }
+  }
+}
+
+/// Every program is signed by whoever built it, which is known only after its file was read.
+final class DeclaredSignatures: SignatureSource {
+  static let signature = CodeSignature(signer: .localOnly, identifier: "example")
+
+  private struct Files {
+    var read: [String] = []
+    var known: Set<String> = []
+    var timesAsked = 0
+  }
+
+  private let files = Mutex(Files())
+
+  /// The files that were read, in that order.
+  var read: [String] { files.withLock { $0.read } }
+  /// How often somebody wanted to know what is known already.
+  var timesAsked: Int { files.withLock { $0.timesAsked } }
+
+  /// Puts another file in the place of one that was read.
+  func replace(_ path: String) {
+    files.withLock { _ = $0.known.remove(path) }
+  }
+
+  func known(_ path: String) -> CodeSignature? {
+    files.withLock { files in
+      files.timesAsked += 1
+      return files.known.contains(path) ? Self.signature : nil
+    }
+  }
+
+  func read(_ path: String) -> CodeSignature {
+    files.withLock { files in
+      files.read.append(path)
+      files.known.insert(path)
+    }
+    return Self.signature
+  }
+}
+
+/// A launchd that hangs until a test lets it answer. It gives up after a while, so that nobody who
+/// waits for it hangs as well.
+final class HangingLaunchItems: LaunchItemSource {
+  private let mayAnswer = DispatchSemaphore(value: 0)
+  private let answer: LaunchState
+  private let asked = Mutex(0)
+
+  init(_ answer: LaunchState) {
+    self.answer = answer
+  }
+
+  var timesAsked: Int { asked.withLock { $0 } }
+
+  func state() -> LaunchState? {
+    asked.withLock { $0 += 1 }
+    _ = mayAnswer.wait(timeout: .now() + 3)
+    return answer
+  }
+
+  func letAnswer() { mayAnswer.signal() }
+}

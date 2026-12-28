@@ -256,7 +256,8 @@ struct AttributorEngineTests {
     let others = windowless("ses_b", branches: [shellB], state: .working)
     let reading = look(all, [idle, others])
 
-    let findings = StalenessRules().findings(in: reading, memory: .empty, now: now)
+    let findings = StalenessRules().findings(
+      in: reading, memory: .empty, launch: LaunchState(readAt: now), now: now)
 
     let found = try #require(findings.first)
     #expect(findings.count == 1)
@@ -289,7 +290,8 @@ struct AttributorEngineTests {
       let session = windowless(
         "ses_b", branches: [shellB], state: state, lastActivity: old)
       return StalenessRules().findings(
-        in: look(all + [server], [session]), memory: memory, now: now)
+        in: look(all + [server], [session]), memory: memory,
+        launch: LaunchState(readAt: now), now: now)
     }
 
     #expect(findings(.idle).map(\.kind) == [.idleDevServer])

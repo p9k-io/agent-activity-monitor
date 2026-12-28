@@ -62,6 +62,7 @@ public struct StaleFinding: Sendable, Equatable, Identifiable {
     case ownerlessLeftover
     case forgottenInducedLoad
     case idleDevServer
+    case idleHelper
   }
 
   /// Why the finding was made, with the facts a person needs to judge it.
@@ -75,12 +76,15 @@ public struct StaleFinding: Sendable, Equatable, Identifiable {
     case olderDuplicate(of: Int32)
     case projectQuiet(since: Date)
     case serverIdle(since: Date)
+    /// The second part says what starts the helper again, as a clause that fits after a comma.
+    case helperIdle(since: Date, startsAgain: String)
   }
 
   public let kind: Kind
   public let reason: Reason
   public let title: String
-  public let project: Project
+  /// Nil for a helper that works for no Project in particular.
+  public let project: Project?
   public let session: SessionID?
   /// What a Cleanup of this finding would end.
   public let processes: [ProcessRecord.Key]
@@ -93,7 +97,7 @@ public struct StaleFinding: Sendable, Equatable, Identifiable {
     kind: Kind,
     reason: Reason,
     title: String,
-    project: Project,
+    project: Project?,
     session: SessionID?,
     processes: [ProcessRecord.Key],
     memoryBytes: UInt64,

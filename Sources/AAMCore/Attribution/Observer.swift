@@ -42,6 +42,8 @@ public struct Observer: Sendable {
   private let linkers: [any InducedLoadLinker]
   private let hosts: [any HostAdapter]
   private let attributor: Attributor
+  /// Decides which Project a folder belongs to.
+  public let projects: any ProjectResolver
 
   /// - Parameter adapters: In the order they are asked. What one of them knows for a tool of its
   ///   own Sessions, those after it are not shown.
@@ -57,6 +59,7 @@ public struct Observer: Sendable {
     self.adapters = adapters
     self.linkers = linkers
     self.hosts = hosts
+    self.projects = projects
     attributor = Attributor(projects: projects, home: home)
   }
 
@@ -66,18 +69,26 @@ public struct Observer: Sendable {
     observe(source.snapshot(), remembering: memory, index: AttributionIndex(memory: memory))
   }
 
+  /// The processes that run now, for whoever wants to know something else of the same moment.
+  public func snapshot() -> Snapshot { source.snapshot() }
+
   /// Sorts a snapshot that was taken already.
   ///
-  /// - Parameter index: The index of `memory`. Whoever looks again and again keeps it.
+  /// - Parameters:
+  ///   - index: The index of `memory`. Whoever looks again and again keeps it.
+  ///   - catalog: Quicker to ask about the processes it has learned. Whoever looks again and again
+  ///     keeps this as well.
   public func observe(
-    _ snapshot: Snapshot, remembering memory: Memory, index: AttributionIndex
+    _ snapshot: Snapshot, remembering memory: Memory, index: AttributionIndex,
+    catalog: ProgramCatalog = .standard
   ) -> Reading {
     let readings = readings(of: snapshot, remembering: memory)
     let sessions = readings.flatMap(\.sessions)
     let engines = readings.flatMap(\.engines)
+    let given = readings.map(\.parents) + linkers.map { $0.parents(in: snapshot) }
     let tree = ProcessTree(
       snapshot.processes, engines: Set(engines.map(\.root.pid)),
-      parents: readings.reduce(into: [:]) { $0.merge($1.parents) { first, _ in first } })
+      parents: given.reduce(into: [:]) { $0.merge($1) { first, _ in first } })
     // What a live Session claims is its own, and so is what it has claimed before.
     var unknown = readings.reduce([:]) { $0.union($1.unknownMarkers) }
       .subtracting(sessions.reduce([:]) { $0.union($1.markers) })
@@ -98,7 +109,7 @@ public struct Observer: Sendable {
       sessions: sessions,
       inventory: attributor.inventory(
         of: snapshot, in: tree, sessions: sessions, engines: engines, memory: memory, index: index,
-        unknownMarkers: unknown),
+        unknownMarkers: unknown, catalog: catalog),
       places: places,
       unknownMarkers: unknown
     )

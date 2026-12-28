@@ -6,6 +6,54 @@ import Testing
 
 /// What the app and the command line tool look at this Mac with.
 struct SystemObserverTests {
+  /// Seconds between two looks. The kernel may answer with ticks that are up to a second old, and
+  /// from the same ticks nobody can tell what the Mac did.
+  static let pause: TimeInterval = 1.1
+
+  /// An empty home, so that nothing is read of whoever runs the tests.
+  let home: TemporaryDirectory
+
+  init() throws {
+    home = try TemporaryDirectory()
+  }
+
+  /// This Mac, on which launchd says that it runs one thing. The real one answers only one test at
+  /// a time.
+  func parts() -> SystemParts {
+    SystemParts(
+      home: home.url,
+      launchdList: ToolRunner(
+        URL(fileURLWithPath: "/usr/bin/printf"),
+        arguments: [#"PID\tStatus\tLabel\n501\t0\tcom.example.sync\n"#]))
+  }
+
+  func expectEverything(of sample: Sample) {
+    #expect(sample.machine != nil)
+    #expect(sample.facts.sockets?.unreadable.contains(getpid()) == false)
+    #expect(sample.facts.keepAwake != nil)
+    #expect(sample.facts.launch?.labelByPID == [501: "com.example.sync"])
+    #expect(sample.profiles.count == sample.observation.snapshot.processes.count)
+  }
+
+  @Test func `the command line tool finds out everything about this Mac at once`() {
+    let sample = Monitor(parts(), store: nil).sample(
+      over: Self.pause, detail: [.sockets, .profiles])
+
+    expectEverything(of: sample)
+  }
+
+  @Test func `the app finds out the same, some of it a look later`() async throws {
+    let sampler = Sampler(parts(), store: nil)
+    _ = await sampler.tick([.sockets, .signatures])
+    await sampler.settle()
+    try await Task.sleep(for: .seconds(Self.pause))
+
+    let sample = await sampler.tick([.sockets, .signatures, .profiles])
+
+    expectEverything(of: sample)
+    #expect(sample.profiles.contains { $0.signature?.signer == .apple })
+  }
+
   @Test func `a window of OpenCode is a Session, and what runs for it is known by its marker`()
     throws
   {

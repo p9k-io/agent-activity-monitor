@@ -1,0 +1,252 @@
+import Foundation
+
+/// The findings that can be cleaned up, and what speaks against cleaning each of them up.
+///
+/// A finding is judged as a whole, with everything its Cleanup would end. What the app does not
+/// know about it speaks against it as well.
+struct JudgedFindings {
+  /// Why a finding cannot go, as it is told after the reason why it was found.
+  private enum Objection {
+    /// Goes on after that reason: "it is still working".
+    case but(String)
+    /// Says everything there is to say: "It has been waiting for your answer for 1d 2h."
+    case instead(String)
+    /// The finding is all right, and something else would end with it.
+    case endsToo(String)
+  }
+
+  private struct Entry {
+    let index: Int
+    let finding: StaleFinding
+    let targets: [ProcessRecord]
+    let pids: Set<Int32>
+    let work: RecentWork
+    let clients: LookIndex.Clients
+    let isKept: Bool
+  }
+
+  private let look: LookIndex
+  private let entries: [Entry]
+  /// Where in `entries` the findings of a process are. Mostly it is one.
+  private let places: [Int32: [Int]]
+  /// Those that can go.
+  private var free: Set<Int> = []
+  /// What is told about those that cannot.
+  private var refusals: [Int: (reason: String, isAboutAnother: Bool)] = [:]
+
+  init(_ findings: [StaleFinding], in look: LookIndex) {
+    self.look = look
+    let entries = findings.filter(\.canCleanUp).enumerated().map { index, finding in
+      let targets = look.planner.plan(for: finding.processes, in: look.tree).targets
+      let pids = Set(targets.map(\.pid))
+      return Entry(
+        index: index, finding: finding, targets: targets, pids: pids,
+        work: look.work(of: targets), clients: look.clients(of: pids),
+        isKept: !look.kept.isDisjoint(with: finding.processes))
+    }
+    self.entries = entries
+    places = Dictionary(
+      entries.indices.flatMap { index in
+        entries[index].finding.processes.map { ($0.pid, [index]) }
+      }, uniquingKeysWith: +)
+
+    free = Set(entries.indices.filter { !entries[$0].isKept })
+    free = free.filter { objection(to: entries[$0], among: objections) == nil }
+    // Those that use each other go together. So all were taken to go, and now whatever hangs on
+    // one that cannot is taken out as well, until nothing changes any more.
+    while case let held = free.filter({
+      objection(to: entries[$0], among: [hasClient, endsMore]) != nil
+    }), !held.isEmpty {
+      free.subtract(held)
+    }
+    for index in entries.indices where !free.contains(index) {
+      refusals[index] = objection(to: entries[index], among: objections).map {
+        refusal($0, against: entries[index].finding)
+      }
+    }
+  }
+
+  /// Whether a process is in a finding of which a person has chosen to keep something.
+  func isKept(_ process: ProcessRecord) -> Bool {
+    findings(of: process).contains { entries[$0].isKept }
+  }
+
+  /// Why the finding of a process cannot go, as a sentence. Nil when it can, and when there is
+  /// none.
+  func objection(to process: ProcessRecord) -> String? {
+    let refusals = findings(of: process).compactMap { self.refusals[$0] }
+    // What is wrong with one of its findings says more than that the other one would end too.
+    return (refusals.first { !$0.isAboutAnother } ?? refusals.first)?.reason
+  }
+
+  /// Why a process can go, as a sentence. Nil when it cannot, and when it is in no finding.
+  func reasonToGo(_ process: ProcessRecord) -> String? {
+    guard isFree(process.pid), let first = findings(of: process).first else { return nil }
+    return entries[first].finding.reason.text(now: look.now).asSentence
+  }
+
+  /// The first process of the finding a process is in.
+  func first(with process: ProcessRecord) -> ProcessRecord? {
+    findings(of: process).first.flatMap { entries[$0].finding.processes.first }
+      .flatMap { look.tree.process($0.pid) }
+  }
+
+  private func findings(of process: ProcessRecord) -> [Int] { places[process.pid] ?? [] }
+
+  /// Whether a process is in a finding, and every finding it is in can go.
+  ///
+  /// - Parameter judged: The finding this is asked for. It cannot be its own obstacle.
+  private func isFree(_ pid: Int32, for judged: Entry? = nil) -> Bool {
+    places[pid]?.allSatisfy { $0 == judged?.index || free.contains($0) } == true
+  }
+
+  // MARK: Objections
+
+  /// What can speak against a finding. The first that does is told, so what a person should know
+  /// most comes first, and what nobody knows comes last.
+  private var objections: [(Entry) -> Objection?] {
+    [
+      stillWorks, hasClient, needsPerson, holdsOpenSession, mayShowAnother, isOlderCopy,
+      runsContainer, runsMachine, keepsAwake, holdsApp, endsMore,
+      isUnwatched, isNewlyWatched, mayHaveClient, mayKeepAwake,
+    ]
+  }
+
+  private func objection(to entry: Entry, among objections: [(Entry) -> Objection?]) -> Objection? {
+    for objection in objections {
+      if let found = objection(entry) { return found }
+    }
+    return nil
+  }
+
+  private func refusal(
+    _ objection: Objection, against finding: StaleFinding
+  ) -> (reason: String, isAboutAnother: Bool) {
+    let found =
+      switch finding.reason {
+      case .olderDuplicate: "a newer copy of it runs in the same Session"
+      // What would start it again does not matter for as long as it stays.
+      case .helperIdle(let since, _): "no work for \(Format.span(from: since, to: look.now))"
+      default: finding.reason.text(now: look.now)
+      }
+    return switch objection {
+    case .instead(let sentence): (sentence, false)
+    case .but(let text): ("\(found), but \(text)".asSentence, false)
+    case .endsToo(let text): ("\(found), but \(text)".asSentence, true)
+    }
+  }
+
+  private func stillWorks(_ entry: Entry) -> Objection? {
+    if entry.work.isWorking { return .but("it is still working") }
+    guard let last = entry.work.seenWorkingAt,
+      !RecentWork.isLongEnough(since: last, now: look.now)
+    else { return nil }
+    return .but("it worked \(Format.minutes(from: last, to: look.now)) ago")
+  }
+
+  /// A client that can go as well is no reason to keep what it uses.
+  private func hasClient(_ entry: Entry) -> Objection? {
+    var clients = entry.clients.known
+    clients.pids = clients.pids.filter { !isFree($0, for: entry) }
+    return look.connection(by: clients).map { .but($0) }
+  }
+
+  /// What a Session waits for that a person has to know about before it is closed.
+  private func needsPerson(_ entry: Entry) -> Objection? {
+    guard case .sessionIdle(let since) = entry.finding.reason else { return nil }
+    return switch session(of: entry)?.state {
+    case .waiting:
+      .instead(
+        "It has been waiting for your answer for \(Format.span(from: since, to: look.now)).")
+    case .background: .but("work it started is still running in the background")
+    default: nil
+    }
+  }
+
+  private func holdsOpenSession(_ entry: Entry) -> Objection? {
+    let sessions = entry.targets.compactMap { target in
+      look.place(of: target)?.session.flatMap { session in
+        session.id != entry.finding.session && session.windows.contains(target.key) ? session : nil
+      }
+    }
+    guard let first = sessions.first else { return nil }
+    let count = Set(sessions.map(\.id)).count
+    return .instead(
+      count == 1
+        ? "The open Session \"\(first.displayTitle)\" runs in it."
+        : "\(count) open Sessions run in it.")
+  }
+
+  /// Nobody can tell which of two conversations a window shows, so a person has to know of both
+  /// before it closes. What the Session has started is another matter, because both of them rest.
+  private func mayShowAnother(_ entry: Entry) -> Objection? {
+    guard entry.finding.kind == .idleSession, let other = session(of: entry)?.mayShow
+    else { return nil }
+    return .but("it may show \(other.title.map { "\"\($0)\"" } ?? "another conversation") by now")
+  }
+
+  private func isOlderCopy(_ entry: Entry) -> Objection? {
+    guard case .olderDuplicate = entry.finding.reason else { return nil }
+    return .but("nobody can tell which one the Session uses")
+  }
+
+  private func runsContainer(_ entry: Entry) -> Objection? {
+    entry.targets.contains { look.kind(of: $0) == .container }
+      ? .but("it runs a container, and nobody can tell whether something uses that") : nil
+  }
+
+  private func runsMachine(_ entry: Entry) -> Objection? {
+    guard let top = entry.targets.first,
+      entry.targets.contains(where: { look.kind(of: $0) == .virtualMachine })
+    else { return nil }
+    let isOne = look.kind(of: top) == .virtualMachine && !ProcessClassifier.keepsMachine(top)
+    return .but(
+      "it \(isOne ? "is a virtual machine" : "keeps a virtual machine running"), and nobody can "
+        + "tell whether something uses what runs in it")
+  }
+
+  private func keepsAwake(_ entry: Entry) -> Objection? {
+    look.facts.keepAwake?.isDisjoint(with: entry.pids) == false
+      ? .but("it keeps this Mac awake") : nil
+  }
+
+  private func holdsApp(_ entry: Entry) -> Objection? {
+    entry.finding.processes.contains { look.planner.holdsApp($0.pid) }
+      ? .but("Agent Activity Monitor runs in it") : nil
+  }
+
+  /// What was not found to be Stale, or has to stay, must not end with what was.
+  private func endsMore(_ entry: Entry) -> Objection? {
+    entry.targets.first { !isFree($0.pid, for: entry) }.map {
+      .endsToo("\(look.names.program(of: $0).name) runs in it and would end too")
+    }
+  }
+
+  private func isUnwatched(_ entry: Entry) -> Objection? {
+    entry.work.hasUnwatched ? .but("nobody has watched whether it still works") : nil
+  }
+
+  private func isNewlyWatched(_ entry: Entry) -> Objection? {
+    guard let since = entry.work.watchedSince,
+      !RecentWork.isLongEnough(since: since, now: look.now)
+    else { return nil }
+    let isBrief = look.now.timeIntervalSince(since) < 60
+    let span = isBrief ? "less than a minute" : "only \(Format.minutes(from: since, to: look.now))"
+    return .but("the app has watched it for \(span)")
+  }
+
+  private func mayHaveClient(_ entry: Entry) -> Objection? {
+    entry.clients.isComplete ? nil : .but("macOS does not say who is connected to it")
+  }
+
+  private func mayKeepAwake(_ entry: Entry) -> Objection? {
+    look.facts.keepAwake == nil
+      ? .but("macOS does not say whether it keeps this Mac awake") : nil
+  }
+
+  /// The live Session a finding was made in. Others may have something in it as well, but only
+  /// further down.
+  private func session(of entry: Entry) -> Session? {
+    entry.targets.first.flatMap { look.place(of: $0)?.session }
+  }
+}

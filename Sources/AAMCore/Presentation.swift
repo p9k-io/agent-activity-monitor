@@ -12,6 +12,22 @@ public enum Format {
     return "\(seconds)s"
   }
 
+  /// A time of a few minutes, as it fits into a sentence: `3 min`.
+  static func minutes(from start: Date, to end: Date) -> String {
+    "\(whole(end.timeIntervalSince(start)) / 60) min"
+  }
+
+  /// How often something happens: `every 10 min`, `every hour`.
+  static func every(_ seconds: Int) -> String {
+    let (count, unit, name) =
+      switch seconds {
+      case let seconds where seconds % 3600 == 0: (seconds / 3600, "h", "hour")
+      case let seconds where seconds % 60 == 0: (seconds / 60, "min", "minute")
+      default: (seconds, "s", "second")
+      }
+    return count == 1 ? "every \(name)" : "every \(count) \(unit)"
+  }
+
   /// CPU use in percent of one core, so four busy cores read `400.0 %`. The decimal mark
   /// follows the person's region, as it does for memory.
   public static func cpu(_ percent: Double, locale: Locale = .current) -> String {
@@ -49,6 +65,15 @@ public enum Format {
   }
 }
 
+extension String {
+  /// A clause as a sentence of its own. A name that has its capital letter further on keeps it
+  /// there: "macOS starts it again."
+  var asSentence: String {
+    let hasCapital = prefix { $0 != " " }.contains(where: \.isUppercase)
+    return (hasCapital ? String(prefix(1)) : prefix(1).uppercased()) + dropFirst() + "."
+  }
+}
+
 extension StaleFinding.Kind {
   public var label: String {
     switch self {
@@ -56,6 +81,7 @@ extension StaleFinding.Kind {
     case .ownerlessLeftover: "Ownerless leftover"
     case .forgottenInducedLoad: "Forgotten induced load"
     case .idleDevServer: "Idle dev server"
+    case .idleHelper: "Idle helper"
     }
   }
 }
@@ -78,6 +104,8 @@ extension StaleFinding.Reason {
       "nothing worked in the Project for \(Format.span(from: since, to: now))"
     case .serverIdle(let since):
       "no CPU use for \(Format.span(from: since, to: now))"
+    case .helperIdle(let since, let startsAgain):
+      "no work for \(Format.span(from: since, to: now)), \(startsAgain)"
     }
   }
 }

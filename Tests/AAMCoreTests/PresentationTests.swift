@@ -52,6 +52,9 @@ struct PresentationTests {
       StaleFinding.Reason.projectQuiet(since: epoch).text(now: now)
         == "nothing worked in the Project for 3h 0m")
     #expect(StaleFinding.Reason.serverIdle(since: epoch).text(now: now) == "no CPU use for 3h 0m")
+    #expect(
+      StaleFinding.Reason.helperIdle(since: epoch, startsAgain: "the next build starts it again")
+        .text(now: now) == "no work for 3h 0m, the next build starts it again")
   }
 
   /// What is told three hours and two minutes after the epoch, as a sentence and in a column.
@@ -134,6 +137,7 @@ struct PresentationTests {
     #expect(HarnessID(rawValue: "other-tool").label == "other-tool")
     #expect(StaleFinding.Kind.ownerlessLeftover.label == "Ownerless leftover")
     #expect(StaleFinding.Kind.idleDevServer.label == "Idle dev server")
+    #expect(StaleFinding.Kind.idleHelper.label == "Idle helper")
     #expect(SessionState.background.label == "Background work")
     #expect(ProcessKind.mcpServer.label == "MCP server")
     #expect(ProcessKind.database.label == "Database")

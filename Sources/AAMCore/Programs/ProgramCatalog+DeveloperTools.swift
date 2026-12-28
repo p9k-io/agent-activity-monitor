@@ -3,8 +3,13 @@ extension ProgramCatalog {
   // MARK: Language servers
 
   static let languageServers: [Entry] = [
+    // It is a file of the compiler's package, and so is the one that fetches types for it.
     languageServer(
-      "tsserver", files: ["tsserver", "typingsInstaller"], "JavaScript and TypeScript"),
+      "tsserver",
+      files: [
+        "tsserver", "typescript/tsserver", "typingsInstaller", "typescript/typingsInstaller",
+      ],
+      "JavaScript and TypeScript"),
     // Since version 7 the compiler itself does this for editors.
     languageServer(
       "TypeScript server", files: ["tsc", "tsgo"], commands: ["--lsp"], "JavaScript and TypeScript"

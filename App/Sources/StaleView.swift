@@ -26,14 +26,18 @@ struct StaleView: View {
       }
       .safeAreaInset(edge: .bottom) {
         HStack {
-          Text(
-            "A Cleanup of everything here would free \(Format.memory(model.reclaimableBytes))."
-          )
-          .font(.callout)
+          VStack(alignment: .leading, spacing: 1) {
+            Text("Clean Up All would free \(Format.memory(model.reclaimableBytes)).")
+              .font(.callout)
+            if model.cleanableTogether.count < model.findings.count(where: \.canCleanUp) {
+              Text("Containers and virtual machines are left for you to clean up one by one.")
+                .font(.caption)
+            }
+          }
           .foregroundStyle(.secondary)
           Spacer()
-          Button("Clean Up All…") { model.propose { $0.cleaningUp(model.findings) } }
-            .disabled(!model.findings.contains(where: \.canCleanUp))
+          Button("Clean Up All…") { model.propose { $0.cleaningUp(model.cleanableTogether) } }
+            .disabled(model.cleanableTogether.isEmpty)
             .accessibilityIdentifier("stale.clean-up-all")
         }
         .padding(.horizontal, 16)
@@ -54,10 +58,13 @@ private struct FindingRow: View {
       VStack(alignment: .leading, spacing: 1) {
         Text(finding.title)
           .lineLimit(1)
-        Text("\(finding.project.name) · \(finding.reason.text(now: now))")
-          .font(.caption)
-          .foregroundStyle(.secondary)
-          .lineLimit(1)
+        Text(
+          [finding.project?.name, finding.reason.text(now: now)].compactMap(\.self)
+            .joined(separator: " · ")
+        )
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .lineLimit(1)
       }
       Spacer()
       if !finding.canCleanUp {

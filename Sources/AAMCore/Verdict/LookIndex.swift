@@ -1,0 +1,200 @@
+import Foundation
+
+/// What one look found, arranged so that questions about one process are quick to answer.
+///
+/// There are more than a thousand processes to ask about. What their answers share is worked out
+/// once, and only when one of them needs it.
+final class LookIndex {
+  /// Where the Attribution has put a process.
+  struct Place {
+    let attributed: AttributedProcess
+    let belonging: Belonging
+    /// The live Session it belongs to.
+    var session: Session?
+    /// The engine that runs it for nobody in particular.
+    var engine: Engine?
+  }
+
+  /// Who is connected to some processes and does not end with them.
+  struct Clients {
+    let known: Peers
+    /// Whether there cannot be more of them than those that are known.
+    let isComplete: Bool
+  }
+
+  let reading: Reading
+  let memory: Memory
+  let facts: MachineFacts
+  let planner: CleanupPlanner
+  let now: Date
+  let names: ProcessNames
+  let background: BackgroundWork
+  let kept: Set<ProcessRecord.Key>
+
+  private let places: [Int32: Place]
+  private let resolver: any ProjectResolver
+  private let folders: ProjectPlaces
+
+  init(
+    reading: Reading, memory: Memory, facts: MachineFacts, planner: CleanupPlanner, now: Date,
+    catalog: ProgramCatalog, projects: any ProjectResolver, places: ProjectPlaces
+  ) {
+    self.reading = reading
+    self.memory = memory
+    self.facts = facts
+    self.planner = planner
+    self.now = now
+    resolver = projects
+    folders = places
+    names = ProcessNames(inducedLoad: facts.inducedLoad, catalog: catalog)
+    background = BackgroundWork(tree: reading.tree, launch: facts.launch)
+    kept = Set(facts.kept.map(\.key))
+    self.places = Self.places(in: reading.inventory)
+    folders.keep(only: reading.snapshot.processes)
+  }
+
+  private static func places(in inventory: Inventory) -> [Int32: Place] {
+    var places: [Int32: Place] = [:]
+    for project in inventory.projects {
+      for group in project.sessions {
+        let session = group.session
+        let belonging = Belonging.session(
+          session.id, title: session.displayTitle, project: session.project)
+        for attributed in group.processes {
+          places[attributed.process.pid] = Place(
+            attributed: attributed, belonging: belonging, session: session)
+        }
+      }
+      for attributed in project.loose {
+        places[attributed.process.pid] = Place(
+          attributed: attributed, belonging: .project(project.project))
+      }
+    }
+    for group in inventory.engines {
+      for attributed in group.processes {
+        places[attributed.process.pid] = Place(
+          attributed: attributed, belonging: .engine(group.engine.harness), engine: group.engine)
+      }
+    }
+    return places
+  }
+
+  var tree: ProcessTree { reading.tree }
+
+  // MARK: One process
+
+  func place(of process: ProcessRecord) -> Place? { places[process.pid] }
+
+  private lazy var loadByHolder = Dictionary(
+    facts.inducedLoad.compactMap { load in load.holder.map { ($0, load) } },
+    uniquingKeysWith: { first, _ in first })
+
+  /// The load that ends with a process: what the process is a part of, or what it holds.
+  func load(heldBy process: ProcessRecord) -> InducedLoad? {
+    names.load(of: process) ?? loadByHolder[process.key]
+  }
+
+  func kind(of process: ProcessRecord) -> ProcessKind {
+    places[process.pid]?.attributed.kind ?? names.catalog.facts(about: process).kind
+  }
+
+  /// Whether macOS runs a process in the background and starts it again when it needs it.
+  func isService(_ process: ProcessRecord) -> Bool {
+    SystemPlaces.isService(process, in: tree, launch: facts.launch, catalog: names.catalog)
+  }
+
+  /// Whether the file a process runs belongs to a Project. Its path tells when it lies in there.
+  /// A worktree lies somewhere else and belongs to it as well, and that only the disk tells.
+  func isPart(_ path: String, of project: Project, for process: ProcessRecord) -> Bool {
+    if SystemPlaces.lies(path, in: project.root) { return true }
+    guard let slash = path.lastIndex(of: "/"), slash != path.startIndex else { return false }
+    return folders.project(of: String(path[..<slash]), for: process, asking: resolver) == project
+  }
+
+  // MARK: Several processes
+
+  func work(of processes: [ProcessRecord]) -> RecentWork {
+    RecentWork(processes.lazy.map { self.memory.idleTime(of: $0.key, now: self.now) }, now: now)
+  }
+
+  func clients(of pids: Set<Int32>) -> Clients {
+    guard let sockets = facts.sockets else { return Clients(known: Peers(), isComplete: false) }
+    return Clients(
+      known: sockets.clients(of: pids), isComplete: sockets.unreadable.isDisjoint(with: pids))
+  }
+
+  /// Who is connected to something, each program once: "Example Browser is connected to it". Nil
+  /// when it is nobody.
+  ///
+  /// - Parameter startsSentence: Whether nothing comes before it. The name of a program is
+  ///   written as it is all the same.
+  func connection(by clients: Peers, startsSentence: Bool = false) -> String? {
+    guard !clients.isEmpty else { return nil }
+    var parties: [String] = []
+    for client in clients.pids.sorted().compactMap(tree.process) {
+      let name = names.program(of: client).name
+      if !parties.contains(name) { parties.append(name) }
+    }
+    let isNamed = !parties.isEmpty
+    if clients.unknown > 0 || clients.pids.contains(where: { tree.process($0) == nil }) {
+      parties.append("something on this Mac")
+    }
+    if clients.outsideThisMac > 0 { parties.append("something outside this Mac") }
+    guard let first = parties.first else { return nil }
+    let text =
+      switch parties.count {
+      case 1: "\(first) is connected to it"
+      case 2: "\(first) and \(parties[1]) are connected to it"
+      default: "\(first) and \(parties.count - 1) others are connected to it"
+      }
+    return startsSentence && !isNamed ? text.prefix(1).uppercased() + text.dropFirst() : text
+  }
+
+  // MARK: Sessions
+
+  private lazy var sessions = reading.inventory.projects.flatMap { $0.sessions.map(\.session) }
+
+  /// The Sessions with a window below a process. Most processes have none, so each is counted
+  /// from its windows upwards.
+  private lazy var sessionsBelow: [Int32: [Session]] = {
+    var below: [Int32: [Session]] = [:]
+    for session in sessions {
+      let above = session.windows.flatMap { tree.ancestors(of: $0.pid).map(\.pid) }
+      for pid in Set(above) { below[pid, default: []].append(session) }
+    }
+    return below
+  }()
+
+  /// The other Sessions that end when a process does, because a window of theirs is below it.
+  func sessions(below process: ProcessRecord) -> [Session] {
+    let own = places[process.pid]?.session?.id
+    return (sessionsBelow[process.pid] ?? []).filter { $0.id != own }
+  }
+
+  /// The Sessions that end when an engine does: those whose work it does, and those with a window
+  /// of their own in it, as when somebody has started another Harness there.
+  func sessions(in engine: Engine) -> [Session] {
+    let inside = Set((sessionsBelow[engine.root.pid] ?? []).map(\.id))
+    return sessions.filter { $0.engines.contains(engine.root) || inside.contains($0.id) }
+  }
+
+  // MARK: Ports
+
+  /// The ports each process waits for connections on.
+  private(set) lazy var ports: [Int32: [PortUse]] = {
+    var ports: [Int32: [PortUse]] = [:]
+    for listener in facts.sockets?.listeners ?? [] {
+      guard let process = tree.process(listener.pid) else { continue }
+      ports[listener.pid, default: []].append(
+        PortUse(
+          process: process, port: listener.port, reach: listener.reach,
+          clients: facts.sockets?.clients(of: listener)))
+    }
+    for listener in facts.foreign ?? [] {
+      guard let process = tree.process(listener.pid) else { continue }
+      ports[listener.pid, default: []].append(
+        PortUse(process: process, port: listener.port, reach: listener.reach, clients: nil))
+    }
+    return ports
+  }()
+}

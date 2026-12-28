@@ -50,15 +50,20 @@ extension ProcessRecord {
 
 extension Reading {
   /// What a look at these processes finds when an adapter found these Sessions and engines.
+  ///
+  /// - Parameter parents: What works for another process than the one that started it.
   static func of(
     _ processes: [ProcessRecord], at now: Date = epoch, sessions: [Session] = [],
-    engines: [Engine] = [], memory: Memory = .empty, unknownMarkers: [String: Set<String>] = [:]
+    engines: [Engine] = [], memory: Memory = .empty, parents: [Int32: Int32] = [:],
+    unknownMarkers: [String: Set<String>] = [:]
   ) -> Reading {
     let snapshot = Snapshot(takenAt: now, processes: processes)
+    let tree = ProcessTree(
+      processes, engines: Set(engines.map(\.root.pid)), parents: parents)
     return Reading(
-      snapshot: snapshot, sessions: sessions,
+      snapshot: snapshot, tree: tree, sessions: sessions,
       inventory: Attributor().inventory(
-        of: snapshot, sessions: sessions, engines: engines, memory: memory,
+        of: snapshot, in: tree, sessions: sessions, engines: engines, memory: memory,
         unknownMarkers: unknownMarkers),
       unknownMarkers: unknownMarkers)
   }

@@ -54,8 +54,8 @@ public struct ProgramCatalog: Sendable {
   private let systemByFile: [String: Entry]
   private let programs: [String: [Entry]]
   private let scripts: [String: [Entry]]
-  /// The names that were worked out beforehand.
-  private var learned: [ProcessRecord.Key: LearnedName] = [:]
+  /// What was worked out beforehand.
+  private var learned: [ProcessRecord.Key: ProgramFacts] = [:]
 
   init(system: [Entry], developer: [Entry]) {
     self.system = system
@@ -72,20 +72,38 @@ public struct ProgramCatalog: Sendable {
   }
 
   public func program(of process: ProcessRecord) -> Program {
-    if let known = learned[process.key], known.fits(process) { return known.program }
-    return identify(process).program
+    known(process)?.program ?? identify(process).program
   }
 
-  /// Works out what these processes are called, so that asking for it is quick, and forgets all
-  /// others. A name is worked out once for as long as the process runs. Whoever looks again and
-  /// again calls this at every look.
+  /// Works out everything there is to say about these processes, so that asking for it is quick,
+  /// and forgets all others. It is worked out once for as long as a process runs. Whoever looks
+  /// again and again calls this at every look.
   public mutating func learn(_ processes: [ProcessRecord]) {
-    var names: [ProcessRecord.Key: LearnedName] = [:]
-    names.reserveCapacity(processes.count)
+    var facts: [ProcessRecord.Key: ProgramFacts] = [:]
+    facts.reserveCapacity(processes.count)
     for process in processes {
-      names[process.key] = LearnedName(process, program: program(of: process))
+      facts[process.key] = self.facts(about: process)
     }
-    learned = names
+    learned = facts
+  }
+
+  func kind(of process: ProcessRecord) -> ProcessKind {
+    known(process)?.kind ?? ProcessClassifier.standard.kind(of: process)
+  }
+
+  func facts(about process: ProcessRecord) -> ProgramFacts {
+    if let known = known(process) { return known }
+    let identity = identify(process)
+    return ProgramFacts(
+      process, program: identity.program, note: identity.note,
+      kind: ProcessClassifier.standard.kind(of: process),
+      application: SystemPlaces.application(of: process.executablePath),
+      interpreter: identity.reading?.interpreter, script: identity.reading?.script?.path,
+      isForMacOS: SystemPlaces.isForMacOS(process))
+  }
+
+  private func known(_ process: ProcessRecord) -> ProgramFacts? {
+    learned[process.key].flatMap { $0.fits(process) ? $0 : nil }
   }
 
   /// What an application is called, by the path of its bundle. Its processes have the same name.
@@ -93,32 +111,43 @@ public struct ProgramCatalog: Sendable {
 
   /// What the catalogue says about a program it knows. Nil for a script nobody knows, because
   /// what its interpreter does would say nothing about it.
-  public func note(on process: ProcessRecord) -> ProgramNote? { identify(process).note }
+  public func note(on process: ProcessRecord) -> ProgramNote? {
+    let known = known(process)
+    return known == nil ? identify(process).note : known?.note
+  }
 
   /// One sentence about a process: what the catalogue says, or else what its place tells. Nil
   /// when that says nothing either.
   public func sentence(
     for process: ProcessRecord, belonging: Belonging, project: Project?
   ) -> String? {
-    let identity = identify(process)
-    if let note = identity.note { return note.summary }
-    let name = identity.program.name
-    let path = process.executablePath
-    if SystemPlaces.application(of: path) != nil {
-      return Self.sentence(about: identity.program.part, of: name)
+    sentence(for: process, belonging: belonging, project: project) { path, project in
+      SystemPlaces.lies(path, in: project.root)
     }
-    let reading = identity.reading
+  }
+
+  /// - Parameter isPart: Whether a file belongs to a Project. It is asked only when that decides
+  ///   what is said.
+  func sentence(
+    for process: ProcessRecord, belonging: Belonging, project: Project?,
+    isPart: (String, Project) -> Bool
+  ) -> String? {
+    let facts = facts(about: process)
+    if let note = facts.note { return note.summary }
+    let name = facts.program.name
+    let path = process.executablePath
+    if facts.application != nil { return Self.sentence(about: facts.program.part, of: name) }
     if let project = project ?? belonging.project, !Self.isTooWide(project) {
-      if let script = reading?.script?.path, SystemPlaces.lies(script, in: project.root) {
+      if let script = facts.script, isPart(script, project) {
         let isInstalled = CommandShape.isInstalled(script)
         return "\(name), \(isInstalled ? "installed in" : "a script of") \(project.name)."
       }
-      if reading?.interpreter == nil, SystemPlaces.lies(path, in: project.root) {
+      if facts.interpreter == nil, isPart(path, project) {
         return
           "A program \(CommandShape.isInstalled(path) ? "installed" : "built") in \(project.name)."
       }
     }
-    if let interpreter = reading?.interpreter { return programs[interpreter]?.first?.note.summary }
+    if let interpreter = facts.interpreter { return programs[interpreter]?.first?.note.summary }
     return process.isInDock ? Self.sentence(about: nil, of: name) : nil
   }
 
@@ -137,27 +166,6 @@ public struct ProgramCatalog: Sendable {
   private static func isTooWide(_ project: Project) -> Bool {
     let parts = project.root.split(separator: "/")
     return parts.count <= 2 && parts.first.map { $0 == "Users" } ?? true
-  }
-}
-
-/// What a process is called, with everything the name depends on. A process can replace its program
-/// and stay the same process.
-private struct LearnedName: Sendable {
-  let path: String
-  let arguments: [String]
-  let workingDirectory: String?
-  let program: Program
-
-  init(_ process: ProcessRecord, program: Program) {
-    path = process.executablePath
-    arguments = process.arguments
-    workingDirectory = process.workingDirectory
-    self.program = program
-  }
-
-  func fits(_ process: ProcessRecord) -> Bool {
-    path == process.executablePath && arguments == process.arguments
-      && workingDirectory == process.workingDirectory
   }
 }
 

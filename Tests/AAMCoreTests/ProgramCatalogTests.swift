@@ -358,6 +358,7 @@ struct ProgramCatalogTests {
     learned.learn(processes)
 
     #expect(processes.map(learned.program) == processes.map(catalog.program))
+    #expect(processes.map(learned.note) == processes.map(catalog.note))
   }
 
   @Test func `a process that went on as another program is called what it is now`() {

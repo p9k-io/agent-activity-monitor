@@ -170,12 +170,20 @@ final class ScriptedMachine: MachineSource, @unchecked Sendable {
 final class ScriptedLaunchItems: LaunchItemSource, @unchecked Sendable {
   private let lock = NSLock()
   private var remaining: [LaunchState?]
+  private var asked = 0
 
   init(_ answers: [LaunchState?]) {
     remaining = answers
   }
 
+  var timesAsked: Int {
+    lock.withLock { asked }
+  }
+
   func state() -> LaunchState? {
-    lock.withLock { remaining.isEmpty ? nil : remaining.removeFirst() }
+    lock.withLock {
+      asked += 1
+      return remaining.isEmpty ? nil : remaining.removeFirst()
+    }
   }
 }

@@ -55,6 +55,16 @@ struct VirtualMachineLinkerTests {
       ])
   }
 
+  @Test func `a disk image that is mapped and not open tells the tool as well`() throws {
+    let files = DeclaredOpenFiles(
+      byPID: [30: ["/dev/null"]], mapped: [30: ["/usr/lib/dyld", Self.docker]])
+
+    let load = try #require(
+      VirtualMachineLinker(files: files).inducedLoad(in: .of(.make(30, path: machine))).first)
+
+    #expect(load.kind == .virtualMachine(tool: "Docker Desktop"))
+  }
+
   @Test func `a virtual machine counts as the program a person installed`() throws {
     let program = try load(holding: ["/dev/null", Self.docker]).program
 
@@ -110,6 +120,8 @@ struct VirtualMachineLinkerTests {
     #expect(
       try load(holding: ["/Users/dev/.lima/notes/disk.raw", "/Users/dev/.colima/disk.raw"]).kind
         == .virtualMachine(tool: nil))
+    // This one lies in no folder that would be the one of a machine.
+    #expect(try load(holding: ["/cidata.iso"]).kind == .virtualMachine(tool: nil))
   }
 
   @Test func `what a person shares with a machine does not make it one of another tool`() throws {

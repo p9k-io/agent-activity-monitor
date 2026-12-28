@@ -1,0 +1,266 @@
+import Foundation
+
+/// The rules of the Verdict.
+///
+/// They go from what must not be ended, over what can go and what something still needs, to what
+/// only a person can know. People end processes because of them, so what nobody can tell is never
+/// taken for a yes.
+enum VerdictRules {
+  typealias Rule = @Sendable (JudgedProcess) -> Verdict?
+
+  /// The first one that says something wins, so their order is a part of them. What none of them
+  /// says anything about is up to a person.
+  static let inOrder: [Rule] = [
+    isOfOthers, mustStay, hasEnded, isKept, isStaleButStays, canGo,
+    isServiceOfMacOS, isAlwaysRunning, isOnSchedule, isOfEngine,
+    restsInBusySession, isOfBusySession, hasClient, comesBackByItself, worksForProject,
+    isOfApplication, isOfRestingSession, isOfBackgroundItem,
+  ]
+
+  static func verdict(on process: JudgedProcess) -> Verdict {
+    for rule in inOrder {
+      if let verdict = rule(process) { return verdict }
+    }
+    return anythingElse(process)
+  }
+
+  // MARK: What must not be ended
+
+  private static func isOfOthers(_ judged: JudgedProcess) -> Verdict? {
+    let process = judged.process
+    guard process.pid <= 1 || process.userID != judged.look.planner.ownUser else { return nil }
+    let isOfMacOS = process.pid <= 1 || SystemPlaces.isPartOfMacOS(process.executablePath)
+    return Verdict(
+      .leaveIt, isOfMacOS ? "It belongs to macOS, not to you." : "It belongs to another user.")
+  }
+
+  private static func mustStay(_ judged: JudgedProcess) -> Verdict? {
+    judged.look.planner.protection(of: judged.process).map { Verdict(.leaveIt, $0) }
+  }
+
+  private static func hasEnded(_ judged: JudgedProcess) -> Verdict? {
+    guard judged.process.isZombie else { return nil }
+    let parent = judged.look.tree.process(judged.process.parentPID)
+      .map { judged.look.names.program(of: $0).name }
+    return Verdict(
+      .leaveIt,
+      "It has ended already and waits "
+        + (parent.map { "for \($0) to collect it." } ?? "to be collected."))
+  }
+
+  // MARK: What is Stale
+
+  private static func isKept(_ judged: JudgedProcess) -> Verdict? {
+    guard
+      judged.look.kept.contains(judged.process.key) || judged.findings.isKept(judged.process)
+    else { return nil }
+    return verdict(.yourCall, "You chose to keep it.", onFindingOf: judged)
+  }
+
+  private static func isStaleButStays(_ judged: JudgedProcess) -> Verdict? {
+    judged.findings.objection(to: judged.process).map {
+      verdict(.yourCall, $0, onFindingOf: judged)
+    }
+  }
+
+  private static func canGo(_ judged: JudgedProcess) -> Verdict? {
+    judged.findings.reasonToGo(judged.process).map { verdict(.canGo, $0, onFindingOf: judged) }
+  }
+
+  /// All processes of a finding have the same Verdict, so its first one tells what is lost.
+  private static func verdict(
+    _ kind: Verdict.Kind, _ reason: String, onFindingOf judged: JudgedProcess
+  ) -> Verdict {
+    let first = judged.findings.first(with: judged.process).map {
+      JudgedProcess($0, in: judged.look, findings: judged.findings)
+    }
+    return verdict(kind, reason, on: first ?? judged)
+  }
+
+  // MARK: What comes back
+
+  private static func isServiceOfMacOS(_ judged: JudgedProcess) -> Verdict? {
+    guard judged.look.isService(judged.process) else { return nil }
+    let startsAgain = judged.note?.startsAgain ?? "macOS starts it again when it needs it"
+    return verdict(.comesBack, startsAgain.asSentence, on: judged)
+  }
+
+  private static func isAlwaysRunning(_ judged: JudgedProcess) -> Verdict? {
+    guard judged.isMainProcessOfItem, let job = judged.job, job.item?.restart == .always
+    else { return nil }
+    return verdict(.comesBack, "A background item starts it again: \(job.label).", on: judged)
+  }
+
+  /// A scheduled item is judged with everything it runs. A backup into the network needs almost no
+  /// CPU, so any connection tells that it is at work. Some programs have connections that nobody
+  /// can see, and of those nobody can tell.
+  private static func isOnSchedule(_ judged: JudgedProcess) -> Verdict? {
+    guard let job = judged.job, let item = job.item, item.isScheduled else { return nil }
+    let look = judged.look
+    let running = ([job.process] + look.tree.descendants(of: job.process.pid))
+      .filter { !$0.isZombie }
+    let pids = Set(running.map(\.pid))
+    let work = look.work(of: running)
+    let sockets = look.facts.sockets
+    let hidden = sockets.map { pids.count(where: $0.channelHolders.contains) } ?? 0
+    if work.isWorking || sockets.map({ $0.peers(of: pids).count > hidden }) == true {
+      return verdict(.inUse, "It is doing its scheduled work right now.", on: judged)
+    }
+    guard !work.mayBeWorking, hidden == 0, sockets?.unreadable.isDisjoint(with: pids) == true
+    else {
+      return verdict(
+        .inUse, "Nobody can tell whether it is doing its scheduled work right now.", on: judged)
+    }
+    let when = item.everySeconds.map(Format.every) ?? "on a schedule"
+    return verdict(
+      .comesBack, "A background item starts it again \(when): \(job.label).", on: judged)
+  }
+
+  private static func comesBackByItself(_ judged: JudgedProcess) -> Verdict? {
+    guard let note = judged.note, note.comesBack == .byItself, let startsAgain = note.startsAgain
+    else { return nil }
+    return verdict(.comesBack, startsAgain.asSentence, on: judged)
+  }
+
+  // MARK: What Sessions need
+
+  private static func isOfEngine(_ judged: JudgedProcess) -> Verdict? {
+    guard let engine = judged.place?.engine else { return nil }
+    let sessions = judged.look.sessions(in: engine)
+    let isItself = engine.root == judged.process.key
+    let place = isItself ? "it" : "that"
+    let text =
+      switch sessions.count {
+      case 0: "no Session runs in \(place) right now"
+      case 1: "the Session \"\(sessions[0].displayTitle)\" runs in \(place)"
+      default: "\(sessions.count) Sessions run in \(place)"
+      }
+    return verdict(
+      sessions.isEmpty ? .yourCall : .inUse,
+      isItself ? text.asSentence : "It is part of the \(engine.title), and \(text).", on: judged)
+  }
+
+  private static func restsInBusySession(_ judged: JudgedProcess) -> Verdict? {
+    guard let session = judged.place?.session, let doing = session.state.need,
+      let rest = judged.work.longRest,
+      judged.clients.isComplete, judged.clients.known.isEmpty, !judged.isNeededByHarness
+    else { return nil }
+    let span = Format.span(from: rest.since, to: judged.look.now)
+    return verdict(
+      .yourCall,
+      "Its Session \"\(session.displayTitle)\" \(doing), but this has been idle for "
+        + "\(rest.isExact ? "" : "at least ")\(span).", on: judged)
+  }
+
+  private static func isOfBusySession(_ judged: JudgedProcess) -> Verdict? {
+    if let session = judged.place?.session, let doing = session.state.need {
+      return verdict(.inUse, "Its Session \"\(session.displayTitle)\" \(doing).", on: judged)
+    }
+    for state in [SessionState.working, .waiting, .background] {
+      let sessions = judged.sessionsBelow.filter { $0.state == state }
+      guard let first = sessions.first, let doing = state.need else { continue }
+      let text =
+        switch (sessions.count, state) {
+        case (1, _): "The Session \"\(first.displayTitle)\" in it \(doing)."
+        case (let count, .working): "\(count) Sessions are working in it."
+        case (let count, .waiting): "\(count) Sessions in it are waiting for your answer."
+        case (let count, _): "\(count) Sessions in it have work in the background."
+        }
+      return verdict(.inUse, text, on: judged)
+    }
+    return nil
+  }
+
+  private static func hasClient(_ judged: JudgedProcess) -> Verdict? {
+    judged.look.connection(by: judged.clients.known, startsSentence: true).map {
+      verdict(.inUse, "\($0).", on: judged)
+    }
+  }
+
+  private static func worksForProject(_ judged: JudgedProcess) -> Verdict? {
+    guard judged.belonging.project != nil, judged.work.isWorking else { return nil }
+    return verdict(.inUse, "It is working right now.", on: judged)
+  }
+
+  // MARK: What only a person can know
+
+  /// Only what belongs to the application itself. What it has started may be anything.
+  private static func isOfApplication(_ judged: JudgedProcess) -> Verdict? {
+    let process = judged.process
+    if let application = judged.look.applicationServed(by: process) {
+      return verdict(.yourCall, "It is part of \(application).", on: judged)
+    }
+    guard judged.facts.application != nil || process.isInDock else { return nil }
+    let isItself =
+      SystemPlaces.application(
+        startedAs: process, in: judged.look.tree, catalog: judged.look.names.catalog) != nil
+    return verdict(
+      .yourCall,
+      isItself ? "Quit it if you do not need it." : "It is part of \(judged.facts.program.name).",
+      on: judged)
+  }
+
+  private static func isOfRestingSession(_ judged: JudgedProcess) -> Verdict? {
+    guard let session = judged.place?.session else { return nil }
+    let title = "\"\(session.displayTitle)\""
+    let text =
+      if session.state == .unknown {
+        "Nobody can tell whether its Session \(title) is working."
+      } else if let last = session.lastActivityAt {
+        "Its Session \(title) has been idle for \(Format.span(from: last, to: judged.look.now))."
+      } else {
+        "Its Session \(title) is idle."
+      }
+    return verdict(.yourCall, text, on: judged)
+  }
+
+  private static func isOfBackgroundItem(_ judged: JudgedProcess) -> Verdict? {
+    let label =
+      if let job = judged.job {
+        job.label
+      } else if case .backgroundItem(let label) = judged.belonging {
+        label
+      } else { String?.none }
+    return label.map {
+      verdict(
+        .yourCall, "It belongs to a background item, which may start it again: \($0).", on: judged)
+    }
+  }
+
+  private static func anythingElse(_ judged: JudgedProcess) -> Verdict {
+    let now = judged.look.now
+    let work = judged.work
+    let text =
+      if let since = work.busySince {
+        "Working without a break for \(Format.span(from: since, to: now))"
+      } else if work.isBusy {
+        "Working right now"
+      } else if let rest = work.rest {
+        "Idle for \(rest.isExact ? "" : "at least ")\(Format.span(from: rest.since, to: now))"
+      } else {
+        "Nobody has watched whether it works"
+      }
+    return verdict(
+      .yourCall, text + (judged.summary == nil ? ", and nothing says what it is for." : "."),
+      on: judged)
+  }
+
+  private static func verdict(
+    _ kind: Verdict.Kind, _ reason: String, on judged: JudgedProcess
+  ) -> Verdict {
+    Verdict(kind, reason, lost: judged.lost, command: judged.command)
+  }
+}
+
+extension SessionState {
+  /// Why a Session still needs what it has started, as it is told after its title. Nil when it
+  /// does not, and when nobody can tell.
+  fileprivate var need: String? {
+    switch self {
+    case .working: "is working"
+    case .waiting: "is waiting for your answer"
+    case .background: "has work in the background"
+    case .idle, .unknown: nil
+    }
+  }
+}

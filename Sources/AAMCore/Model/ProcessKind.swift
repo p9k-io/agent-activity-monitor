@@ -159,9 +159,20 @@ extension ProcessClassifier {
     $0.argumentPrefixes = ["--watch="]
   }
 
-  /// Whether a command was asked to wait for files to change, whatever else it is.
-  static func isWatching(_ process: ProcessRecord) -> Bool {
-    CommandShape(process).matches(watching)
+  /// The same for a container command, where `-w` is the folder to run something in.
+  private static let watchingForContainers = rule(.devServer) {
+    $0.arguments = ["--watch", "watch"]
+  }
+
+  /// Whether a process of the kind `virtualMachine` only starts a machine, keeps it alive or
+  /// connects it, and is none itself.
+  static func keepsMachine(_ process: ProcessRecord) -> Bool {
+    ["limactl", "colima", "gvproxy"].contains(process.name)
+  }
+
+  /// Whether a container command was asked to wait for files to change.
+  static func isWatchingForContainers(_ process: ProcessRecord) -> Bool {
+    CommandShape(process).matches(watchingForContainers)
   }
 
   private static func rule(_ kind: ProcessKind, _ configure: (inout Rule) -> Void) -> Rule {

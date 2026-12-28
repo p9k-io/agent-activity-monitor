@@ -209,6 +209,7 @@ struct FindingRow: Encodable {
   let kind: String
   let reason: Reason
   let title: String
+  /// Empty, like the next one, when it belongs to no Project.
   let project: String
   let projectRoot: String
   let session: String?
@@ -239,10 +240,12 @@ struct FindingRow: Encodable {
         Reason(kind: "projectQuiet", since: since, session: nil, pid: nil)
       case .serverIdle(let since):
         Reason(kind: "serverIdle", since: since, session: nil, pid: nil)
+      case .helperIdle(let since, _):
+        Reason(kind: "helperIdle", since: since, session: nil, pid: nil)
       }
     title = finding.title
-    project = finding.project.name
-    projectRoot = finding.project.root
+    project = finding.project?.name ?? ""
+    projectRoot = finding.project?.root ?? ""
     session = finding.session?.description
     pids = finding.processes.map(\.pid)
     memoryBytes = finding.memoryBytes
@@ -256,7 +259,7 @@ struct StaleReport: Encodable {
   /// The memory a Cleanup of everything that can be cleaned up would free.
   let reclaimableBytes: UInt64
   /// Whether the app has watched at least one process that runs now, which judging dev servers
-  /// needs.
+  /// and helpers needs.
   let activityObserved: Bool
   let findings: [FindingRow]
 

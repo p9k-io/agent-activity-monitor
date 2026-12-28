@@ -59,6 +59,51 @@ struct CleanupPlannerTests {
     #expect(plan.refused.map(\.reason) == [.protected])
   }
 
+  static let loginWindow =
+    "/System/Library/CoreServices/loginwindow.app/Contents/MacOS/loginwindow"
+
+  @Test(arguments: [
+    (loginWindow, true), ("/usr/libexec/lsd", true),
+    ("/System/Library/PrivateFrameworks/Example.framework/lsd", true),
+    // Anybody can call a program like that.
+    ("/opt/homebrew/bin/lsd", false), ("/opt/bin/loginwindow", false),
+    ("/usr/libexec/lsdiagnose", false),
+  ])
+  func `a program of macOS that must keep running is refused by its name`(
+    path: String, isRefused: Bool
+  ) {
+    let process = ProcessRecord.make(310, path: path)
+    let below = ProcessRecord.make(311, parent: 310, path: "/opt/bin/worker")
+
+    let plan = plan([process.key], [process, below])
+
+    #expect(plan.targets.map(\.pid) == (isRefused ? [] : [310, 311]))
+    #expect(plan.refused.map(\.reason) == (isRefused ? [.protected] : []))
+  }
+
+  @Test func `the app and everything it was started from are found by its file`() {
+    let app = "/Agent Activity Monitor.app/Contents/"
+    let tree = ProcessTree([
+      .make(10, path: "/Applications/Example Terminal.app/Contents/MacOS/Example Terminal"),
+      .make(11, parent: 10, path: "/bin/zsh"),
+      .make(12, parent: 11, path: "/work/build" + app + "MacOS/Agent Activity Monitor"),
+      .make(13, parent: 12, path: "/bin/ps"),
+      .make(20, path: "/Applications" + app + "MacOS/Agent Activity Monitor"),
+      // The command line tool belongs to whoever runs it, and ends with that.
+      .make(30, path: "/opt/bin/claude"),
+      .make(31, parent: 30, path: "/Applications" + app + "Helpers/aam"),
+      .make(40, path: "/opt/bin/Agent Activity Monitor"),
+    ])
+    let planner = CleanupPlanner(ownUser: 501, protectingAppIn: tree)
+
+    func isRefused(_ pid: Int32) -> Bool {
+      let key = ProcessRecord.Key(pid: pid, startedAt: epoch)
+      return planner.plan(for: [key], in: tree).refused.map(\.reason) == [.protected]
+    }
+
+    #expect([10, 11, 12, 13, 20, 30, 31, 40].filter(isRefused) == [10, 11, 12, 20])
+  }
+
   @Test func `a protected process below a target is left running while the rest is ended`() {
     let app = ProcessRecord.make(900, parent: 101, path: "/Applications/Monitor.app/Monitor")
     let appChild = ProcessRecord.make(901, parent: 900, path: "/bin/ps")

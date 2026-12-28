@@ -10,7 +10,6 @@ import Foundation
 /// An application a person installed goes by the tree alone. A Session may have opened it, and
 /// then it carries the Session's marker for as long as it runs, but it is there for everybody.
 public struct Attributor: Sendable {
-  private let classifier: ProcessClassifier
   private let projects: any ProjectResolver
   private let home: String?
 
@@ -19,11 +18,9 @@ public struct Attributor: Sendable {
   ///   - home: The person's home directory. Nothing is inferred into it or into what is above
   ///     it, however a Session came to work there.
   public init(
-    classifier: ProcessClassifier = .standard,
     projects: any ProjectResolver = DirectoryAsProject(),
     home: String? = nil
   ) {
-    self.classifier = classifier
     self.projects = projects
     self.home = home
   }
@@ -34,6 +31,7 @@ public struct Attributor: Sendable {
   ///   - memory: What earlier looks found.
   ///   - index: The index of `memory`, from whoever keeps one. Without it, one is built.
   ///   - unknownMarkers: Those of which nobody can tell whose they are.
+  ///   - catalog: Quicker to ask for the kinds of the processes it has learned.
   public func inventory(
     of snapshot: Snapshot,
     in tree: ProcessTree? = nil,
@@ -41,7 +39,8 @@ public struct Attributor: Sendable {
     engines: [Engine] = [],
     memory: Memory = .empty,
     index: AttributionIndex? = nil,
-    unknownMarkers: [String: Set<String>] = [:]
+    unknownMarkers: [String: Set<String>] = [:],
+    catalog: ProgramCatalog = .standard
   ) -> Inventory {
     let tree =
       tree ?? ProcessTree(snapshot.processes, engines: Set(engines.map(\.root.pid)))
@@ -50,7 +49,7 @@ public struct Attributor: Sendable {
     var sorter = Sorter(
       live: live, engines: engines, memory: memory,
       index: index ?? AttributionIndex(memory: memory), unknown: unknownMarkers, tree: tree,
-      classifier: classifier, home: home)
+      catalog: catalog, home: home)
 
     var pending: [ProcessRecord] = []
     for process in snapshot.processes where !sorter.attribute(process, projects: projects) {
@@ -91,7 +90,7 @@ private struct Sorter {
   let engines: [Engine]
   let memory: Memory
   let tree: ProcessTree
-  let classifier: ProcessClassifier
+  let catalog: ProgramCatalog
   let home: String?
 
   private let liveByID: [SessionID: Session]
@@ -119,7 +118,7 @@ private struct Sorter {
 
   init(
     live: [Session], engines: [Engine], memory: Memory, index: AttributionIndex,
-    unknown: [String: Set<String>], tree: ProcessTree, classifier: ProcessClassifier, home: String?
+    unknown: [String: Set<String>], tree: ProcessTree, catalog: ProgramCatalog, home: String?
   ) {
     self.live = live
     self.engines = engines
@@ -127,7 +126,7 @@ private struct Sorter {
     self.memory = memory
     self.unknown = unknown
     self.tree = tree
-    self.classifier = classifier
+    self.catalog = catalog
     self.home = home
     let liveByID = Dictionary(live.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
     self.liveByID = liveByID
@@ -182,9 +181,12 @@ private struct Sorter {
   private mutating func attributeLoose(
     _ process: ProcessRecord, projects: any ProjectResolver
   ) -> Bool {
-    let lineage = memory.lineage[process.key]
-    guard lineage != nil || !process.markers.isEmpty else {
-      guard let project = inferredProject(of: process), !isInApplication(process)
+    // What the system started for a tool has nothing on it that would tell whose it is. The tool
+    // has, and whatever holds for that holds for both.
+    let witness = tree.holder(of: process) ?? process
+    let lineage = memory.lineage[witness.key]
+    guard lineage != nil || !witness.markers.isEmpty else {
+      guard let project = inferredProject(of: witness), !isInApplication(process)
       else { return false }
       place(
         AttributedProcess(process: process, evidence: .inferred, kind: kind(of: process)),
@@ -194,14 +196,14 @@ private struct Sorter {
     guard !isInApplication(process) else { return false }
     /// Where the process runs, whether a Session is known to have worked there or not.
     func surroundings() -> Project? {
-      process.workingDirectory.map { knownProject(containing: $0) ?? projects.project(for: $0) }
+      witness.workingDirectory.map { knownProject(containing: $0) ?? projects.project(for: $0) }
     }
-    if let owner = liveOwner(marking: process) {
+    if let owner = liveOwner(marking: witness) {
       own(process, by: owner, evidence: .tagged)
     } else if let lineage, let owner = successor(of: lineage.session) {
       own(process, by: owner, evidence: .remembered)
-    } else if isOwnerUnknown(process, seenIn: lineage?.session) {
-      let former = lineage?.project ?? formerOwner(marking: process)?.project
+    } else if isOwnerUnknown(witness, seenIn: lineage?.session) {
+      let former = lineage?.project ?? formerOwner(marking: witness)?.project
       guard let project = surroundings() ?? former else { return false }
       place(
         AttributedProcess(
@@ -209,9 +211,9 @@ private struct Sorter {
         in: project)
     } else if let lineage {
       orphan(process, in: lineage.project, evidence: .remembered, from: lineage.session)
-    } else if let former = formerOwner(marking: process) {
+    } else if let former = formerOwner(marking: witness) {
       orphan(process, in: former.project, evidence: .tagged, from: former.id)
-    } else if !process.markers.isEmpty, let project = surroundings() {
+    } else if !witness.markers.isEmpty, let project = surroundings() {
       // Marked by a Session that ended before anyone looked.
       orphan(process, in: project, evidence: .tagged, from: nil)
     } else {
@@ -399,7 +401,7 @@ private struct Sorter {
   private func kind(of process: ProcessRecord) -> ProcessKind {
     switch roots[process.pid] {
     case .window, .engine: .harness
-    case .branch, nil: classifier.kind(of: process)
+    case .branch, nil: catalog.kind(of: process)
     }
   }
 

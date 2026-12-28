@@ -166,7 +166,7 @@ struct UnknownMarkersTests {
     func found(unknown: Set<String>) -> [StaleFinding.Kind] {
       StalenessRules().findings(
         in: .of([process], at: now, memory: memory, unknownMarkers: ["ID": unknown]),
-        memory: memory, now: now
+        memory: memory, launch: LaunchState(readAt: now), now: now
       ).map(\.kind)
     }
 
@@ -187,7 +187,7 @@ struct UnknownMarkersTests {
 
     let findings = StalenessRules().findings(
       in: .of([left, below], at: now, memory: memory, unknownMarkers: ["ID": ["a"]]),
-      memory: memory, now: now)
+      memory: memory, launch: LaunchState(readAt: now), now: now)
 
     #expect(findings.map { $0.processes.map(\.pid) } == [[300]])
   }

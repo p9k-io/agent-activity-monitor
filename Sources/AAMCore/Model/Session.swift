@@ -95,7 +95,7 @@ public struct Session: Sendable, Equatable, Identifiable {
   /// Whether a desktop application of the Harness that runs has the conversation open.
   public let isOpenInApp: Bool
   /// Set when the Harness does not tell which conversation the window shows, and it may be
-  /// another one by now.
+  /// another one by now. While that one is at work, the state is unknown.
   public let mayShow: OtherConversation?
 
   public init(

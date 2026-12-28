@@ -7,7 +7,7 @@ import AppKit
 public final class WebContentLinker: InducedLoadLinker {
   private let files: any OpenFileListing
   private let applicationName: @Sendable (String) -> String?
-  private let cache = OwnerCache()
+  private let cache = OwnerCache<String>()
 
   /// - Parameter applicationName: The name a person knows an application by, given its
   ///   identifier. Nil when the system does not know the application.

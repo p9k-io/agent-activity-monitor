@@ -72,11 +72,13 @@ enum MCPTools {
     tool(
       "list_stale",
       "List what is no longer needed and why: idle Sessions, leftovers of Sessions that "
-        + "ended, older copies of servers, idle dev servers, forgotten induced load."
+        + "ended, older copies of servers, idle dev servers, idle helpers such as build "
+        + "servers, forgotten induced load."
     ) { _ in
-      let look = Monitor.system().look()
+      let monitor = Monitor.system()
+      let look = monitor.look()
       return try json(
-        StaleReport(look.observation, findings: look.findings, memory: look.memory))
+        StaleReport(look.observation, findings: monitor.findings(in: look), memory: look.memory))
     },
     MCPTool(
       name: "request_cleanup",

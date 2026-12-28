@@ -46,12 +46,17 @@ struct SharedThresholdsTests {
       store: try Store(url: url), ownUser: 501)
   }
 
-  /// What the command line tool finds, with its own connection to the store.
-  func look(store: Store?) -> Look {
+  /// The command line tool, with its own connection to the store.
+  func tool(store: Store?) -> Monitor {
     Monitor(
       observer: Observer(source: ScriptedSource([snapshot]), adapters: [adapter]), store: store,
-      ownUser: 501
-    ).look()
+      ownUser: 501)
+  }
+
+  /// What the command line tool finds.
+  func findings(store: Store?) -> [StaleFinding] {
+    let tool = tool(store: store)
+    return tool.findings(in: tool.look())
   }
 
   @Test func `both find the same, whatever a person chose in the app`() async throws {
@@ -59,18 +64,18 @@ struct SharedThresholdsTests {
     await app.update(Sampler.Settings())
     let lenient = await app.tick().findings
     #expect(lenient.isEmpty)
-    #expect(try look(store: Store(url: url)).findings == lenient)
+    #expect(try findings(store: Store(url: url)) == lenient)
 
     await app.update(Sampler.Settings(thresholds: StaleThresholds(idleSession: .seconds(3600))))
     let strict = await app.tick().findings
 
     #expect(strict.map(\.kind) == [.idleSession])
-    #expect(try look(store: Store(url: url)).findings == strict)
+    #expect(try findings(store: Store(url: url)) == strict)
   }
 
   @Test func `without a store the command line tool goes by the defaults`() {
-    #expect(look(store: nil).thresholds == StaleThresholds())
-    #expect(look(store: nil).findings.isEmpty)
+    #expect(tool(store: nil).look().thresholds == StaleThresholds())
+    #expect(findings(store: nil).isEmpty)
   }
 
   @Test func `thresholds are written when a person changes them, and only then`() async throws {

@@ -134,7 +134,7 @@ extension StaleReport {
         ["KIND", "WHAT", "PROJECT", "WHY", "PROCS", "MEMORY"],
         findings.map { row in
           [
-            row.kindLabel, row.title, row.project, row.reasonText,
+            row.kindLabel, row.title, row.project.isEmpty ? "-" : row.project, row.reasonText,
             String(row.pids.count), memory(row.memoryBytes),
           ]
         })
@@ -142,7 +142,8 @@ extension StaleReport {
     lines.append("")
     lines.append("A Cleanup of all of it would free \(memory(reclaimableBytes)).")
     if !activityObserved {
-      lines.append("Idle dev servers are judged only after the app has watched them.")
+      lines.append(
+        "Idle dev servers and idle helpers are judged only after the app has watched them.")
     }
     return lines.joined(separator: "\n")
   }

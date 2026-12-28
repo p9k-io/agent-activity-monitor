@@ -1,4 +1,5 @@
 import Darwin
+import IOKit.pwr_mgt
 
 // A stand-in process for tests. It is not an Apple binary, so the system exposes its
 // environment the way it does for the tools a Harness starts.
@@ -22,6 +23,8 @@ import Darwin
 //   aam-test-helper write <megabytes>        writes that much to a file in its directory
 //   aam-test-helper abandon <seconds>        starts a copy of itself that sleeps, waits for its
 //                                            end without collecting it, and prints who it was
+//   aam-test-helper keep-awake <kind>        asks the system to stay awake, with this kind of
+//                                            power assertion
 //
 // These have sockets. The system picks the ports, so that no two of them collide. Whoever is
 // connected is a copy of the helper, and ends together with it.
@@ -67,8 +70,22 @@ func workWhenAsked(_ work: () -> Void) {
   waitForByte()
 }
 
+func askToStayAwake(_ kind: String) {
+  let words = [kind, "aam-test-helper"].map {
+    CFStringCreateWithCString(nil, $0, CFStringBuiltInEncodings.UTF8.rawValue)
+  }
+  var assertion = IOPMAssertionID()
+  let result = IOPMAssertionCreateWithName(
+    words[0], IOPMAssertionLevel(kIOPMAssertionLevelOn), words[1], &assertion)
+  guard result == kIOReturnSuccess else { exit(76) }
+}
+
 let arguments = Array(CommandLine.arguments.dropFirst())
 if arguments.count == 2, runSocketMode(arguments[0], arguments[1]) {
+  exit(0)
+}
+if arguments.count == 2, arguments[0] == "keep-awake" {
+  workWhenAsked { askToStayAwake(arguments[1]) }
   exit(0)
 }
 guard arguments.count == 2, let amount = UInt32(arguments[1]) else {

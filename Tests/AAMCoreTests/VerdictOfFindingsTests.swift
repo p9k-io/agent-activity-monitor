@@ -1,0 +1,269 @@
+import AAMCore
+import Foundation
+import Testing
+
+/// A finding is one thing: it goes as a whole or not at all, and things that only use each other
+/// go together.
+struct VerdictOfFindingsTests {
+  typealias Scene = VerdictScene
+  typealias Rules = VerdictRulesTests
+  typealias Case = VerdictRulesTests.Case
+
+  /// Something the Session that has ended left behind.
+  static func left(
+    _ pid: Int32, parent: Int32 = 1, _ path: String, _ arguments: [String] = []
+  ) -> ProcessRecord {
+    .make(
+      pid, parent: parent, path: path, arguments: arguments, cwd: Scene.storefront,
+      markers: Scene.markerOfGone)
+  }
+
+  /// Every process that can go.
+  func canGo(_ scene: Scene) -> Set<Int32> {
+    Set(scene.profiler.profiles().filter { $0.verdict.kind == .canGo }.map(\.process.pid))
+  }
+
+  // MARK: As a whole
+
+  static let family = Scene.leftBehind(
+    left(200, "/opt/bin/node", ["node", "jobs/import.mjs"]),
+    left(201, parent: 200, "/opt/bin/worker"), left(202, parent: 201, "/opt/bin/worker"),
+    left(210, "/opt/bin/node", ["node", "jobs/import.mjs"]))
+
+  static let whole: [Case] = [
+    Case("leftovers", .canGo, "Its Session ended 5h 2m ago.", in: family),
+    Case(
+      "leftovers of which one still works", .yourCall,
+      "Its Session ended 5h 2m ago, but it is still working.",
+      in: family.with { $0.idle[202] = .busy(since: nil) }),
+    Case(
+      "leftovers of which nobody has watched one", .yourCall,
+      "Its Session ended 5h 2m ago, but nobody has watched whether it still works.",
+      in: family.with { $0.idle[210] = .notWatched }),
+    Case(
+      "leftovers when nobody asked who is connected", .yourCall,
+      "Its Session ended 5h 2m ago, but macOS does not say who is connected to it.",
+      in: family.with { $0.sockets = nil }),
+    Case(
+      "leftovers of which one keeps the Mac awake", .yourCall,
+      "Its Session ended 5h 2m ago, but it keeps this Mac awake.",
+      in: family.with { $0.keepAwake = [201] }),
+    Case(
+      "leftovers of which a person keeps one", .yourCall, "You chose to keep it.",
+      in: family.with { $0.kept = Rules.keeping(left(201, parent: 200, "/opt/bin/worker")) }),
+    Case(
+      "a Session nobody touched for a day", .canGo, "No activity for 1d 6h.",
+      in: .session(.idle, active: 30, Rules.importJob, .make(201, parent: 200))),
+    Case(
+      "a Session that waits for an answer", .yourCall,
+      "It has been waiting for your answer for 1d 6h.",
+      in: .session(.waiting, active: 30, Rules.importJob, .make(201, parent: 200))),
+  ]
+
+  @Test(arguments: whole)
+  func `all processes of a finding have the same Verdict`(row: Case) throws {
+    let finding = try #require(row.scene.findings.first)
+    let verdicts = try finding.processes.map { try #require(row.scene.verdict(of: $0.pid)) }
+
+    #expect(row.scene.findings.count == 1)
+    #expect(verdicts.count > 2)
+    #expect(verdicts.allSatisfy { $0 == verdicts[0] })
+    #expect(verdicts[0].kind == row.kind)
+    #expect(verdicts[0].reason == row.reason)
+  }
+
+  @Test func `a process can go exactly when nothing speaks against the finding it is in`() {
+    let scene = Scene.session(
+      .working, Rules.importJob, Rules.mcpServer(110, after: 100),
+      Rules.mcpServer(120, after: 9000),
+      Scene.browser, .make(60, path: "/usr/libexec/exampled"), .make(61, path: "/opt/bin/example"),
+      Self.left(300, "/opt/bin/one"), Self.left(301, parent: 300, "/opt/bin/worker"),
+      Self.left(310, "/opt/bin/two"), Self.left(320, "/opt/bin/three"),
+      .make(330, path: Rules.gradle.executablePath, arguments: Rules.gradle.arguments)
+    ).with {
+      $0.memory = Scene.leftBehind().memory
+      $0.idle[310] = .busy(since: nil)
+      $0.sockets = .connecting([(70, 320)])
+    }
+
+    // The older copy of the server is a finding as well, and so are the two others that were left.
+    #expect(
+      Set(scene.findings.flatMap(\.processes).map(\.pid)) == [110, 300, 301, 310, 320, 330])
+    #expect(canGo(scene) == [300, 301, 330])
+  }
+
+  @Test func `a leftover that works does not hold those of other programs`() {
+    let scene = Scene.leftBehind(
+      Self.left(200, "/opt/bin/python3", ["python3", "jobs/train.py"]),
+      Self.left(210, "/opt/bin/files-mcp"), Self.left(220, "/opt/bin/files-mcp")
+    ).with { $0.idle[200] = .busy(since: nil) }
+
+    #expect(canGo(scene) == [210, 220])
+  }
+
+  @Test func `whatever would end with something has to be able to go as well`() {
+    // Below the server that was left behind runs an application, which is no finding.
+    let server = Self.left(200, "/opt/bin/node", Rules.dev)
+    let scene = Scene.leftBehind(
+      server, .make(201, parent: 200, path: "/Applications/Example.app/Contents/MacOS/Example"))
+
+    #expect(canGo(scene) == [])
+    #expect(canGo(Scene.leftBehind(server)) == [200])
+  }
+
+  @Test func `a leftover stays when a part of another one that still works would end with it`() {
+    // The script of one Session has started a worker of another one, which has a second one.
+    func worker(_ pid: Int32, parent: Int32 = 1) -> ProcessRecord {
+      .make(
+        pid, parent: parent, path: "/opt/bin/worker", cwd: Scene.storefront,
+        markers: ["ID": "other"])
+    }
+    let scene = Scene.leftBehind(
+      Self.left(200, "/opt/bin/one"), worker(201, parent: 200), worker(300)
+    )
+    .with { $0.remember("other", endedAt: Scene.ago(hours: 7)) }
+
+    #expect(Set(scene.findings.map { $0.processes.map(\.pid) }) == [[200], [201, 300]])
+    #expect(canGo(scene) == [200, 201, 300])
+    let working = scene.with { $0.idle[300] = .busy(since: nil) }
+    #expect(canGo(working) == [])
+    #expect(
+      working.verdict(of: 200)?.reason
+        == "Its Session ended 5h 2m ago, but worker runs in it and would end too.")
+  }
+
+  @Test func `a process in two findings can go only when both can, whichever comes first`() {
+    // An older copy of an MCP server has started a server that nobody needs any more.
+    let scene = Scene.session(
+      .waiting, active: 5, Rules.mcpServer(200, after: 100), Rules.mcpServer(210, after: 9000),
+      .make(201, parent: 200, path: Rules.node, arguments: Rules.dev, cwd: Scene.storefront))
+    let findings = scene.findings
+    let isCopy =
+      "A newer copy of it runs in the same Session, but nobody can tell which one the Session uses."
+
+    #expect(findings.map { $0.processes.map(\.pid) } == [[200, 201], [201]])
+    for findings in [findings, findings.reversed()] {
+      let profiler = scene.profiler(of: findings)
+      let verdicts = [200, 201].map { profiler.profile(of: $0)?.verdict }
+      #expect(verdicts.map(\.?.kind) == [.yourCall, .yourCall])
+      #expect(verdicts.map(\.?.reason) == [isCopy, isCopy])
+    }
+  }
+
+  @Test(arguments: [true, false])
+  func `what a Cleanup cannot end cannot go`(canCleanUp: Bool) {
+    let scene = Scene(processes: [Rules.example])
+    let finding = StaleFinding(
+      kind: .ownerlessLeftover, reason: .orphan(formerSession: nil, since: nil), title: "example",
+      project: nil, session: nil, processes: [Rules.example.key], memoryBytes: 0,
+      canCleanUp: canCleanUp)
+
+    let verdict = scene.profiler(of: [finding]).profile(of: 200)?.verdict
+
+    #expect((verdict?.kind == .canGo) == canCleanUp)
+    #expect((verdict == scene.verdict(of: 200)) == !canCleanUp)
+  }
+
+  // MARK: Who uses whom
+
+  /// A server, a browser that shows a page of it, and a script that drives the browser. Something
+  /// else that was left behind has to do with none of them.
+  static let chain = Scene.leftBehind(
+    Rules.leftServer, Rules.leftBrowser,
+    left(220, "/opt/bin/node", ["node", "jobs/check.mjs"]), left(230, "/opt/bin/worker")
+  ).with { $0.sockets = .connecting([(210, 200), (220, 210)]) }
+
+  @Test func `things that only use each other can go together`() {
+    #expect(canGo(Self.chain) == [200, 210, 220, 230])
+  }
+
+  @Test func `when the last of them works, none of those it needs can go`() {
+    let scene = Self.chain.with { $0.idle[220] = .busy(since: nil) }
+
+    #expect(canGo(scene) == [230])
+    #expect(
+      scene.verdict(of: 220)?.reason == "Its Session ended 5h 2m ago, but it is still working.")
+    #expect(
+      scene.verdict(of: 210)?.reason
+        == "Its Session ended 5h 2m ago, but check.mjs is connected to it.")
+    #expect(
+      scene.verdict(of: 200)?.reason
+        == "No CPU use for 3h 2m, but Playwright browser is connected to it.")
+  }
+
+  @Test func `nor can they when a person keeps the last of them`() {
+    let scene = Self.chain.with {
+      $0.kept = Rules.keeping(Self.left(220, "/opt/bin/node", ["node", "jobs/check.mjs"]))
+    }
+
+    #expect(canGo(scene) == [230])
+    #expect(scene.verdict(of: 220)?.reason == "You chose to keep it.")
+  }
+
+  @Test func `two that use each other in a circle can go, and neither when one works`() {
+    let scene = Self.chain.with { $0.sockets = .connecting([(210, 200), (200, 210)]) }
+
+    #expect(canGo(scene) == [200, 210, 220, 230])
+    #expect(canGo(scene.with { $0.idle[200] = .busy(since: nil) }) == [220, 230])
+  }
+
+  @Test func `what works for others does not need them, so it is no reason to keep them`() {
+    // The browser is connected to the server, and not the other way round.
+    let scene = Self.chain.with {
+      $0.idle[200] = .idle(since: Scene.ago(minutes: 5), exactly: true)
+    }
+
+    // A server that worked five minutes ago is not idle, so it is no finding.
+    #expect(canGo(scene) == [210, 220, 230])
+  }
+
+  // MARK: Who is connected
+
+  /// A database, two processes of a browser and two programs, and who of them is connected to it.
+  static func database(_ sockets: SocketTable) -> Scene {
+    Scene(
+      processes: [
+        .make(200, path: "/opt/bin/postgres"), Scene.browser,
+        .make(71, parent: 70, path: Scene.browser.executablePath),
+        .make(300, path: "/opt/bin/one"), .make(310, path: "/opt/bin/two"),
+      ], sockets: sockets)
+  }
+
+  /// The same with one connection of which nobody knows the other end.
+  static func database(calledFromThisMac: Bool) -> Scene {
+    database(
+      SocketTable(
+        listeners: [Listener(pid: 200, port: 5432, reach: .network)],
+        connections: [
+          Connection(
+            pid: 200, localPort: 5432, remotePort: 40_000, peerIsThisMac: calledFromThisMac)
+        ]))
+  }
+
+  static let connected: [Case] = [
+    Case(
+      "two processes of one program", .inUse, "Example Browser is connected to it.",
+      in: database(.connecting([(70, 200), (71, 200)]))),
+    Case(
+      "two programs", .inUse, "one and two are connected to it.",
+      in: database(.connecting([(310, 200), (300, 200)]))),
+    Case(
+      "three programs, one of them twice", .inUse,
+      "Example Browser and 2 others are connected to it.",
+      in: database(.connecting([(300, 200), (70, 200), (310, 200), (71, 200)]))),
+    Case(
+      "somebody on this Mac who was not found", .inUse,
+      "Something on this Mac is connected to it.", in: database(calledFromThisMac: true)),
+    Case(
+      "somebody in the network", .inUse, "Something outside this Mac is connected to it.",
+      in: database(calledFromThisMac: false)),
+  ]
+
+  @Test(arguments: connected)
+  func `whoever is connected is told by name, each program once`(row: Case) {
+    let verdict = row.scene.verdict(of: row.pid)
+
+    #expect(verdict?.kind == row.kind)
+    #expect(verdict?.reason == row.reason)
+  }
+}

@@ -12,20 +12,26 @@ public struct ProcessTree: Sendable, Equatable {
 
   /// - Parameters:
   ///   - engines: The root of each engine.
-  ///   - parents: The process to hang another one below, instead of the one that started it.
+  ///   - parents: The process to hang another one below, instead of the one that started it. When
+  ///     it is gone, the other one stays where it was.
   public init(
     _ processes: [ProcessRecord], engines: Set<Int32> = [], parents: [Int32: Int32] = [:]
   ) {
-    byPID = Dictionary(processes.map { ($0.pid, $0) }, uniquingKeysWith: { first, _ in first })
+    let byPID = Dictionary(processes.map { ($0.pid, $0) }, uniquingKeysWith: { first, _ in first })
+    let parents = parents.filter { byPID[$0.value] != nil }
     var children: [Int32: [Int32]] = [:]
     for process in processes where !engines.contains(process.pid) {
       let parent = parents[process.pid] ?? process.parentPID
       if parent != process.pid { children[parent, default: []].append(process.pid) }
     }
+    self.byPID = byPID
     childrenByParent = children
     self.engines = engines
     self.parents = parents
   }
+
+  /// Every process there is, in no particular order.
+  var processes: some Collection<ProcessRecord> { byPID.values }
 
   public func process(_ pid: Int32) -> ProcessRecord? {
     byPID[pid]
@@ -37,9 +43,19 @@ public struct ProcessTree: Sendable, Equatable {
   }
 
   private func parent(of process: ProcessRecord) -> ProcessRecord? {
-    guard !engines.contains(process.pid) else { return nil }
+    engines.contains(process.pid) ? nil : starter(of: process)
+  }
+
+  /// The process that started this one, or that it was given to. An engine has one as well,
+  /// although it does not hang below it.
+  func starter(of process: ProcessRecord) -> ProcessRecord? {
     let parent = parents[process.pid] ?? process.parentPID
     return parent == process.pid ? nil : byPID[parent]
+  }
+
+  /// The process this one was given to. Nil for one that hangs below the one that started it.
+  func holder(of process: ProcessRecord) -> ProcessRecord? {
+    parents[process.pid].flatMap { byPID[$0] }
   }
 
   public func children(of pid: Int32) -> [ProcessRecord] {
@@ -60,13 +76,22 @@ public struct ProcessTree: Sendable, Equatable {
   }
 
   /// The chain of parents above `pid`, nearest first, as far as the snapshot reaches.
-  public func ancestors(of pid: Int32) -> [ProcessRecord] {
+  public func ancestors(of pid: Int32) -> [ProcessRecord] { chain(above: pid, by: parent) }
+
+  /// Who started `pid`, who started that one, and so on, nearest first. Unlike `ancestors` it goes
+  /// on above an engine: a person wants to know where something came from, even if it no longer
+  /// has anything to do with that.
+  public func starters(of pid: Int32) -> [ProcessRecord] { chain(above: pid, by: starter) }
+
+  private func chain(
+    above pid: Int32, by step: (ProcessRecord) -> ProcessRecord?
+  ) -> [ProcessRecord] {
     var result: [ProcessRecord] = []
-    var visited: Set<Int32> = [pid]
-    var next = byPID[pid].flatMap(parent)
-    while let record = next, visited.insert(record.pid).inserted {
+    var next = byPID[pid].flatMap(step)
+    // Two processes can be given to each other. Chains are short, so this is quicker than a set.
+    while let record = next, record.pid != pid, !result.contains(where: { $0.pid == record.pid }) {
       result.append(record)
-      next = parent(of: record)
+      next = step(record)
     }
     return result
   }

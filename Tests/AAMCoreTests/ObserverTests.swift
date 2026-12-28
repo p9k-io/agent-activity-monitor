@@ -21,6 +21,26 @@ private struct FixedAdapter: HarnessAdapter {
   }
 }
 
+/// Finds that some processes work for others than those that started them.
+private struct GivingAdapter: HarnessAdapter {
+  let harness = HarnessID.openCode
+  let markerNames: Set<String> = []
+  let parents: [Int32: Int32]
+
+  func sessions(in snapshot: Snapshot) -> [Session] { [] }
+
+  func read(_ snapshot: Snapshot, remembering memory: Memory) -> HarnessReading {
+    HarnessReading(sessions: [], parents: parents)
+  }
+}
+
+private struct GivingLinker: InducedLoadLinker {
+  let given: [Int32: Int32]
+
+  func inducedLoad(in snapshot: Snapshot) -> [InducedLoad] { [] }
+  func parents(in snapshot: Snapshot) -> [Int32: Int32] { given }
+}
+
 struct ObserverTests {
   let processes: [ProcessRecord] = [
     .make(100, path: "/opt/bin/claude"),
@@ -52,6 +72,22 @@ struct ObserverTests {
     #expect(inventory.session(owning: 101)?.session.id.value == "s-100")
     #expect(inventory.session(owning: 100)?.session.id.value == "s-100")
     #expect(inventory.session(owning: 300) == nil)
+  }
+
+  @Test func `what the system started for a tool hangs below that tool`() {
+    let observer = Observer(
+      source: FixedSource(processes: processes + [.make(400, path: "/opt/bin/pty")]),
+      adapters: [
+        FixedAdapter(harness: .claudeCode, rootPID: 100), GivingAdapter(parents: [400: 200]),
+      ],
+      linkers: [GivingLinker(given: [300: 101, 400: 100])])
+
+    let reading = observer.observe()
+
+    // What an adapter found counts as well, and for more.
+    #expect(reading.tree.parent(of: 300)?.pid == 101)
+    #expect(reading.tree.parent(of: 400)?.pid == 200)
+    #expect(reading.inventory.session(owning: 300)?.session.id.value == "s-100")
   }
 
   @Test func `a Session's memory is what its processes hold together, not their resident pages`()

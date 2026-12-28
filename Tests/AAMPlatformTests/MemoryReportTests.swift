@@ -26,7 +26,7 @@ struct MemoryReportTests {
   let stranger = ProcessRecord.make(
     900, path: "/usr/libexec/other", cwd: "/", rss: 90 * megabyte, footprint: 20 * megabyte)
 
-  /// In the Project of the Session. It is stale with it, but a Cleanup leaves it alone.
+  /// In the Project of the Session, and stale with it.
   let machine = ProcessRecord.make(
     710, path: "/usr/libexec/com.apple.Virtualization.VirtualMachine", rss: 2000 * megabyte,
     footprint: 1500 * megabyte, terminal: false)
@@ -84,7 +84,8 @@ struct MemoryReportTests {
   }
 
   @Test func `a finding tells what it holds beside its resident memory`() throws {
-    let findings = StalenessRules().findings(in: reading, memory: .empty, now: epoch)
+    let findings = StalenessRules().findings(
+      in: reading, memory: .empty, launch: LaunchState(readAt: epoch), now: epoch)
 
     let report = try json(StaleReport(reading, findings: findings, memory: .empty))
 
@@ -92,8 +93,8 @@ struct MemoryReportTests {
     #expect(rows.map { $0["kind"] } == [.string("forgottenInducedLoad"), .string("idleSession")])
     #expect(rows.map { $0["memoryBytes"] } == [.integer(1500 << 20), held])
     #expect(rows.map { $0["residentBytes"] } == [.integer(2000 << 20), resident])
-    // Only the Session can be cleaned up, and what it holds is what comes free.
-    #expect(report["reclaimableBytes"] == held)
+    // Both can be cleaned up, and what they hold is what comes free.
+    #expect(report["reclaimableBytes"] == .integer((1500 + 680) << 20))
   }
 
   /// What `aam report` is made of: one Session that held 300 MB at most, with 800 MB resident.
@@ -123,7 +124,8 @@ struct MemoryReportTests {
     let reading = reading
     let group = try #require(reading.inventory.session(owning: 100))
     let culprits = CulpritRanker().culprits(in: reading.inventory, usage: Usage([root.key: 60]))
-    let findings = StalenessRules().findings(in: reading, memory: .empty, now: epoch)
+    let findings = StalenessRules().findings(
+      in: reading, memory: .empty, launch: LaunchState(readAt: epoch), now: epoch)
 
     check(SessionsReport(reading).table(now: epoch), shows: [680], not: [1630])
     check(

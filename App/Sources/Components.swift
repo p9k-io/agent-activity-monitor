@@ -74,6 +74,7 @@ extension StaleFinding.Kind {
     case .ownerlessLeftover: "Ownerless leftovers"
     case .forgottenInducedLoad: "Forgotten induced load"
     case .idleDevServer: "Idle dev servers"
+    case .idleHelper: "Idle helpers"
     }
   }
 }

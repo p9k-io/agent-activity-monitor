@@ -10,54 +10,6 @@ public protocol SamplingSource: ProcessSource {
 
 extension SystemProcessSource: SamplingSource {}
 
-/// Everything one look of the Sampler found.
-public struct Sample: Sendable {
-  public let observation: Reading
-  public let usage: Usage
-  public let memory: Memory
-  /// Everything that runs, as things a person knows. In no particular order.
-  public let groups: [LoadGroup]
-  public let culprits: [TrackedCulprit]
-  public let inducedLoad: [InducedLoad]
-  public let findings: [StaleFinding]
-  /// What the whole Mac did since the look before. Nil on the first look, and when the system
-  /// does not tell.
-  public let machine: MachineLoad?
-  /// What the whole Mac did in the last ten minutes, the oldest first and `machine` last.
-  public let recent: [MachineLoad]
-  /// CPU use of the whole Mac that none of the groups accounts for, in percent of one core. Like
-  /// the two below, it is zero when nothing is known about the whole Mac.
-  public let untracedCPU: Double
-  /// The same for the memory that programs and the system hold, in bytes.
-  public let untracedMemory: Double
-  /// The same for the disk, in bytes read and written a second.
-  public let untracedDisk: Double
-  /// Nil when the Mac is not overloaded.
-  public let overload: Overload?
-
-  public init(
-    observation: Reading, usage: Usage, memory: Memory, groups: [LoadGroup],
-    culprits: [TrackedCulprit], inducedLoad: [InducedLoad], findings: [StaleFinding],
-    machine: MachineLoad?, recent: [MachineLoad], overload: Overload?
-  ) {
-    self.observation = observation
-    self.usage = usage
-    self.memory = memory
-    self.groups = groups
-    self.culprits = culprits
-    self.inducedLoad = inducedLoad
-    self.findings = findings
-    self.machine = machine
-    self.recent = recent
-    self.overload = overload
-    untracedCPU = machine?.untraced(.cpu, besides: groups) ?? 0
-    untracedMemory = machine?.untraced(.memory, besides: groups) ?? 0
-    untracedDisk = machine?.untraced(.disk, besides: groups) ?? 0
-  }
-
-  public var takenAt: Date { observation.snapshot.takenAt }
-}
-
 /// Looks at the machine again and again, measuring what each process used from one look to the
 /// next and remembering what it saw.
 ///
@@ -76,15 +28,23 @@ public actor Sampler {
     }
   }
 
+  /// What may take seconds. No look waits for it. They all go by what is known already, and what
+  /// is found out is there for the next one.
+  private enum Errand {
+    case launchItems, foreignPorts, signatures
+  }
+
+  /// How many files are read for their signatures after one look.
+  private static let filesPerLook = 20
   /// How long an ended Session, history and decided Cleanup requests are kept.
   private static let retention: TimeInterval = 30 * 24 * 3600
-  /// How long the load of the whole Mac is kept to show how it went.
-  private static let recentSpan: TimeInterval = 600
 
   private let source: any SamplingSource
   private let observer: Observer
   private let machine: (any MachineSource)?
   private let launchItems: (any LaunchItemSource)?
+  private let sockets: (any SocketSource)?
+  private let signatures: (any SignatureSource)?
   private let store: Store?
   private let ownUser: UInt32
   private let refreshOthersEvery: Int
@@ -95,29 +55,36 @@ public actor Sampler {
   private var index = AttributionIndex(memory: .empty)
   private var meter = UsageMeter(cores: ProcessInfo.processInfo.processorCount)
   private var activityWatch = ActivityWatch()
-  private var catalog = ProgramCatalog.standard
-  private var tracker = CulpritTracker()
-  private var overloads = OverloadDetector()
+  private var builder: SampleBuilder
   private var history = HistoryRecorder()
   private var ticks = 0
   /// The look before.
   private var last: Snapshot?
   /// The latest figures of the whole Mac.
   private var lastCounters: MachineCounters?
-  private var recent: [MachineLoad] = []
   /// What launchd runs, as far as it is known. Nil until launchd has given an answer.
   private(set) var launch: LaunchState?
+  /// The ports of other users, while somebody looks at them.
+  private var foreign: [ForeignListener]?
+  /// What goes on beside the looks right now.
+  private var errands: [Errand: Task<Void, Never>] = [:]
 
   /// The last minutes before a Mac freezes are the ones history is there for.
   private var historyIsDue = Recurrence(every: .seconds(60))
   /// What is remembered is only read by the command line tool and at the next start.
   private var savingIsDue = Recurrence(every: .seconds(180))
   private var pruningIsDue = Recurrence(every: .seconds(3 * 3600))
+  /// Background items hardly ever change. Whoever shows them wants to know sooner.
+  private var launchIsDue = Recurrence(every: .seconds(3600))
+  private var foreignIsDue = Recurrence(every: .seconds(30))
 
   /// - Parameters:
   ///   - machine: Where the figures of the whole Mac come from. Without it only processes are
   ///     measured.
   ///   - launchItems: Where it comes from what launchd runs.
+  ///   - sockets: Where it comes from who is connected with whom.
+  ///   - stillness: Where it comes from who keeps the Mac awake.
+  ///   - signatures: Where it comes from who signed a program.
   ///   - ownUser: The user whose processes are measured on every tick.
   ///   - refreshOthersEvery: Other users' processes are asked about on every this-many-th tick.
   public init(
@@ -125,6 +92,9 @@ public actor Sampler {
     observer: Observer,
     machine: (any MachineSource)? = nil,
     launchItems: (any LaunchItemSource)? = nil,
+    sockets: (any SocketSource)? = nil,
+    stillness: (any StillnessSource)? = nil,
+    signatures: (any SignatureSource)? = nil,
     store: Store?,
     settings: Settings = Settings(),
     ownUser: UInt32 = getuid(),
@@ -134,44 +104,57 @@ public actor Sampler {
     self.observer = observer
     self.machine = machine
     self.launchItems = launchItems
+    self.sockets = sockets
+    self.signatures = signatures
     self.store = store
     self.settings = settings
     self.ownUser = ownUser
     self.refreshOthersEvery = max(1, refreshOthersEvery)
     memory = (try? store?.loadMemory()) ?? .empty
+    builder = SampleBuilder(
+      observer: observer, sockets: sockets, stillness: stillness, signatures: signatures,
+      ownUser: ownUser)
+    builder.culpritThreshold = settings.culpritThreshold
   }
 
   /// A Sampler of this machine. By default it keeps what it remembers in the store in its
   /// usual place.
   public static func system(store: Store? = try? Store(url: Store.defaultURL)) -> Sampler {
-    let parts = SystemParts()
-    return Sampler(
+    Sampler(SystemParts(), store: store)
+  }
+
+  init(_ parts: SystemParts, store: Store?) {
+    self.init(
       source: parts.source, observer: parts.observer, machine: parts.machine,
-      launchItems: parts.launchItems, store: store)
+      launchItems: parts.launchItems, sockets: parts.sockets, stillness: parts.stillness,
+      signatures: parts.signatures, store: store)
   }
 
   /// - Parameter settings: What a person chose. The thresholds for Stale go to the store, so that
   ///   the command line tool finds the same as the app.
   public func update(_ settings: Settings) {
     self.settings = settings
+    builder.culpritThreshold = settings.culpritThreshold
     try? store?.save(settings.thresholds)
   }
 
   /// Takes one look.
-  public func tick() -> Sample {
+  public func tick(_ detail: SampleDetail = []) -> Sample {
     let refreshing = ticks % refreshOthersEvery == 0
     ticks += 1
 
     let snapshot = source.snapshot(refreshingOtherUsers: refreshing)
     let now = snapshot.takenAt
-    // Right after the processes, so that both are measured over the same time.
-    let load = measureMachine(at: now)
+    // Right after the processes, so that everything is about the same moment.
+    let load = measureMachine()
+    var facts = builder.facts(for: snapshot, detail: detail)
     // Most looks find the Sessions of the look before, and building an index takes longer than
     // the look itself.
     if index.revision != memory.sessionsRevision {
       index = AttributionIndex(memory: memory)
     }
-    let observation = observer.observe(snapshot, remembering: memory, index: index)
+    let observation = observer.observe(
+      snapshot, remembering: memory, index: index, catalog: builder.catalog)
     // Between two refreshes nothing new is known about everyone else's processes.
     let usage =
       meter.measure(snapshot) { refreshing || $0.userID == ownUser } ?? Usage([:])
@@ -197,29 +180,19 @@ public actor Sampler {
       saveHistory()
     }
 
-    let inducedLoad = observer.inducedLoad(in: snapshot)
-    catalog.learn(snapshot.processes)
-    let ranker = CulpritRanker(threshold: settings.culpritThreshold)
-    let groups = ranker.groups(
-      in: observation.inventory, usage: usage, inducedLoad: inducedLoad, memory: memory,
-      catalog: catalog)
-    if let load {
-      let programs = ranker.programs(
-        in: observation.inventory, usage: usage, inducedLoad: inducedLoad, catalog: catalog)
-      overloads.update(load, programs: programs)
+    if !detail.contains(.foreignPorts) {
+      // Outdated by the time somebody looks at them again.
+      foreign = nil
+      foreignIsDue = Recurrence(every: .seconds(30))
     }
-    return Sample(
-      observation: observation,
-      usage: usage,
-      memory: memory,
-      groups: groups,
-      culprits: tracker.track(ranker.culprits(among: groups), at: now),
-      inducedLoad: inducedLoad,
-      findings: StalenessRules(thresholds: settings.thresholds)
-        .findings(in: observation, memory: memory, now: now),
-      machine: load,
-      recent: recent,
-      overload: overloads.current)
+    facts.foreign = foreign
+    facts.launch = launch
+    let look = Look(
+      observation: observation, memory: memory, usage: usage, thresholds: settings.thresholds)
+    let (sample, needsYoungerLaunchState) = builder.sample(
+      from: look, facts: facts, load: load, detail: detail)
+    findOut(for: sample, detail: detail, needsYoungerLaunchState: needsYoungerLaunchState)
+    return sample
   }
 
   /// Remembers which processes of the user worked. The time in which the app did not run is
@@ -234,23 +207,71 @@ public actor Sampler {
     }
   }
 
-  /// Measures what the whole Mac did since its figures were read the last time, and lets go of
-  /// what is not from the last ten minutes. The clock decides that, so a night asleep leaves
-  /// nothing of the evening.
-  private func measureMachine(at now: Date) -> MachineLoad? {
-    // Below zero is what a clock that was set back since has put in the future.
-    recent.removeAll { !(0..<Self.recentSpan).contains(now.timeIntervalSince($0.takenAt)) }
+  /// Measures what the whole Mac did since its figures were read the last time.
+  private func measureMachine() -> MachineLoad? {
     guard let counters = machine?.counters() else { return nil }
-    let load = lastCounters.flatMap { MachineLoad(previous: $0, current: counters) }
-    lastCounters = counters
-    if let load { recent.append(load) }
-    return load
+    defer { lastCounters = counters }
+    return lastCounters.flatMap { MachineLoad(previous: $0, current: counters) }
+  }
+
+  // MARK: Beside the looks
+
+  /// Starts to find out what the looks after this one should know.
+  private func findOut(for sample: Sample, detail: SampleDetail, needsYoungerLaunchState: Bool) {
+    let snapshot = sample.observation.snapshot
+    let isDue = launchIsDue.now(
+      at: snapshot.awake, every: detail.contains(.launchItems) ? .seconds(30) : nil)
+    if isDue || needsYoungerLaunchState {
+      start(.launchItems) { await $0.readLaunchItems() }
+    }
+    if detail.contains(.foreignPorts), foreignIsDue.now(at: snapshot.awake) {
+      let own = Set(snapshot.pids(of: ownUser))
+      start(.foreignPorts) { await $0.readForeignPorts(besides: own) }
+    }
+    if detail.contains(.signatures) {
+      let unread = snapshot.programs.filter { sample.facts.signatures[$0] == nil }
+        .prefix(Self.filesPerLook)
+      if !unread.isEmpty { start(.signatures) { await $0.readSignatures(of: unread) } }
+    }
   }
 
   /// Asks launchd what it runs. When it gives no answer the last one stays. Without it, whatever
   /// launchd runs would look like something that was left behind.
-  func readLaunchItems() {
-    launch = launchItems?.state() ?? launch
+  func readLaunchItems() async {
+    guard let launchItems else { return }
+    launch = await Self.aside { launchItems.state() } ?? launch
+  }
+
+  private func readForeignPorts(besides own: Set<Int32>) async {
+    guard let sockets else { return }
+    foreign = await Self.aside { sockets.foreignListeners(besides: own) }
+  }
+
+  /// Whoever knows the signatures remembers them for the next look.
+  private func readSignatures(of paths: ArraySlice<String>) async {
+    guard let signatures else { return }
+    await Self.aside { for path in paths { _ = signatures.read(path) } }
+  }
+
+  /// Starts something beside the looks, unless it still goes on from an earlier one.
+  private func start(
+    _ errand: Errand, _ work: @escaping @Sendable (isolated Sampler) async -> Void
+  ) {
+    guard errands[errand] == nil else { return }
+    errands[errand] = Task(priority: .utility) {
+      await work(self)
+      errands[errand] = nil
+    }
+  }
+
+  @concurrent
+  private static func aside<Answer: Sendable>(
+    _ work: @Sendable () -> Answer
+  ) async -> Answer { work() }
+
+  /// Returns when nothing goes on beside the looks any more.
+  func settle() async {
+    while let errand = errands.values.first { await errand.value }
   }
 
   /// Writes what is remembered to the store now, as before the app quits.
@@ -285,8 +306,10 @@ private struct Recurrence {
   }
 
   /// True the first time, and then whenever the interval has passed since it last was.
-  mutating func now(at awake: Duration) -> Bool {
-    if let last, awake - last < interval { return false }
+  ///
+  /// - Parameter shorter: The interval that counts this time instead.
+  mutating func now(at awake: Duration, every shorter: Duration? = nil) -> Bool {
+    if let last, awake - last < shorter ?? interval { return false }
     last = awake
     return true
   }
