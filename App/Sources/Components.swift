@@ -58,14 +58,6 @@ extension LoadGroup {
   }
 }
 
-extension Session {
-  func lastActive(now: Date) -> String {
-    if state == .working { return "now" }
-    guard let lastActivityAt else { return "–" }
-    return "\(Format.span(from: lastActivityAt, to: now)) ago"
-  }
-}
-
 extension StaleFinding.Kind {
   /// The kind as a heading over several findings.
   var heading: String {

@@ -5,46 +5,58 @@
 
   extension WatchedMac {
     /// A made-up Mac with a store and settings of its own. Every demo begins with the same.
+    ///
+    /// `-scene` chooses what is different from an ordinary evening, see `DemoData.Name`. Each
+    /// `kill -USR1` of the demo takes the next step of the scene.
     static func demo() -> WatchedMac {
-      let scene = DemoData.scene
-      let mac = DemoMac(scene)
-      let store = store(with: scene)
-      let sampler = Sampler(
-        source: mac,
-        observer: Observer(
-          source: mac,
-          adapters: [HarnessID.openCode, .claudeCode, .codex].map {
-            DemoHarness(harness: $0, scene: scene)
-          },
-          linkers: [DemoLinker(scene: scene)], hosts: [DemoHost(scene: scene)],
-          projects: DemoProjects(), home: "/Users/demo"),
-        machine: mac, launchItems: mac, sockets: mac, stillness: mac, signatures: mac,
-        machineRights: mac, store: store)
+      let scene = DemoData.scene(chosenNames())
+      let parts = DemoParts(scene)
+      takeSteps(of: parts.mac)
       return WatchedMac(
-        sampler: sampler, store: store, storeProblem: nil, control: mac,
-        notifier: DemoNotifier(isAllowed: scene.canNotify),
-        history: HistoryModel(source: DemoHistory(), mac: DemoHistory.mac) { DemoHistory.now },
-        defaults: defaults(), loginItem: loginItem(), now: { mac.now }, thermalState: { .fair },
-        show: { _ in }, prepare: { await mac.begin(with: sampler) })
+        sampler: parts.sampler, store: parts.store, storeProblem: scene.storeProblem,
+        control: parts.mac, notifier: DemoNotifier(isAllowed: scene.canNotify),
+        history: HistoryModel(
+          source: scene.storeProblem == nil ? DemoHistory(of: scene) : nil,
+          mac: DemoHistory.mac
+        ) { DemoHistory.now },
+        defaults: defaults(for: scene), loginItem: loginItem(), now: { parts.mac.now },
+        thermalState: { scene.heat }, show: { _ in }, prepare: { await parts.begin() })
     }
 
-    /// macOS clears the folder it is in by itself.
-    private static func store(with scene: DemoScene) -> Store? {
-      let url = FileManager.default.temporaryDirectory
-        .appendingPathComponent("aam-demo-\(UUID().uuidString)/aam.sqlite")
-      let store = try? Store(url: url, upgrading: true)
-      do {
-        if let store { try scene.write(to: store) }
-      } catch {
-        print("The demo could not write down what it is about: \(error)")
+    private static func chosenNames() -> Set<DemoData.Name> {
+      let (known, unknown) = DemoData.names(
+        in: UserDefaults.standard.string(forKey: "scene") ?? "")
+      if !unknown.isEmpty {
+        DemoTerminal.say(
+          "The demo knows no scene \(unknown.map { "\"\($0)\"" }.joined(separator: ", ")). "
+            + "There are: \(DemoData.Name.allCases.map(\.rawValue).joined(separator: ", ")).")
       }
-      return store
+      return known
     }
 
-    private static func defaults() -> UserDefaults {
+    /// Whoever takes a picture of something that changes has to say when it does.
+    private static func takeSteps(of mac: DemoMac) {
+      signal(SIGUSR1, SIG_IGN)
+      let source = DispatchSource.makeSignalSource(signal: SIGUSR1, queue: .main)
+      source.setEventHandler { DemoTerminal.say(mac.takeStep()) }
+      source.resume()
+      stepSource = source
+    }
+
+    /// It listens for as long as somebody holds it.
+    private static var stepSource: (any DispatchSourceSignal)?
+
+    /// What the person has chosen. Whoever has a journal has switched the rules on some time ago.
+    private static func defaults(for scene: DemoScene) -> UserDefaults {
       let suite = "io.p9k.agent-activity-monitor.demo"
       let defaults = UserDefaults(suiteName: suite) ?? .standard
       defaults.removePersistentDomain(forName: suite)
+      var settings = AppSettings()
+      if !scene.past.journal.isEmpty {
+        settings.cleanupRules.enabled = Set(CleanupRule.allCases)
+        settings.overloadAlertEnabled = true
+      }
+      settings.save(to: defaults)
       return defaults
     }
 
@@ -66,7 +78,7 @@
     func askPermission() async -> Bool { allows }
 
     func post(_ text: String, title: String, id: String, opening section: MainSection) {
-      print("Notification \(id), opens \(section.rawValue): \(title) | \(text)")
+      DemoTerminal.say("Notification \(id), opens \(section.rawValue): \(title) | \(text)")
     }
   }
 #endif

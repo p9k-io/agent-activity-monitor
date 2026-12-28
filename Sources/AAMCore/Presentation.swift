@@ -60,8 +60,11 @@ public enum Format {
 
   private static let longest = 100 * 365 * 86_400
 
+  /// Memory in the largest unit that fits: `640 MB`. Nothing is a number as well, where macOS
+  /// would write "Zero KB".
   public static func memory(_ bytes: UInt64) -> String {
-    ByteCountFormatter.string(fromByteCount: Int64(clamping: bytes), countStyle: .memory)
+    guard bytes > 0 else { return "0 MB" }
+    return ByteCountFormatter.string(fromByteCount: Int64(clamping: bytes), countStyle: .memory)
   }
 }
 
@@ -204,9 +207,11 @@ extension Session {
   /// Why nobody can end the Session as a whole. Nil when it has a window that can be closed.
   public var cannotEndReason: String? {
     guard !ownsRoot else { return nil }
-    return isOpenInApp
-      ? "It is open in the \(id.harness.label) application. Close it there."
-      : "It has no window to close. What runs for it can be ended on its own."
+    let reason =
+      isOpenInApp
+      ? "It is open in the \(id.harness.label) app, together with other conversations."
+      : "It has no window to close."
+    return "\(reason) Its processes can be ended one by one."
   }
 
   /// What no command brings back once a Session has closed.

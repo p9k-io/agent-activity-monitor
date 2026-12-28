@@ -67,7 +67,7 @@ private struct PendingRow: View {
   }
 
   private var count: String {
-    request.targets.count == 1 ? "1 process" : "\(request.targets.count) processes"
+    Format.processes(request.targets.count)
   }
 
   private var age: String {

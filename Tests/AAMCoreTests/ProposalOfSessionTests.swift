@@ -306,10 +306,11 @@ struct ProposalOfSessionTests {
     #expect(scene.proposal(for: .session(scene.id("ses0"))) == nil)
     #expect(
       windowless(isOpenInApp: false).cannotEndReason
-        == "It has no window to close. What runs for it can be ended on its own.")
+        == "It has no window to close. Its processes can be ended one by one.")
     #expect(
       windowless(isOpenInApp: true).cannotEndReason
-        == "It is open in the OpenCode application. Close it there.")
+        == "It is open in the OpenCode app, together with other conversations. Its processes can "
+        + "be ended one by one.")
     #expect(Self.session().sessions[0].cannotEndReason == nil)
   }
 

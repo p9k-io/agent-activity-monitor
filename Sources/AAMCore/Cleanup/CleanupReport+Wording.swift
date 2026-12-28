@@ -46,7 +46,7 @@ extension CleanupReport {
       names.append(newcomer.name)
     }
     let more = names.count - Self.mostNames
-    return "\(CleanupWording.processes(count)) \(confirmed.things.count == 1 ? "it" : "they") "
+    return "\(Format.processes(count)) \(confirmed.things.count == 1 ? "it" : "they") "
       + "started meanwhile \(count == 1 ? "is" : "are") still running: "
       + names.prefix(Self.mostNames).joined(separator: ", ")
       + (more > 0 ? " and \(more) more." : ".")
@@ -70,8 +70,6 @@ extension CleanupReport.Application {
 
 /// What the sentences about a Cleanup have in common, whoever has decided it.
 enum CleanupWording {
-  static func processes(_ count: Int) -> String { count == 1 ? "1 process" : "\(count) processes" }
-
   /// - Parameters:
   ///   - things: What is gone, such as `3 leftovers`.
   ///   - exits: How many processes that were.
@@ -87,8 +85,9 @@ enum CleanupWording {
   /// What did not end, as sentences.
   static func left(running: Int, alone: Int) -> [String] {
     [
-      running == 0 ? nil : "\(processes(running)) \(running == 1 ? "is" : "are") still running.",
-      alone == 0 ? nil : "\(processes(alone)) \(alone == 1 ? "was" : "were") left alone.",
+      running == 0
+        ? nil : "\(Format.processes(running)) \(running == 1 ? "is" : "are") still running.",
+      alone == 0 ? nil : "\(Format.processes(alone)) \(alone == 1 ? "was" : "were") left alone.",
     ].compactMap(\.self)
   }
 }
@@ -98,9 +97,9 @@ extension CleanupRequest.Outcome {
   fileprivate var exits: String {
     let force = endedByForce == 1 ? "was ended by force" : "were ended by force"
     return switch (ended, endedByForce) {
-    case (_, 0): "\(CleanupWording.processes(ended)) exited"
-    case (0, _): "\(CleanupWording.processes(endedByForce)) \(force)"
-    default: "\(CleanupWording.processes(ended)) exited, \(endedByForce) \(force)"
+    case (_, 0): "\(Format.processes(ended)) exited"
+    case (0, _): "\(Format.processes(endedByForce)) \(force)"
+    default: "\(Format.processes(ended)) exited, \(endedByForce) \(force)"
     }
   }
 }

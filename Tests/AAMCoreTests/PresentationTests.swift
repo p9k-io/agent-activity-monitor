@@ -33,6 +33,10 @@ struct PresentationTests {
     #expect(Format.cpu(0, locale: Locale(identifier: "en_US")) == "0.0 %")
   }
 
+  @Test func `memory nobody holds is a number like all others`() {
+    #expect(Format.memory(0) == "0 MB")
+  }
+
   @Test func `every reason reads as a sentence fragment a person can act on`() {
     let now = epoch.addingTimeInterval(3 * 3600)
     let session = SessionID(harness: .claudeCode, value: "s1")

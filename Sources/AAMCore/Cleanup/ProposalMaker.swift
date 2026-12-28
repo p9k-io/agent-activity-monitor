@@ -73,7 +73,7 @@ struct ProposalMaker {
       return proposal(draft)
     }
     let count = chosen.parts.isEmpty ? running.count : chosen.parts.count
-    let what = count == 1 ? "\"\(look.names.program(of: first).name)\"" : "\(count) processes"
+    let what = count == 1 ? "\"\(look.names.program(of: first).name)\"" : Format.processes(count)
     let projects = chosen.parts.flatMap(\.tops).compactMap { look.belonging(of: $0).project }
     return proposal(
       ProposalDraft(

@@ -1,6 +1,7 @@
 #if DEBUG
   import AAMCore
   import Foundation
+  import Synchronization
 
   /// A made-up month of the Mac in `DemoData`, by the minute: working days with peaks, nights in
   /// which it slept, quiet weekends, a few starts and three overloads. In the last 24 hours it was
@@ -8,7 +9,7 @@
   ///
   /// It is the same whenever the app is started, with the days counted back from then. It answers
   /// as the store does: after three days nobody can tell the minutes of an hour any more.
-  nonisolated struct DemoHistory: HistorySource {
+  nonisolated final class DemoHistory: HistorySource {
     /// The last time it was 18:47. By then a day has brought all there is to tell about it, so the
     /// demo is the same at any time of the day.
     static let now: Date =
@@ -20,82 +21,66 @@
       Calendar.current.startOfDay(for: now) + (Double(DemoDay.lastStart) + 0.3) * 60
     static let mac = MachineSize(cores: 12, memory: 24 << 30)
 
+    private let scene: DemoScene
+    private let made = Mutex<DemoMonth?>(nil)
+
+    /// - Parameter scene: What it goes over into.
+    init(of scene: DemoScene) { self.scene = scene }
+
     /// Made when somebody asks for it first, which is not on the main thread.
-    private static let month = DemoMonth(until: now)
+    private var month: DemoMonth {
+      made.withLock { month in
+        if let month { return month }
+        let ending = DemoEnding(of: scene)
+        let new =
+          scene.isRecorded
+          ? DemoMonth(until: Self.now, endingWith: ending) : DemoMonth(endingWith: ending)
+        month = new
+        return new
+      }
+    }
 
     func loadHistory(of period: DateInterval, mostSteps: Int) throws -> LoadHistory {
       LoadHistory(
-        of: period, minutes: Self.month.minutes.filter { $0.isIn(period) },
-        starts: Self.month.starts.filter(period.contains), mostSteps: mostSteps)
+        of: period, minutes: month.minutes.filter { $0.isIn(period) },
+        starts: month.starts.filter(period.contains), mostSteps: mostSteps)
     }
 
     func programReport(for period: DateInterval) throws -> ProgramReport {
       let hour = 3600.0
-      let border = Self.month.firstMinuteOfPrograms
+      let month = month
+      let border = month.firstMinuteOfPrograms
       func full(_ moment: Date, _ rule: FloatingPointRoundingRule) -> Date {
         guard moment < border else { return moment }
         let hours = (moment.timeIntervalSinceReferenceDate / hour).rounded(rule)
         return Date(timeIntervalSinceReferenceDate: hours * hour)
       }
       let known = DateInterval(start: full(period.start, .down), end: full(period.end, .up))
-      let minutes = Self.month.minutes.filter { $0.isIn(known) }
+      let minutes = month.minutes.filter { $0.isIn(known) }
       guard let first = minutes.first, let last = minutes.last else {
         return ProgramReport(period: nil, programs: [])
       }
       return ProgramReport(
         period: DateInterval(
           start: full(first.start, .down), end: full(last.start.addingTimeInterval(60), .up)),
-        programs: DemoMonth.programs(in: minutes))
+        programs: month.programs(in: minutes))
     }
 
     func lastMinute(before moment: Date) throws -> Date? {
-      Self.month.minutes.last { $0.start.addingTimeInterval(60) <= moment }?.start
+      month.minutes.last { $0.start.addingTimeInterval(60) <= moment }?.start
     }
 
     func overloads(touching period: DateInterval) throws -> [LoadHistory.OverloadedTime] {
       LoadHistory.overloads(
-        in: Self.month.minutes.filter { !$0.overload.isEmpty }, touching: period)
+        in: month.minutes.filter { !$0.overload.isEmpty }, touching: period)
     }
 
     /// The CPU time of the Sessions in `DemoData`. It is what the programs used that ran for them.
     func usageReport(since start: Date) throws -> UsageReport {
       let period = DateInterval(start: start, end: max(start, Self.now))
       let programs = try programReport(for: period).programs
-      let storefront = Project(root: "/Users/demo/work/storefront")
-      let api = Project(root: "/Users/demo/work/api")
-      let checkout = SessionID(harness: .claudeCode, value: "demo-checkout")
-      let flaky = SessionID(harness: .codex, value: "demo-flaky")
-      let limiter = SessionID(harness: .claudeCode, value: "demo-limiter")
-      func total(
-        _ project: Project, _ session: SessionID?, _ kind: ProcessKind, _ part: Double,
-        of names: String...
-      ) -> UsageTotal {
-        let used = programs.filter { names.contains($0.program) }.reduce(0) { $0 + $1.cpuSeconds }
-        return UsageTotal(project: project, session: session, kind: kind, cpuSeconds: used * part)
-      }
-      // As in `DemoData`, twice as much is resident as is held.
-      func peak(_ project: Project, _ session: SessionID?, megabytes: UInt64) -> UsagePeak {
-        let held = megabytes * 1_048_576
-        return UsagePeak(
-          project: project, session: session, residentBytes: 2 * held, memoryBytes: held)
-      }
-      let totals = [
-        total(storefront, checkout, .testRunner, 0.75, of: "vitest"),
-        total(storefront, checkout, .harness, 0.6, of: "Claude Code"),
-        total(storefront, checkout, .devServer, 1, of: "vite", "esbuild"),
-        total(storefront, flaky, .testRunner, 0.25, of: "vitest"),
-        total(storefront, flaky, .harness, 1, of: "Codex"),
-        total(api, limiter, .harness, 0.4, of: "Claude Code"),
-        total(api, limiter, .mcpServer, 1, of: "MCP server"),
-        total(api, nil, .devServer, 1, of: "node"),
-      ]
-      return UsageReport(
-        totals: totals.filter { $0.cpuSeconds > 0 },
-        peaks: [
-          peak(storefront, checkout, megabytes: 1_900), peak(storefront, flaky, megabytes: 620),
-          peak(api, limiter, megabytes: 540), peak(api, nil, megabytes: 210),
-        ],
-        titles: [checkout: "Checkout redesign", flaky: "Fix flaky tests", limiter: "Rate limiter"])
+      let used = Dictionary(programs.map { ($0.program, $0.cpuSeconds) }, uniquingKeysWith: +)
+      return DemoData.usage(of: used)
     }
   }
 
@@ -112,8 +97,16 @@
     private(set) var starts: [Date] = []
     /// Programs from before this full hour are known by the hour only.
     let firstMinuteOfPrograms: Date
+    private let ending: DemoEnding
 
-    init(until now: Date) {
+    /// One in which nothing was recorded.
+    init(endingWith ending: DemoEnding) {
+      firstMinuteOfPrograms = .distantPast
+      self.ending = ending
+    }
+
+    init(until now: Date, endingWith ending: DemoEnding) {
+      self.ending = ending
       let calendar = Calendar.current
       let border = now.addingTimeInterval(-3 * 86_400).timeIntervalSinceReferenceDate / 3600
       firstMinuteOfPrograms = Date(timeIntervalSinceReferenceDate: border.rounded(.down) * 3600)
@@ -146,8 +139,8 @@
         for minute in 0..<(number == 0 ? 2 * 1440 : 1440) {
           let start = midnight.addingTimeInterval(Double(minute) * 60)
           guard start >= earliest, start.addingTimeInterval(60) <= now else { continue }
-          if let known = day.minute(minute, at: start, untilNow: now.timeIntervalSince(start) / 60)
-          {
+          let untilNow = now.timeIntervalSince(start) / 60
+          if let known = day.minute(minute, at: start, untilNow: untilNow, ending: ending) {
             minutes.append(known)
           }
         }
@@ -156,7 +149,8 @@
 
     // MARK: Programs
 
-    /// The programs of `DemoData` and the two rests, with the part each has in what the Mac uses.
+    /// What a program uses on an ordinary day. CPU and disk are parts of what the Mac does, the
+    /// memory is in gigabytes.
     private struct Part {
       let program: String
       let cpu: Double
@@ -167,58 +161,101 @@
     }
 
     private static let parts = [
-      Part(program: "vitest", cpu: 20, memory: 1.1, disk: 9, overload: (5, 5)),
-      Part(program: "Simulator", cpu: 17, memory: 1.9, disk: 2, overload: (1, 4)),
-      Part(program: "Docker Desktop", cpu: 11, memory: 2.1, disk: 15),
-      Part(program: "Example Terminal", cpu: 12, memory: 0.8, disk: 1),
-      Part(program: "Spotlight", cpu: 9, memory: 0.2, disk: 12, overload: (2, 1)),
-      Part(program: "Gradle daemon", cpu: 8, memory: 0.9, disk: 10, overload: (4, 1.5)),
-      Part(program: "Claude Code", cpu: 6, memory: 0.8, disk: 2),
-      Part(program: "vite", cpu: 4, memory: 0.25, disk: 3),
-      Part(program: "esbuild", cpu: 3, memory: 0.05, disk: 4, overload: (2, 1)),
-      Part(program: "node", cpu: 2, memory: 0.2, disk: 1),
+      Part(program: "vitest", cpu: 20, memory: 0.9, disk: 9, overload: (5, 5)),
+      Part(program: "Simulator", cpu: 13, memory: 1.1, disk: 2, overload: (1, 4)),
+      Part(program: "Docker Desktop", cpu: 11, memory: 1.8, disk: 15),
+      Part(program: "Spotlight", cpu: 9, memory: 0.2, disk: 0, overload: (2, 1)),
+      Part(program: "Python", cpu: 9, memory: 1.2, disk: 4),
+      Part(program: "Brave Browser", cpu: 8, memory: 1.8, disk: 3),
+      Part(program: "Gradle daemon", cpu: 8, memory: 1.1, disk: 10, overload: (4, 1.5)),
+      Part(program: "OpenCode", cpu: 5, memory: 1.5, disk: 3),
+      Part(program: "Claude Code", cpu: 4, memory: 0.8, disk: 2),
+      Part(program: "Example Terminal", cpu: 4, memory: 0.6, disk: 0.5),
+      Part(program: "vite", cpu: 3, memory: 0.5, disk: 3),
+      Part(program: "Next.js", cpu: 3, memory: 0.9, disk: 4),
+      Part(program: "Headless Chrome", cpu: 3, memory: 0.3, disk: 1),
+      Part(program: "node", cpu: 2.5, memory: 0.3, disk: 3),
+      Part(program: "WindowServer", cpu: 2.5, memory: 0.4, disk: 0),
+      Part(program: "esbuild", cpu: 2, memory: 0.05, disk: 4, overload: (2, 1)),
       Part(program: "Codex", cpu: 1.5, memory: 0.35, disk: 1),
-      Part(program: "MCP server", cpu: 0.5, memory: 0.25, disk: 0.1),
+      Part(program: "tsserver", cpu: 1.5, memory: 0.35, disk: 1),
+      Part(program: "Jupyter", cpu: 0.8, memory: 0.4, disk: 0.3),
+      Part(program: "MCP server", cpu: 0.4, memory: 0.4, disk: 0.1),
       Part(program: "Redis", cpu: 0.2, memory: 0.02, disk: 0.4),
-      Part(program: ProgramTotal.others, cpu: 4, memory: 0.9, disk: 3),
+      // It is there only in the scene that is about it.
+      Part(program: "Unity", cpu: 0, memory: 0, disk: 0),
+      Part(program: ProgramTotal.others, cpu: 3, memory: 1.3, disk: 3),
       Part(program: ProgramTotal.untraced, cpu: 5, memory: 0, disk: 7),
     ]
 
-    /// What no program holds: the system itself.
-    private static let heldBySystem = 4.5 * 1_073_741_824
-
     /// What each program used in some minutes. Together it is what the Mac used in them.
-    static func programs(in minutes: [MachineMinute]) -> [ProgramTotal] {
-      var cpu = [Double](repeating: 0, count: parts.count)
-      var (memory, read, written) = (cpu, cpu, cpu)
+    func programs(in minutes: [MachineMinute]) -> [ProgramTotal] {
+      let ends = [ending.before, ending.now].map(Self.shares)
+      var sums = Self.parts.map { _ in (cpu: 0.0, memory: 0.0, read: 0.0, written: 0.0) }
       for minute in minutes {
-        let time = minute.start.timeIntervalSinceReferenceDate / 60
-        let causes = (minute.overload.contains(.cpu), minute.overload.contains(.memory))
-        // Nobody works all the time, and each has a rhythm of its own.
-        let shares = parts.enumerated().map { index, part in
-          let rhythm = 1 + 0.85 * sin(time / (23 + 7 * Double(index)) + Double(index * index))
-          return (
-            cpu: part.cpu * (causes.0 ? part.overload.cpu : rhythm), disk: part.disk * rhythm,
-            memory: part.memory * (causes.1 ? part.overload.memory : 0.8 + 0.2 * rhythm)
-          )
-        }
-        let all = shares.reduce((cpu: 0.0, disk: 0.0, memory: 0.0)) {
-          ($0.cpu + $1.cpu, $0.disk + $1.disk, $0.memory + $1.memory)
-        }
+        let untilNow = DemoHistory.now.timeIntervalSince(minute.start) / 60
+        let isOver = ending.isOverloaded(untilNow)
+        // Towards now everybody comes to what they use at this moment.
+        let part = isOver ? 1 : DemoDay.part(ofNow: untilNow)
+        let usual = part == 1 ? ends[1] : Self.usualShares(in: minute)
+        let end = isOver ? ends[1] : ends[0]
         let used = minute.cpuPercent / 100 * Double(DemoHistory.mac.cores) * 60
-        let held = max(0, Double(minute.memoryUsed) - heldBySystem)
-        for (index, share) in shares.enumerated() {
-          cpu[index] += share.cpu / all.cpu * used
-          memory[index] = max(memory[index], share.memory / all.memory * held)
-          read[index] += share.disk / all.disk * Double(minute.bytesRead)
-          written[index] += share.disk / all.disk * Double(minute.bytesWritten)
+        // Programs hold what is compressed or on the disk as well, and macOS holds the rest.
+        let saved =
+          0.8 * Double(minute.swapUsed) * (1 - part) + ending.moment(untilNow).saved * part
+        let held = max(0, Double(minute.memoryUsed) + saved - Self.system)
+        for index in sums.indices {
+          let share = usual[index] * (1 - part) + end[index] * part
+          sums[index].cpu += share.cpu * used
+          sums[index].memory = max(sums[index].memory, share.memory * held)
+          sums[index].read += share.disk * Double(minute.bytesRead)
+          sums[index].written += share.disk * Double(minute.bytesWritten)
         }
       }
-      return parts.indices.map { index in
-        ProgramTotal(
-          program: parts[index].program, cpuSeconds: cpu[index],
-          peakMemoryBytes: UInt64(memory[index]), bytesRead: UInt64(read[index]),
-          bytesWritten: UInt64(written[index]))
+      return zip(Self.parts, sums).map { part, sum in
+        let isRest = part.program == ProgramTotal.untraced && !minutes.isEmpty
+        return ProgramTotal(
+          program: part.program, cpuSeconds: sum.cpu,
+          peakMemoryBytes: UInt64(isRest ? Self.system : sum.memory), bytesRead: UInt64(sum.read),
+          bytesWritten: UInt64(sum.written))
+      }
+    }
+
+    private static let system = DemoMemory().system
+
+    /// The part each program has in a minute that is long gone.
+    private static func usualShares(in minute: MachineMinute) -> [DemoEnding.Use] {
+      let time = minute.start.timeIntervalSinceReferenceDate / 60
+      let causes = (minute.overload.contains(.cpu), minute.overload.contains(.memory))
+      return shares(
+        parts.enumerated().map { index, part in
+          // Nobody works all the time, and each has a rhythm of its own.
+          let rhythm = 1 + 0.85 * sin(time / (23 + 7 * Double(index)) + Double(index * index))
+          return DemoEnding.Use(
+            cpu: part.cpu * (causes.0 ? part.overload.cpu : rhythm),
+            memory: part.memory * (causes.1 ? part.overload.memory : 0.8 + 0.2 * rhythm),
+            disk: part.disk * rhythm)
+        })
+    }
+
+    /// The part each program has in what goes on at a moment of the scene.
+    private static func shares(at moment: DemoEnding.Moment) -> [DemoEnding.Use] {
+      let known = Set(parts.map(\.program))
+      let others = moment.programs.filter { !known.contains($0.key) }.values
+      return shares(
+        parts.map {
+          $0.program == ProgramTotal.others
+            ? others.reduce(DemoEnding.Use(), +) : moment.programs[$0.program] ?? DemoEnding.Use()
+        })
+    }
+
+    /// Makes parts of a whole out of what each uses.
+    private static func shares(_ uses: [DemoEnding.Use]) -> [DemoEnding.Use] {
+      let all = uses.reduce(DemoEnding.Use(), +)
+      return uses.map {
+        DemoEnding.Use(
+          cpu: $0.cpu / max(1e-9, all.cpu), memory: $0.memory / max(1e-9, all.memory),
+          disk: $0.disk / max(1e-9, all.disk))
       }
     }
   }
@@ -289,44 +326,53 @@
       return from.percent + part * (to.percent - from.percent)
     }
 
+    /// How far the last minutes have come to what `DemoData` shows at this moment, up to 1.
+    static func part(ofNow untilNow: Double) -> Double { max(0, 1 - untilNow / 45) }
+
     /// What was recorded in a minute of the day. Nil while the Mac slept.
     ///
-    /// - Parameter untilNow: How many minutes ago it was. Towards now everything comes to what
-    ///   `DemoData` shows at this moment.
-    func minute(_ minute: Int, at start: Date, untilNow: Double) -> MachineMinute? {
+    /// - Parameter untilNow: How many minutes ago it was.
+    func minute(
+      _ minute: Int, at start: Date, untilNow: Double, ending: DemoEnding
+    ) -> MachineMinute? {
       guard let run = awake.first(where: { $0.contains(minute) }) else { return nil }
       let time = Double(minute)
       let gigabyte = 1_073_741_824.0
       func wave(_ length: Double, _ phase: Int) -> Double {
         sin(time / length + Double(number * phase))
       }
+      let isOver = ending.isOverloaded(untilNow)
+      let end = ending.moment(untilNow)
       func towards(_ value: Double, from usual: Double) -> Double {
-        let part = max(0, 1 - untilNow / 45)
-        return usual + part * (value - usual)
+        isOver ? value : usual + Self.part(ofNow: untilNow) * (value - usual)
       }
-      let cause = overloads.first { $0.minutes.contains(minute) }?.cause
+      let cause =
+        isOver
+        ? ending.overload?.cause : overloads.first { $0.minutes.contains(minute) }?.cause
 
       // No two days are alike: each begins a little earlier or later and is a little rougher.
       let shift = number == 0 ? 0 : 25 * sin(Double(number) * 2.4)
       let rough = 1 + 0.09 * wave(5.3, 3) + 0.05 * wave(2.1, 5)
       let busy = min(91, max(2, Self.usual(time + shift) * strength * rough))
-      let cpu = cause == .cpu ? 95 + 2 * wave(1.3, 1) : towards(82, from: busy)
+      let cpu = cause == .cpu ? 95 + 2 * wave(1.3, 1) : towards(end.cpu, from: busy)
 
       // Memory fills up over a day. Before the Mac froze it filled up faster and faster.
       let hours = Double(minute - run.lowerBound) / 60
       let freeze = number == 2 && minute < 992 ? max(0, 1 - Double(992 - minute) / 50) : 0
-      let usually = 8.4 + 0.28 * min(hours, 9) + 0.03 * busy + 0.3 * wave(31, 2)
-      let used = towards(11, from: usually + freeze * (23.7 - usually))
+      let usually = 11.2 + 0.42 * min(hours, 9) + 0.03 * busy + 0.3 * wave(31, 2)
+      let used = towards(end.memory / gigabyte, from: usually + freeze * (23.7 - usually))
       let pressure: MemoryPressure =
-        cause == .memory ? .critical : freeze > 0.4 ? .warning : .normal
+        isOver ? end.pressure : cause == .memory ? .critical : freeze > 0.4 ? .warning : .normal
 
-      let moved = towards(22, from: 0.3 + 3.2 * pow(busy / 100, 2) + build(at: minute)) * 60e6
+      let usualMove = 0.3 + 3.2 * pow(busy / 100, 2) + build(at: minute)
+      let moved = towards(end.moved / 1e6, from: usualMove) * 60e6
       let read = 0.28 + 0.12 * wave(17, 4)
       return MachineMinute(
         start: start, cpuPercent: cpu,
         peakCPUPercent: cause == .cpu ? cpu + 1.5 : min(100, cpu + 4 + 3 * abs(wave(3.7, 2))),
         memoryUsed: UInt64(used * gigabyte),
-        swapUsed: UInt64((1.2 + 5.2 * freeze) * gigabyte), pressure: pressure,
+        swapUsed: UInt64(towards(end.swap / gigabyte, from: 0.4 + 6 * freeze) * gigabyte),
+        pressure: pressure,
         bytesRead: UInt64(moved * read), bytesWritten: UInt64(moved * (1 - read)),
         overload: cause.map { [$0] } ?? [])
     }

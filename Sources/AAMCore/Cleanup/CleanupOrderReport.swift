@@ -99,7 +99,7 @@ public struct CleanupOrderReport: Sendable, Equatable {
       [
         CleanupWording.gone(
           gone.map { $0.rule.name(of: $0.things) }.joined(separator: " and "),
-          CleanupWording.processes(outcome.ended), held: held,
+          Format.processes(outcome.ended), held: held,
           isOne: things == 1 && parts.allSatisfy(\.isWhole), isSingular: things == 1)
       ] + CleanupWording.left(running: outcome.survived, alone: outcome.refused)
     return sentences.joined(separator: " ")
