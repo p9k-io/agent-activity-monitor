@@ -31,7 +31,7 @@ A native macOS app, a command line tool (`aam`) and an MCP server that show whic
 
 ## Rules
 
-- **Only the app terminates processes** ([ADR 0001](docs/adr/0001-only-the-app-terminates-processes.md)). The command line tool and the MCP server read and file Cleanup requests. Nothing else. `scripts/check-boundaries.sh` enforces it.
+- **Only the app acts on processes** ([ADR 0001](docs/adr/0001-only-the-app-terminates-processes.md)). The command line tool and the MCP server read and file Cleanup requests. Nothing else. `scripts/check-boundaries.sh` enforces it.
 - **Tests never signal a process they did not start themselves.** No test may touch a real Session.
 - **Never confirm a Cleanup of something real while checking the app.** Look at Cleanup dialogs in demo mode. To check a Cleanup end to end, start `aam-test-helper`, file a request for it against a scratch store (`AAM_STORE`), and confirm only after reading that the dialog lists nothing but that helper. Address buttons by their accessibility identifier, never by position.
 - **A build you try out never opens the store of the installed app.** A newer version changes its tables, and from then on the installed app saves nothing. A debug build has a store and settings of its own; start a release build with `AAM_STORE` set to a scratch file.
