@@ -181,10 +181,11 @@ enum MCPTools {
       guard !pids.isEmpty, pids.count == arguments["pids"]?.array?.count else {
         throw Failure(description: "pids must be a list of process identifiers.")
       }
-      let store = try Store.open()
-      let reading = Monitor(store: store).look().observation
-      let filed = try CleanupRequestFiler(store: store).file(
-        pids: pids, reason: arguments["reason"]?.string ?? "", in: reading)
+      let filed = try Store.ask { store in
+        let reading = Monitor(store: store).look().observation
+        return try CleanupRequestFiler(store: store).file(
+          pids: pids, reason: arguments["reason"]?.string ?? "", in: reading)
+      }
       return try jsonText(RequestRow(filed.request, refused: filed.refused))
     },
     MCPTool(
@@ -202,7 +203,8 @@ enum MCPTools {
       guard let id = arguments["id"]?.string else {
         throw Failure(description: "id must be the identifier of a Cleanup request.")
       }
-      guard let request = try Store.open().requests().first(where: { $0.id == id }) else {
+      let requests = try Store.ask { try $0.requests() }
+      guard let request = requests.first(where: { $0.id == id }) else {
         throw Failure(description: "There is no Cleanup request \(id).")
       }
       return try jsonText(RequestRow(request, refused: []))

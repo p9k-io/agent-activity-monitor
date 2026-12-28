@@ -48,7 +48,7 @@ struct Report: ParsableCommand {
 
   private func read<Answer>(_ question: (Store) throws -> Answer) throws -> Answer {
     do {
-      return try question(Store.open())
+      return try Store.ask(question)
     } catch {
       throw failure("\(error)")
     }

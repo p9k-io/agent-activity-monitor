@@ -20,6 +20,17 @@ extension Store {
       throw StoreUnusable(error)
     }
   }
+
+  /// Opens the store of this build and asks it something. SQLite tells what is wrong with a store
+  /// that turns out to be damaged only then, but not with which one.
+  static func ask<Answer>(_ question: (Store) throws -> Answer) throws -> Answer {
+    let store = try open()
+    do {
+      return try question(store)
+    } catch let error as StoreError {
+      throw StoreUnusable(error)
+    }
+  }
 }
 
 extension Monitor {

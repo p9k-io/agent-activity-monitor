@@ -24,9 +24,10 @@ struct RequestCleanup: ParsableCommand {
   func run() throws {
     let filed: (request: CleanupRequest, refused: [CleanupPlan.Refusal])
     do {
-      let store = try Store.open()
-      let reading = Monitor(store: store).look().observation
-      filed = try CleanupRequestFiler(store: store).file(pids: pids, reason: reason, in: reading)
+      filed = try Store.ask { store in
+        let reading = Monitor(store: store).look().observation
+        return try CleanupRequestFiler(store: store).file(pids: pids, reason: reason, in: reading)
+      }
     } catch {
       throw failure("\(error)")
     }
@@ -53,7 +54,7 @@ struct Requests: ParsableCommand {
   func run() throws {
     let requests: [CleanupRequest]
     do {
-      requests = try Store.open().requests()
+      requests = try Store.ask { try $0.requests() }
     } catch {
       throw failure("\(error)")
     }
