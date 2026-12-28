@@ -118,8 +118,39 @@ final class LookIndex {
 
   // MARK: Several processes
 
+  /// What processes that would end together did lately, as far as it speaks against that.
   func work(of processes: [ProcessRecord]) -> RecentWork {
-    RecentWork(processes.lazy.map { self.memory.idleTime(of: $0.key, now: self.now) }, now: now)
+    RecentWork(
+      workers(among: processes).lazy.map { self.memory.idleTime(of: $0.key, now: self.now) },
+      now: now)
+  }
+
+  /// Of processes that would end together, those whose work speaks against it.
+  ///
+  /// A window can have a server of its own. That keeps up with what the servers of all other
+  /// windows write, so it does something whenever somebody works in one of those. Whether it works
+  /// for its own Session, the state of that tells, and nobody else misses it once its window is
+  /// gone.
+  func workers(among processes: [ProcessRecord]) -> [ProcessRecord] {
+    guard processes.count > 1 else { return processes }
+    return processes.filter { process in
+      guard let session = places[process.pid]?.session, Self.restingStates.contains(session.state),
+        isOwnServer(process, of: session)
+      else { return true }
+      return !tree.ancestors(of: process.pid).contains { above in
+        session.windows.contains(above.key) && processes.contains { $0.key == above.key }
+      }
+    }
+  }
+
+  /// In these a Session is known not to work.
+  private static let restingStates: Set<SessionState> = [.idle, .waiting, .background]
+
+  /// Whether a process is the server that a window of a Session has for itself.
+  func isOwnServer(_ process: ProcessRecord, of session: Session) -> Bool {
+    guard places[process.pid]?.attributed.evidence == .tree else { return false }
+    let program = names.program(of: process)
+    return program.name == session.id.harness.label && program.part == "server"
   }
 
   func clients(of pids: Set<Int32>) -> Clients {

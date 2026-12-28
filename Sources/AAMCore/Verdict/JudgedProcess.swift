@@ -70,6 +70,7 @@ final class JudgedProcess {
     if let session = place?.session, session.root == process.key {
       sentences.append("The Session closes.")
       if session.resumeCommand != nil { sentences.append("Its Resume command reopens it.") }
+      sentences.append(Session.lostWhenClosed)
     }
     if sessionsBelow.count == 1 {
       sentences.append(

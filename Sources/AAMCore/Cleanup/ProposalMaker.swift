@@ -172,10 +172,17 @@ struct ProposalMaker {
       .map { CleanupPlan.Refusal(process: $0, reason: .sharedEngine) }
   }
 
-  /// Those that hang below none of the others.
+  /// Those that none of the others takes along. What hangs below one that has to stay is not taken
+  /// along by whoever is above that.
   private func tops(of processes: [ProcessRecord]) -> [ProcessRecord] {
-    processes.filter { process in
-      !look.tree.ancestors(of: process.pid).contains(where: processes.contains)
+    let keys = Set(processes.map(\.key))
+    return processes.filter { process in
+      !look.tree.ancestors(of: process.pid).contains { above in
+        keys.contains(above.key)
+          && look.planner.plan(for: [above.key], in: look.tree).ending.contains {
+            $0.key == process.key
+          }
+      }
     }
   }
 

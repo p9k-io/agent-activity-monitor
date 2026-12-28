@@ -36,9 +36,11 @@ struct ProposalCautions {
 
   /// Whom it disturbs. An engine always works for somebody and has clients, so for that it is one
   /// sentence about all of them: whoever agrees to that agrees whatever they do in the meantime.
+  /// When nobody is known who needs it, its work is all there is to tell.
   private var disturbed: [Caution] {
     if let (engine, endsWithTools) = draft.engine {
-      return serves(engine, endingTools: endsWithTools) + ofGuests
+      let served = serves(engine, endingTools: endsWithTools)
+      return (served.isEmpty ? draft.parts.compactMap(doing) : served) + ofGuests
     }
     return ofEndingSessions + ofLostWindows + draft.parts.compactMap(doing) + clients
       + olderCopies + ofOthers + ofSessionsThatGoOn + ofEngines
@@ -70,7 +72,7 @@ struct ProposalCautions {
   /// What of it counts for what it does. A Session that ends in the middle of its work says so
   /// itself.
   private func workers(in part: ProposalDraft.Part) -> [ProcessRecord] {
-    part.members.filter { process in
+    look.workers(among: part.members).filter { process in
       !sessions.closing.contains { group in
         [.working, .background].contains(group.session.state)
           && look.place(of: process)?.session?.id == group.id

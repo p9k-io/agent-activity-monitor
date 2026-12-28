@@ -10,7 +10,9 @@ struct VerdictDetailsTests {
 
   // MARK: What is lost
 
-  static let closes = "The Session closes. Its Resume command reopens it."
+  /// No command brings back what a person has begun to write.
+  static let unsent = "What was typed there and not sent may be lost."
+  static let closes = "The Session closes. Its Resume command reopens it. " + unsent
 
   @Test func `closing a Session says how to get it back, when there is a way`() {
     let scene = Scene.session(.idle, active: 2, Rules.importJob)
@@ -19,7 +21,7 @@ struct VerdictDetailsTests {
     // Without this one the Session goes on.
     #expect(scene.verdict(of: 200)?.lost == nil)
     let another = scene.with { $0.sessions = [.make("a", root: Scene.window)] }
-    #expect(another.verdict(of: 100)?.lost == "The Session closes.")
+    #expect(another.verdict(of: 100)?.lost == "The Session closes. " + Self.unsent)
   }
 
   @Test func `every process of an Idle session says what becomes of the Session`() {
@@ -58,7 +60,7 @@ struct VerdictDetailsTests {
   @Test func `a Session with a second window of its own in it closes once`() {
     let scene = Rules.secondWindow(.make(300, parent: 100, path: "/opt/bin/claude"))
 
-    #expect(scene.verdict(of: 100)?.lost == "The Session closes.")
+    #expect(scene.verdict(of: 100)?.lost == "The Session closes. " + Self.unsent)
     // It goes on in the first one.
     #expect(scene.verdict(of: 300)?.lost?.contains("closes") == false)
   }

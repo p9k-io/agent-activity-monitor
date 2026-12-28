@@ -146,6 +146,9 @@ struct CleanupSheet: View {
           }
         }
         .frame(height: min(112, CGFloat(proposal.resume.count) * 28))
+        Text(Session.lostWhenClosed)
+          .font(.caption)
+          .foregroundStyle(.secondary)
       }
     }
   }

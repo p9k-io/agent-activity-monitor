@@ -19,6 +19,7 @@ struct CleanupInvariantTests {
     var sessions = 0
     var changed = 0
     var leftOver = 0
+    var working = 0
   }
 
   /// One Mac when a dialog is made, and the same when a person says yes.
@@ -130,6 +131,17 @@ struct CleanupInvariantTests {
         || shown.keys.contains { $0.hasPrefix("serves:") }
     }
 
+    /// Whether a process works only to keep up with the servers of other windows, while its own
+    /// Session is known to rest and its window goes as well.
+    func keepsUp(_ spec: RandomMac.Spec, among ending: Set<ProcessRecord.Key>) -> Bool {
+      guard spec.isOwnServer else { return false }
+      let above = Set(ancestors(of: spec).map(\.key)).intersection(ending)
+      return now.sessions.contains {
+        [.idle, .waiting, .background].contains($0.state) && $0.id.harness == .openCode
+          && !above.isDisjoint(with: $0.openWindows)
+      }
+    }
+
     // MARK: What may go
 
     /// Who a process hangs below as far as an end reaches: an engine works for others as well, so
@@ -210,6 +222,13 @@ struct CleanupInvariantTests {
         fault(session.root.pid, "is \(session.state), and the dialog did not say so")
       }
     }
+    let toldOfWork = ["busy:", "working:", "background:", "serves:"]
+    for spec in row.now.specs where ending.contains(spec.key) && row.now.works(spec) {
+      let isTold = row.shown.keys.contains { key in toldOfWork.contains(where: key.hasPrefix) }
+      if !isTold, !row.keepsUp(spec, among: ending) {
+        fault(spec.pid, "works, and the dialog did not say so")
+      }
+    }
     return faults
   }
 
@@ -271,6 +290,7 @@ struct CleanupInvariantTests {
       tally.engines += proposal.refused.count { $0.reason == .sharedEngine }
       tally.sessions += row.now.sessions.count { $0.openWindows.contains(where: ending.contains) }
       if ending.count < proposal.ending.count { tally.changed += 1 }
+      tally.working += row.now.specs.count { ending.contains($0.key) && row.now.works($0) }
     }
     return (faults, tally)
   }
@@ -290,6 +310,7 @@ struct CleanupInvariantTests {
     #expect(tally.sessions > 30)
     #expect(tally.changed > 5)
     #expect(tally.leftOver > 5)
+    #expect(tally.working > 5)
   }
 }
 

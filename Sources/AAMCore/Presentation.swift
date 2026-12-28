@@ -206,6 +206,9 @@ extension Session {
       : "It has no window to close. What runs for it can be ended on its own."
   }
 
+  /// What no command brings back once a Session has closed.
+  public static let lostWhenClosed = "What was typed there and not sent may be lost."
+
   /// Why no command reopens the Session. Nil when one does.
   public var noResumeReason: String? {
     resumeCommand == nil ? "Which conversation it shows cannot be told." : nil

@@ -51,6 +51,8 @@ struct RandomMac {
     var isApplication: Bool { isInDock || path.hasPrefix("/Applications/") }
     var isEngine: Bool { arguments == RandomMac.service }
     var isWindow: Bool { RandomMac.harnesses.contains(path) && arguments.isEmpty }
+    /// Whether it is a server that a window of OpenCode may have for itself.
+    var isOwnServer: Bool { arguments == RandomMac.ownServer }
     /// Whether it is the machine the system has started for Docker Desktop.
     var isDockers: Bool { path == RandomMac.machine }
     var isDocker: Bool { path == RandomMac.docker }
@@ -59,6 +61,7 @@ struct RandomMac {
   }
 
   static let service = ["opencode", "serve", "--service"]
+  static let ownServer = ["opencode", "serve", "--stdio"]
   private static let app = "/Applications/Example.app/Contents/MacOS/Example"
   fileprivate static let docker = "/Applications/Docker.app/Contents/MacOS/Docker Desktop"
   fileprivate static let machine = BelongingTests.machine.executablePath
@@ -68,7 +71,7 @@ struct RandomMac {
     ("/bin/zsh", []), ("/opt/bin/worker", []), ("/opt/bin/node", ["node", "jobs/import.mjs"]),
     ("/opt/bin/node", ["node", "/opt/bin/vite"]), ("/opt/bin/claude", []),
     ("/opt/bin/opencode", []), ("/opt/bin/opencode", service), ("/opt/bin/codex", []),
-    (app, []), (app, []), ("/opt/bin/opencode", ["opencode", "serve", "--stdio"]),
+    (app, []), (app, []), ("/opt/bin/opencode", ownServer),
     ("/opt/bin/files-mcp", []), ("/opt/bin/gopls", []), ("/opt/bin/docker", ["docker", "run"]),
     ("/opt/bin/vfkit", []), ("/opt/bin/limactl", ["limactl", "hostagent"]),
     (docker, []), (machine, []),
@@ -102,6 +105,11 @@ struct RandomMac {
   }
 
   func spec(_ pid: Int32) -> Spec? { specs.first { $0.pid == pid } }
+
+  /// Whether a process is known to work right now. Nobody watches those of somebody else.
+  func works(_ spec: Spec) -> Bool {
+    if spec.user == 501, case .busy = idle[spec.pid] { true } else { false }
+  }
 
   /// Who has started a process, who has started that one, and so on.
   private func starters(of spec: Spec) -> [Spec] {

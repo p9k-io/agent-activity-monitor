@@ -39,11 +39,8 @@ extension ProposalCautions {
   /// The engine a Session goes on in without its window. Nil for one whose window has a server of
   /// its own: what that does ends with it, whatever an engine runs for the Session.
   private func service(of group: SessionInventory) -> Engine? {
-    let harness = group.id.harness.label
     let hasOwnServer = group.processes.contains {
-      guard $0.evidence == .tree else { return false }
-      let program = look.names.program(of: $0.process)
-      return program.name == harness && program.part == "server"
+      look.isOwnServer($0.process, of: group.session)
     }
     return hasOwnServer ? nil : engine(of: group.session)
   }
