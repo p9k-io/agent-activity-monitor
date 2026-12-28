@@ -1,4 +1,5 @@
 import AAMCore
+import Testing
 
 /// What else a dialog has to say about what ends.
 extension CleanupInvariantTests.Case {
@@ -30,8 +31,9 @@ extension CleanupInvariantTests.Case {
   }
 
   /// The engines that are not ended and may end all the same, because whoever has started them does.
-  /// A shell in between is only there to hand on what it was told. The one all windows share goes on
-  /// without the window that has started it, but only when no shell was in between.
+  /// A shell is only there to hand on what it was told, so whatever it runs ends with it, and it ends
+  /// with whoever has told it. The one all windows share goes on without the window that has started
+  /// it, but only when no shell was in between.
   func enginesLosingStarter(in proposal: CleanupProposal) -> [RandomMac.Spec] {
     let ending = Set(proposal.ending.map(\.id))
     return now.specs.filter { spec in
@@ -39,11 +41,17 @@ extension CleanupInvariantTests.Case {
         !(spec.isShared && first.isOpenCode)
       else { return false }
       var above = first
-      while above.isShell, !ending.contains(above.key), let next = starter(of: above) {
+      while above.isShell, !goes(above, with: ending), let next = starter(of: above) {
         above = next
       }
-      return ending.contains(above.key)
+      return goes(above, with: ending)
     }
+  }
+
+  /// Whether a process is one of those that end, or a shell runs it that does.
+  private func goes(_ spec: RandomMac.Spec, with ending: Set<ProcessRecord.Key>) -> Bool {
+    ending.contains(spec.key)
+      || starter(of: spec).map { $0.isShell && goes($0, with: ending) } == true
   }
 
   /// What a person has pointed at although the app says that nobody needs it, or because of that.
@@ -144,6 +152,28 @@ extension CleanupInvariantTests {
     }
     faults += doubts(inCautionsOf: proposal, of: row, tally: &tally)
     return faults.map { "seed \(row.seed), \(row.subject): \($0): \(texts)" }
+  }
+
+  /// A person seldom ends a shell alone, and then there is seldom an engine below it. So here that
+  /// happens to every shell above one.
+  @Test func `what a shell runs ends with it, also when a person ends that alone`() {
+    var faults: [String] = []
+    var tally = Tally()
+    for seed in 0..<1000 as Range<UInt64> {
+      let mac = RandomMac(seed: seed)
+      let shells = mac.shellsAboveEngines
+      guard !shells.isEmpty else { continue }
+      let look = mac.scene.look
+      for shell in shells {
+        let subject = CleanupSubject.process(shell.key, withWhatItStarted: false)
+        guard let proposal = look.proposer.proposal(for: subject) else { continue }
+        let row = Case(seed: seed, subject: subject, now: mac, look: look, shown: proposal)
+        faults += self.faults(inCautionsOf: proposal, of: row, tally: &tally)
+      }
+    }
+
+    #expect(faults.isEmpty, "\(faults.prefix(5).joined(separator: "\n"))")
+    #expect(tally.enginesLosingStarter > 20)
   }
 
   /// The same for what the app has to say only about what it calls Stale.

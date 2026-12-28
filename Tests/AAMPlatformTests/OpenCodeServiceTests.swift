@@ -35,6 +35,25 @@ struct OpenCodeServiceTests {
     reading.session(session)?.branches.map(\.pid).sorted()
   }
 
+  /// npm calls the file `.exe` on every system, and OpenCode starts its servers by the file.
+  @Test(arguments: [
+    "/opt/bin/opencode", "/opt/lib/node_modules/@opencode/cli/bin/opencode.exe",
+    "/opt/lib/node_modules/opencode-ai/bin/opencode.exe",
+  ])
+  func `the servers of an OpenCode are found wherever that came from`(file: String) {
+    let window = ProcessRecord.make(10, path: file, arguments: ["opencode"])
+    let own = ProcessRecord.make(
+      11, parent: 10, path: file, arguments: [file, "serve", "--stdio"], terminal: false)
+    let service = ProcessRecord.make(
+      20, parent: 10, path: file, arguments: [file, "serve", "--service"], terminal: false)
+
+    let found = OpenCodeProcesses(.of(window, own, service))
+
+    #expect(found.windows.map(\.process.pid) == [10])
+    #expect(found.windows.first?.server?.pid == 11)
+    #expect(found.engines == [Engine(root: service.key, harness: .openCode, comesBack: true)])
+  }
+
   // MARK: Branches
 
   @Test func `a tool in the shared server is its conversation's, with a window or without`() {

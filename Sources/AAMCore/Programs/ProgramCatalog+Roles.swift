@@ -14,6 +14,10 @@ extension ProgramCatalog {
   /// time.
   static let terminalServers: Set<String> = ["tmux", "screen", "zellij", "abduco", "dtach"]
 
+  /// What runs the code of a notebook, by `Program.label`. Nobody else knows the results that were
+  /// not saved.
+  static let notebooks: Set<String> = ["Jupyter · notebook"]
+
   /// The programs of the Harnesses. They read what their tools print.
   static let harnesses: Set<String> = ["Claude Code", "Codex", "OpenCode", "opencode-pty"]
 
@@ -45,5 +49,16 @@ extension ProgramCatalog {
     case "forever": "forever stop \(pid)"
     default: nil
     }
+  }
+
+  /// Whether it only hands on what it was told to run, and ends with it.
+  func isMessenger(_ process: ProcessRecord) -> Bool {
+    facts(about: process).interpreter.map(Self.messengers.contains) == true
+  }
+
+  /// Whether it starts again whatever it has started. A package runner is called what it runs, as
+  /// in `uv run supervisord`, and does nothing of the kind itself.
+  func isProcessManager(_ process: ProcessRecord) -> Bool {
+    Self.processManagers.contains(program(of: process).name) && !isMessenger(process)
   }
 }

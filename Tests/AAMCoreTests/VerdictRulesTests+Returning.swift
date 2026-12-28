@@ -141,7 +141,31 @@ extension VerdictRulesTests {
       "a server below a command that only shows what PM2 says", .canGo, "No CPU use for 3h 2m.",
       in: .leftBehind(
         .make(60, path: node, arguments: ["node", "/opt/bin/pm2", "logs"]), managed(by: 60))),
+    // A package runner is called what it runs, and starts nothing again.
+    Case(
+      "PM2 that npx has started", .canGo, "Its Session ended 5h 2m ago.", of: 61,
+      in: runner(node, "npm exec pm2-runtime server.js", for: pm2)),
+    Case(
+      "forever that npx has started", .canGo, "Its Session ended 5h 2m ago.", of: 61,
+      in: runner(node, "npm exec forever server.js", for: forever)),
+    Case(
+      "supervisord that uv has started", .canGo, "Its Session ended 5h 2m ago.", of: 61,
+      in: runner("/opt/bin/uv", "uv", "run", "supervisord", for: supervisord)),
+    Case(
+      "the uv that has started it", .canGo, "Its Session ended 5h 2m ago.", of: 60,
+      in: runner("/opt/bin/uv", "uv", "run", "supervisord", for: supervisord)),
   ]
+
+  /// A package runner and a process manager that it has started, both left behind.
+  private static func runner(
+    _ path: String, _ arguments: String..., for manager: ProcessRecord
+  ) -> Scene {
+    .leftBehind(
+      .make(60, path: path, arguments: arguments, markers: ofGone),
+      .make(
+        61, parent: 60, path: manager.executablePath, arguments: manager.arguments,
+        markers: ofGone))
+  }
 
   /// The daemon of PM2, which somebody has started long ago.
   static let pm2 = ProcessRecord.make(

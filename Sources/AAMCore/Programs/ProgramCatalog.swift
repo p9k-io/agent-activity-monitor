@@ -266,7 +266,7 @@ extension ProgramCatalog {
   }
 
   private func identify(_ shape: CommandShape, itself reading: CommandShape.Reading) -> Identity {
-    let name = Self.name(ofFile: shape.process.executablePath)
+    let name = Self.name(ofFile: shape.process.executablePath).withoutExe
     if let entry = entry(for: [name, Self.withoutVersion(name)], in: programs, reading) {
       return Identity(entry, part: Self.containerCommand(entry, reading))
     }

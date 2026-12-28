@@ -103,6 +103,7 @@ extension CommandGrammar {
   /// The interpreter or runner behind a name: `python3.14`, `Python` and `python` are one, and so
   /// are `-zsh`, which is how a login shell is called, and `zsh`.
   static func family(of name: String) -> String {
+    let name = name.withoutExe
     if let alias = aliases[name] { return alias }
     let bare = name.hasPrefix("-") ? name.dropFirst() : name[...]
     let letters = bare.prefix { $0.isLetter || $0 == "-" }

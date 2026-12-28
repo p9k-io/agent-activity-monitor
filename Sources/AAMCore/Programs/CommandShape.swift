@@ -23,7 +23,9 @@ struct CommandShape {
   ]
   private static let runners: Set<String> = ["npm", "npx", "pnpm", "yarn", "bunx", "uv", "uvx"]
   private static let runnerVerbs: Set<String> = ["exec", "run", "dlx", "x", "tool"]
-  private static let extensions = [".mjs", ".cjs", ".mts", ".js", ".ts", ".py", ".sh", ".rb"]
+  private static let extensions = [
+    ".mjs", ".cjs", ".mts", ".js", ".ts", ".py", ".sh", ".rb", ".exe",
+  ]
 
   init(_ process: ProcessRecord) {
     self.process = process

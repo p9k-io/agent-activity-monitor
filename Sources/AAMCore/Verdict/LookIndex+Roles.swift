@@ -2,13 +2,11 @@
 extension LookIndex {
   /// Whether it starts again whatever it has started.
   func isProcessManager(_ process: ProcessRecord) -> Bool {
-    ProgramCatalog.processManagers.contains(names.program(of: process).name)
+    names.catalog.isProcessManager(process)
   }
 
   /// Whether it only hands on what it was told to run, and ends with it.
-  func isMessenger(_ process: ProcessRecord) -> Bool {
-    names.catalog.facts(about: process).interpreter.map(ProgramCatalog.messengers.contains) == true
-  }
+  func isMessenger(_ process: ProcessRecord) -> Bool { names.catalog.isMessenger(process) }
 
   /// Whether it reads what its tools print and goes on when that ends.
   func isHarness(_ process: ProcessRecord) -> Bool {
@@ -35,9 +33,17 @@ extension LookIndex {
     return nearest.flatMap { holdsTerminals($0) ? $0 : nil }
   }
 
-  /// Whether it runs programs of which nobody can tell who has added them.
+  /// Whether it runs programs of which nobody can tell who has added them. A package runner is
+  /// called what it runs, so there it is about that.
   func holdsPrograms(_ process: ProcessRecord) -> Bool {
-    ProgramCatalog.sharingEnvironment.contains(names.program(of: process).name)
-      && tree.children(of: process.pid).contains { !$0.isZombie }
+    guard ProgramCatalog.sharingEnvironment.contains(names.program(of: process).name)
+    else { return false }
+    let children = tree.children(of: process.pid).filter { !$0.isZombie }
+    return isMessenger(process) ? children.contains(where: holdsPrograms) : !children.isEmpty
+  }
+
+  /// Whether it remembers what a person has worked out in a notebook and may not have saved.
+  func remembersResults(_ process: ProcessRecord) -> Bool {
+    ProgramCatalog.notebooks.contains(names.program(of: process).label)
   }
 }

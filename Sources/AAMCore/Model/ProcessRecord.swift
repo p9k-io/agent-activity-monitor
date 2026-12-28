@@ -124,8 +124,22 @@ public struct ProcessRecord: Sendable, Equatable, Identifiable {
   /// The memory the process holds, as well as it is known.
   public var memoryBytes: UInt64 { footprintBytes ?? residentBytes }
 
-  /// The last component of the executable path.
-  public var name: String { executablePath.lastComponent }
+  /// The last component of the executable path. Some packages of npm add `.exe` to it on every
+  /// system, and that says nothing.
+  public var name: String { executablePath.lastComponent.withoutExe }
+
+  /// Whether it runs the program with this name, by its file or by the word it was started with.
+  public func isProgram(named program: String) -> Bool {
+    func isIts(_ path: String) -> Bool {
+      // Their last letters tell nearly all processes apart, and this is asked on every look.
+      (path.hasSuffix(program) || path.hasSuffix(".exe"))
+        && path.lastComponent.withoutExe == program
+    }
+    // Of somebody else's process macOS may tell nothing but a name, and that is not enough.
+    if executablePath.hasPrefix("/"), isIts(executablePath) { return true }
+    // npm writes what it was asked to run over its own command line: `npm exec @openai/codex`.
+    return arguments.first.map { isIts($0) && ($0.hasPrefix("/") || !$0.contains(" ")) } == true
+  }
 
   /// The markers that say something about this process. What an engine was started with, everything
   /// it runs has as well, and that only says who started the engine.

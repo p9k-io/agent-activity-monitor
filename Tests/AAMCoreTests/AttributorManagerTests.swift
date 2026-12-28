@@ -81,6 +81,25 @@ struct AttributorManagerTests {
     }
   }
 
+  /// A package runner is called what it runs. macOS does not tell what its own programs were
+  /// started with, so the manager may show no marker.
+  @Test(arguments: [
+    (runner: ("/opt/bin/uv", ["uv", "run", "supervisord"]), manager: Rules.supervisord),
+    (runner: ("/opt/bin/node", ["npm exec forever server.js"]), manager: Rules.forever),
+  ])
+  func `a process manager is of whoever has started the package runner around it`(
+    runner: (path: String, arguments: [String]), manager: ProcessRecord
+  ) {
+    let runner = ProcessRecord.make(
+      50, path: runner.path, arguments: runner.arguments, cwd: Self.storefront,
+      markers: ["ID": "gone"])
+
+    for result in inventories(runner, Self.manager(manager, parent: 50), Self.server()) {
+      #expect(loose(result) == [50, 60])
+      #expect(result.unattributed.map(\.pid) == [200])
+    }
+  }
+
   @Test func `what it runs is not claimed for the Project it was started in either`() {
     for result in inventories(Self.manager(Rules.pm2), Self.server(cwd: Self.storefront + "/web")) {
       #expect(loose(result) == [60])

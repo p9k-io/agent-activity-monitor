@@ -228,6 +228,29 @@ struct CodexAdapterTests {
     #expect(sessions.map(\.root.pid) == [5100])
   }
 
+  /// macOS lists it until whoever has started it asks how it ended.
+  @Test func `a Codex that has ended is not a Session any more`() {
+    let ended = ProcessRecord.make(
+      5100, path: codex.executablePath, arguments: codex.arguments, zombie: true)
+
+    #expect(adapter().sessions(in: .of(ended)).isEmpty)
+  }
+
+  /// npm writes what it was asked to run over its own command line.
+  @Test func `the npx that has started Codex is not another one`() throws {
+    let path = try rollout(thread, events: [])
+    let runner = ProcessRecord.make(
+      5000, path: "/opt/bin/node", arguments: ["npm exec @openai/codex"])
+    let script = ProcessRecord.make(
+      5001, parent: 5000, path: "/opt/bin/node", arguments: ["node", "/work/.bin/codex"])
+    let codex = ProcessRecord.make(
+      5100, parent: 5001, path: "/work/vendor/codex/codex", arguments: ["/work/vendor/codex/codex"])
+
+    let sessions = adapter(open: [5100: [path]]).sessions(in: .of(runner, script, codex))
+
+    #expect(sessions.map(\.root.pid) == [5100])
+  }
+
   @Test func `a rollout that cannot be read degrades to unknown instead of failing`() throws {
     let path = try home.file(
       ".codex/sessions/2026/01/05/rollout-2026-01-05T08-00-00-\(thread).jsonl",

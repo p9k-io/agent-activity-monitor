@@ -20,9 +20,20 @@ extension VerdictRulesTests {
   /// What a person has added to it, with nothing that would tell so.
   static let withPrograms = Scene.leftBehind(leftSupervisord, runs(200, for: 60))
 
+  /// The same, where a package runner has started it.
+  static let withRunner = Scene.leftBehind(
+    .make(50, path: "/opt/bin/uv", arguments: ["uv", "run", "supervisord"], markers: ofGone),
+    .make(
+      60, parent: 50, path: supervisord.executablePath, arguments: supervisord.arguments,
+      markers: ofGone),
+    runs(200, for: 60))
+
   static let supervising: [Case] = [
     Case("supervisord with a program in it", .yourCall, supervised, of: 60, in: withPrograms),
     Case("the program in there", .yourCall, supervised, in: withPrograms),
+    Case(
+      "the uv that has started supervisord with a program in it", .yourCall, supervised, of: 50,
+      in: withRunner),
     Case(
       "supervisord with a dev server in it", .yourCall, supervised, of: 60,
       in: .leftBehind(leftSupervisord, managed(by: 60))),

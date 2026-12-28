@@ -30,7 +30,7 @@ public final class CodexAdapter: HarnessAdapter {
   }
 
   public func sessions(in snapshot: Snapshot) -> [Session] {
-    let candidates = snapshot.processes.filter(isCodex)
+    let candidates = snapshot.processes.filter { !$0.isZombie && $0.isProgram(named: "codex") }
     guard !candidates.isEmpty else { return [] }
     let tree = ProcessTree(snapshot.processes)
     let candidatePIDs = Set(candidates.map(\.pid))
@@ -58,12 +58,6 @@ public final class CodexAdapter: HarnessAdapter {
         markers: [:]
       )
     }
-  }
-
-  private func isCodex(_ process: ProcessRecord) -> Bool {
-    guard !process.isZombie else { return false }
-    return process.executablePath.hasSuffix("/codex")
-      || process.arguments.first.map { $0 == "codex" || $0.hasSuffix("/codex") } == true
   }
 
   private struct Thread {

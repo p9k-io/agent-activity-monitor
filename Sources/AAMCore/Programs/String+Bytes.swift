@@ -21,4 +21,8 @@ extension String {
     // Only a path that ends with a slash has to be taken apart.
     return split(separator: "/").last.map(String.init) ?? self
   }
+
+  /// The name of a program without the `.exe` that some packages of npm give its file on every
+  /// system.
+  var withoutExe: String { hasSuffix(".exe") && count > 4 ? String(dropLast(4)) : self }
 }

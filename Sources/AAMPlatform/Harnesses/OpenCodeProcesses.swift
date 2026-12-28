@@ -56,7 +56,7 @@ struct OpenCodeProcesses {
     var hasApplication = false
     for process in snapshot.processes where !process.isZombie {
       if process.executablePath.hasSuffix(Self.application) { hasApplication = true }
-      guard Self.isOpenCode(process), let command = OpenCodeCommand(process.arguments)
+      guard process.isProgram(named: "opencode"), let command = OpenCodeCommand(process.arguments)
       else { continue }
       switch command.role {
       case .window: windows.append((process, command))
@@ -139,11 +139,6 @@ struct OpenCodeProcesses {
   }
 
   private static let application = "/OpenCode.app/Contents/MacOS/OpenCode"
-
-  private static func isOpenCode(_ process: ProcessRecord) -> Bool {
-    process.executablePath.hasSuffix("/opencode")
-      || process.arguments.first.map { $0 == "opencode" || $0.hasSuffix("/opencode") } == true
-  }
 }
 
 extension ProcessRecord {

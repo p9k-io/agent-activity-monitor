@@ -237,7 +237,8 @@ private struct Sorter {
         isBehindTerminal = isBehindTerminal || ancestor.hasTerminal
         continue
       }
-      guard !isInApplication(process), !ancestors[...steps].contains(where: isProcessManager)
+      guard !isInApplication(process),
+        !ancestors[...steps].contains(where: catalog.isProcessManager)
       else { return false }
       if let owner { own(process, by: owner.session, evidence: owner.evidence) }
       guard let found = loose else { return true }
@@ -320,10 +321,6 @@ private struct Sorter {
       rootAbove[pid] = .some(found)
     }
     return found
-  }
-
-  private func isProcessManager(_ process: ProcessRecord) -> Bool {
-    ProgramCatalog.processManagers.contains(catalog.program(of: process).name)
   }
 
   /// Whether the process is part of an application a person installed, or runs because of one.

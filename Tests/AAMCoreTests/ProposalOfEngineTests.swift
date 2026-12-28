@@ -217,6 +217,16 @@ struct ProposalOfEngineTests {
       .make(62, parent: 61, path: "/bin/sh", arguments: ["sh", "-c", "opencode serve; date"]),
     ],
     [Scene.terminal, Scene.shell],
+    // npm hands on that it was asked to exit, and turbo ends with what it runs.
+    [
+      .make(200, path: "/opt/bin/node", arguments: ["npm start"]),
+      .make(201, parent: 200, path: "/opt/bin/turbo", arguments: ["turbo", "run", "serve"]),
+    ],
+    [
+      .make(200, path: "/opt/bin/node", arguments: ["npm start"]),
+      .make(201, parent: 200, path: "/bin/sh", arguments: ["sh", "-c", "turbo run serve; date"]),
+      .make(202, parent: 201, path: "/opt/bin/turbo", arguments: ["turbo", "run", "serve"]),
+    ],
     // An application with a server of its own.
     [.make(80, path: "/Applications/OpenCode.app/Contents/MacOS/OpenCode")],
   ]
@@ -280,6 +290,18 @@ struct ProposalOfEngineTests {
 
     #expect(try proposal(scene, ending: 60).keys == ["mayEnd:opencode"])
     #expect(try proposal(scene, ending: 60, alone: true).keys == [])
+  }
+
+  /// npm asks the script to exit, and that leaves its worker alone as it does when it ends by itself.
+  @Test func `and so it does when npm runs that script`() throws {
+    let runner = ProcessRecord.make(59, path: "/opt/bin/node", arguments: ["npm start"])
+    let script = ProcessRecord.make(
+      60, parent: 59, path: "/opt/bin/node", arguments: ["node", "all.mjs"])
+    let worker = ProcessRecord.make(61, parent: 60, path: "/opt/bin/worker")
+    let scene = Scene(processes: [runner, script, worker]).serving(below: 61)
+
+    #expect(try proposal(scene, ending: 59).keys == ["mayEnd:opencode"])
+    #expect(try proposal(scene, ending: 59, alone: true).keys == [])
   }
 
   @Test func `a window has started the shared service for everybody`() throws {

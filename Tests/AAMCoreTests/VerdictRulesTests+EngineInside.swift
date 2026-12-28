@@ -67,6 +67,14 @@ extension VerdictRulesTests {
       in: Scene.session(.idle, active: 30, .make(200, parent: 100, path: "/bin/zsh"))
         .serving(below: 200, isShared: true)),
     Case(
+      "a window in which npx has started the shared one", .yourCall,
+      "No activity for 1d 6h, but the shared OpenCode service runs in it and may end too, "
+        + "and 2 Sessions run in that.", of: 100,
+      in: restingWindow.with {
+        $0.processes.append(
+          .make(110, parent: 100, path: node, arguments: ["npm exec opencode serve --service"]))
+      }.serving(below: 110, isShared: true)),
+    Case(
       "a window that has started one for itself", .yourCall,
       "No activity for 1d 6h, but the OpenCode server runs in it and may end too, "
         + "and 2 Sessions run in that.", of: 100, in: restingWindow.serving(below: 100)),

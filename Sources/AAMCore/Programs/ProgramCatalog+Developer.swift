@@ -30,10 +30,10 @@ extension ProgramCatalog {
   private static let agents: [Entry] = [
     agent("Claude Code", files: ["claude", "@anthropic-ai/claude-code"]),
     agent("Codex", files: ["codex", "@openai/codex"]),
-    agent("OpenCode", files: ["opencode", "opencode-ai"]),
+    agent("OpenCode", files: ["opencode", "opencode-ai", "@opencode/cli"]),
     Entry(
-      "OpenCode", part: "server", files: ["opencode", "opencode-ai"], commands: ["serve"],
-      isScript: true, "Does the work of one or more OpenCode windows.",
+      "OpenCode", part: "server", files: ["opencode", "opencode-ai", "@opencode/cli"],
+      commands: ["serve"], isScript: true, "Does the work of one or more OpenCode windows.",
       busyWhen: "one of its Sessions works", lost: "What its Sessions are doing breaks off.",
       startsAgain: "the next OpenCode window starts it again", comesBack: .withNextUse),
     Entry(

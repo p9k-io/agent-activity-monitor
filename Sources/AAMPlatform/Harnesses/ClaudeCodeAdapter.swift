@@ -154,8 +154,7 @@ extension ProcessRecord {
   var isClaudeCode: Bool {
     guard !isZombie else { return false }
     // The native install runs a file named after its version, started through a `claude` link.
-    return executablePath.hasSuffix("/claude") || executablePath.contains("/claude/versions/")
-      || arguments.first.map { $0 == "claude" || $0.hasSuffix("/claude") } == true
+    return isProgram(named: "claude") || executablePath.contains("/claude/versions/")
   }
 
   /// The commands of Claude Code that hold no Session.

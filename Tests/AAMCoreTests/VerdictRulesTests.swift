@@ -58,6 +58,9 @@ struct VerdictRulesTests {
     check(row)
   }
 
+  @Test(arguments: rememberingResults)
+  func `what a notebook remembers is up to a person`(row: Case) { check(row) }
+
   @Test func `what has ended in there is no reason to keep it`() {
     let scene = Scene.leftBehind(Self.leftSupervisord, Self.runs(200, for: 60, zombie: true))
 

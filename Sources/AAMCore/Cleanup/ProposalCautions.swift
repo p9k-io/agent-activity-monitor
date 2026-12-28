@@ -30,8 +30,8 @@ struct ProposalCautions {
   var all: [Caution] {
     let cautions =
       draft.parts.compactMap(noLongerStale) + disturbed + ofStartedEngines + kept + pages
-      + machines + containerCommands + terminals + inTerminals + programs + applications + awake
-      + appInside + alsoEnding + stubborn + returning + unknown
+      + machines + containerCommands + terminals + inTerminals + programs + notebooks
+      + applications + awake + appInside + alsoEnding + stubborn + returning + unknown
     // Two processes of one name can give the same.
     var given: Set<Caution> = []
     return cautions.filter { given.insert($0).inserted }
@@ -300,6 +300,16 @@ struct ProposalCautions {
       ? [
         Caution(
           key: "programs", text: "It keeps programs running, and nobody can tell who added them.")
+      ] : []
+  }
+
+  private var notebooks: [Caution] {
+    ending.contains(where: look.remembersResults)
+      ? [
+        Caution(
+          key: "notebook",
+          text: "It remembers the results of a notebook, and nobody can tell whether somebody "
+            + "still needs them.")
       ] : []
   }
 

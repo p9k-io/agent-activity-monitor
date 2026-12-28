@@ -97,15 +97,19 @@ struct ProposalOfStaleTests {
     }
   }
 
-  /// It stops all it runs when it is asked to exit, so that is told when it ends alone as well.
-  @Test func `that supervisord keeps programs running is told however it ends`() throws {
-    let scene = Rules.withPrograms
+  /// It stops all it runs when it is asked to exit, so that is told when it ends alone as well. A
+  /// package runner hands on to it that it was asked.
+  @Test(arguments: [(Rules.withPrograms, Int32(60)), (Rules.withRunner, Int32(50))])
+  func `that supervisord keeps programs running is told however it ends`(
+    scene: Scene, pid: Int32
+  ) throws {
+    let process = try #require(scene.reading.tree.process(pid))
     let programs = Caution(
       key: "programs", text: "It keeps programs running, and nobody can tell who added them.")
-    let alone = try #require(scene.proposal(ending: 60, alone: true))
+    let alone = try #require(scene.proposal(ending: pid, alone: true))
 
-    #expect(alone.signalled == [60])
-    for dialog in try dialogs(scene, ending: [Rules.leftSupervisord.key]) + [alone] {
+    #expect(alone.signalled == [pid])
+    for dialog in try dialogs(scene, ending: [process.key]) + [alone] {
       #expect(dialog.cautions.filter { $0.key != "nowhere" } == [programs])
     }
     let program = try #require(scene.proposal(ending: 200))

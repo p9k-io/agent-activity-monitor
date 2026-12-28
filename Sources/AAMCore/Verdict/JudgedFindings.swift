@@ -154,7 +154,7 @@ struct JudgedFindings {
     [
       stillWorks, mayEndEngine, hasClient, needsPerson, holdsOpenSession, mayShowAnother,
       isOlderCopy, runsContainer, runsMachine, mayRunMachine, holdsTerminals, runsInTerminal,
-      holdsPrograms, keepsAwake, holdsApp, endsMore, runsForOthers,
+      holdsPrograms, remembersResults, keepsAwake, holdsApp, endsMore, runsForOthers,
     ]
   }
 
@@ -295,6 +295,14 @@ struct JudgedFindings {
   private func holdsPrograms(_ entry: Entry) -> Objection? {
     entry.targets.contains(where: look.holdsPrograms)
       ? .but("it keeps programs running, and nobody can tell who added them") : nil
+  }
+
+  /// The file of a notebook has only what somebody saved, and nothing it does tells who needs more.
+  private func remembersResults(_ entry: Entry) -> Objection? {
+    entry.targets.contains(where: look.remembersResults)
+      ? .but(
+        "it remembers the results of a notebook, and nobody can tell whether somebody still needs "
+          + "them") : nil
   }
 
   private func keepsAwake(_ entry: Entry) -> Objection? {

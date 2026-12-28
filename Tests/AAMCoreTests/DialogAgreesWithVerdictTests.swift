@@ -12,7 +12,8 @@ struct DialogAgreesWithVerdictTests {
 
   static let cases =
     Rules.untouchable + Rules.keptAndStale + Rules.objections + Rules.returning + Rules.staying
-    + Rules.holdingTerminals + Rules.supervising + Rules.startingEngines + Rules.severalObjections
+    + Rules.holdingTerminals + Rules.supervising + Rules.rememberingResults
+    + Rules.startingEngines + Rules.severalObjections
     + Rules.startedAgain + Rules.engines + Rules.inSessions + Rules.others
     + VerdictOfFindingsTests.whole
 
@@ -76,6 +77,7 @@ struct DialogAgreesWithVerdictTests {
     ("it holds terminals", "terminals"),
     ("whether somebody works there", "inTerminals:"),
     ("it keeps programs running", "programs"),
+    ("the results of a notebook", "notebook"),
     ("runs in it and may end too", "mayEnd:"),
     ("it keeps this Mac awake", "awake"),
     ("Agent Activity Monitor runs in it", "app"),

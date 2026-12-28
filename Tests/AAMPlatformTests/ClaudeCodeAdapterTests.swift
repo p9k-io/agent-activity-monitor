@@ -82,6 +82,27 @@ struct ClaudeCodeAdapterTests {
     #expect(adapter.sessions(in: .of(renamed)).count == 1)
   }
 
+  /// npm calls the file `.exe` on every system. Whoever types `claude` starts a link to it, and
+  /// Claude Code starts more of itself by the file.
+  @Test(arguments: ["claude", npmFile])
+  func `a Claude Code from npm is found however it was started`(word: String) throws {
+    let claude = ProcessRecord.make(4400, path: Self.npmFile, arguments: [word])
+    try record(pid: 4400, "\"sessionId\": \"s\", \"cwd\": \"/work/alpha\", \"status\": \"idle\"")
+
+    #expect(adapter.sessions(in: .of(claude)).map(\.id.value) == ["s"])
+  }
+
+  static let npmFile = "/opt/lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe"
+
+  /// macOS lists it until whoever has started it asks how it ended, and its record may stay as well.
+  @Test func `a Claude Code that has ended is not a Session any more`() throws {
+    let ended = ProcessRecord.make(
+      4100, path: claude.executablePath, arguments: claude.arguments, zombie: true)
+    try record(pid: 4100, "\"sessionId\": \"s\", \"cwd\": \"/work/alpha\", \"status\": \"idle\"")
+
+    #expect(adapter.sessions(in: .of(ended)).isEmpty)
+  }
+
   @Test func `a helper process without a record and without a terminal is not a Session`() {
     let helper = ProcessRecord.make(
       4300, path: "/Users/dev/.local/share/claude/versions/9.9.9",

@@ -163,6 +163,12 @@ struct RandomMac {
     if spec.user == 501, case .notWatched? = idle[spec.pid] { true } else { spec.user != 501 }
   }
 
+  /// The shells with an engine somewhere below them.
+  var shellsAboveEngines: [Spec] {
+    let above = Set(specs.filter(\.isEngine).flatMap(starters).map(\.pid))
+    return specs.filter { $0.isShell && !$0.isZombie && above.contains($0.pid) }
+  }
+
   /// Who has started a process, who has started that one, and so on.
   private func starters(of spec: Spec) -> [Spec] {
     sequence(state: spec.parent) { next in
