@@ -1,5 +1,4 @@
 import AAMCore
-import AAMPlatform
 import Foundation
 import Observation
 
@@ -135,20 +134,4 @@ final class HistoryModel {
   func choose(_ direction: HistoryChoice.Direction) { state.choose(direction) }
 
   func chooseNothing() { state.chooseNothing() }
-}
-
-extension HistoryModel {
-  /// The history of this Mac, or a made-up one.
-  convenience init(store: Store?, isDemo: Bool) {
-    #if DEBUG
-      if isDemo {
-        self.init(source: DemoHistory(), mac: DemoHistory.mac) { DemoHistory.now }
-        return
-      }
-    #endif
-    let process = ProcessInfo.processInfo
-    self.init(
-      source: store,
-      mac: MachineSize(cores: process.processorCount, memory: process.physicalMemory))
-  }
 }

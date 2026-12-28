@@ -37,6 +37,20 @@ struct CleanupRecordTests {
     #expect(record(ended: [script]).programs == ["node"])
   }
 
+  @Test func `what several Cleanups come to leaves out what was before a moment`() {
+    func record(_ secondsAgo: TimeInterval, _ bytes: UInt64) -> CleanupRecord {
+      CleanupRecord(
+        id: "c\(secondsAgo)", at: epoch - secondsAgo, cause: .person, things: 1, programs: [],
+        outcome: CleanupRequest.Outcome(ended: 1, endedByForce: 0, survived: 0, refused: 0),
+        heldBytes: bytes, usedBefore: nil, usedAfter: nil)
+    }
+    let journal = [record(0, 5), record(60, 7), record(61, 100)]
+
+    #expect(
+      CleanupTotal(of: journal, since: epoch - 60) == CleanupTotal(cleanups: 2, heldBytes: 12))
+    #expect(CleanupTotal(of: [], since: epoch) == CleanupTotal(cleanups: 0, heldBytes: 0))
+  }
+
   @Test func `no more than twenty programs are named`() {
     let ended = (1...30).map { Self.tool($0, "/opt/bin/tool-\($0)", UInt64($0)) }
 

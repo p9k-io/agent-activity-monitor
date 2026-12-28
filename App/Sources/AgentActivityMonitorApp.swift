@@ -24,7 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 struct AgentActivityMonitorApp: App {
   @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
   @Environment(\.openWindow) private var openWindow
-  @State private var model = AppModel()
+  @State private var model = AppModel(of: .chosen())
 
   /// The window opens by itself the first time the app runs, whenever it is started with
   /// `-showWindow YES`, and when the app is opened again while it runs. Otherwise the app lives

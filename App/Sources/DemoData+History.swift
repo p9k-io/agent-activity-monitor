@@ -9,7 +9,15 @@
   /// It is the same whenever the app is started, with the days counted back from then. It answers
   /// as the store does: after three days nobody can tell the minutes of an hour any more.
   nonisolated struct DemoHistory: HistorySource {
-    static let now = Date()
+    /// The last time it was 18:47. By then a day has brought all there is to tell about it, so the
+    /// demo is the same at any time of the day.
+    static let now: Date =
+      Calendar.current.nextDate(
+        after: Date(), matching: DateComponents(hour: 18, minute: 47), matchingPolicy: .nextTime,
+        direction: .backward) ?? Date()
+    /// When the Mac was started for the last time: in the morning of that day.
+    static let lastStart =
+      Calendar.current.startOfDay(for: now) + (Double(DemoDay.lastStart) + 0.3) * 60
     static let mac = MachineSize(cores: 12, memory: 24 << 30)
 
     /// Made when somebody asks for it first, which is not on the main thread.

@@ -196,7 +196,7 @@ struct CleanupSheet: View {
     switch proposal.means {
     case .endProcesses:
       let late =
-        "has not exited after \(model.terminator.grace.components.seconds) seconds is ended by force."
+        "has not exited after \(CleanupProposal.patience.components.seconds) seconds is ended by force."
       if proposal.applications.isEmpty { return "Each process is asked to exit. What \(late)" }
       if proposal.targets.isEmpty { return "Nothing is ended by force." }
       return

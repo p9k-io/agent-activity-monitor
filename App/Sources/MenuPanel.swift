@@ -91,11 +91,11 @@ struct MenuPanel: View {
           }
         }
         HStack {
-          Text("\(Format.memory(model.reclaimableBytes)) could be freed")
+          Text("\(model.canGo.count) can go · \(Format.memory(model.canGoBytes))")
             .font(.caption)
             .foregroundStyle(.secondary)
           Spacer()
-          Button("Review…") { show(.stale) }
+          Button("Review…") { show(.cleanup) }
         }
       }
     }

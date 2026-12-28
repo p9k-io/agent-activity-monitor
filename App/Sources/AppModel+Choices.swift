@@ -1,0 +1,106 @@
+import AAMCleanup
+import AAMCore
+import AAMPlatform
+import Foundation
+
+/// Why nothing came of what a person has asked for. A click that does nothing looks broken.
+struct Notice: Equatable {
+  let title: String
+  let text: String
+
+  static let notSlowed = Notice(
+    title: "Nothing was slowed down", text: "It has ended meanwhile, or macOS did not allow it.")
+
+  static func notSaved(because error: any Error) -> Notice {
+    Notice(
+      title: "This was not saved",
+      text: "The app could not write to its data: \(StoreError.reason(of: error)).")
+  }
+}
+
+// What a person can choose besides a Cleanup.
+
+extension AppModel {
+  // MARK: Keep
+
+  /// Keeps what a finding is about for as long as it runs.
+  func keep(_ finding: StaleFinding) {
+    let since = now
+    let kept = processes(finding.processes).map {
+      Kept(key: $0.key, name: ProgramCatalog.standard.program(of: $0).recordedName, since: since)
+    }
+    change { try $0.keep(kept) }
+  }
+
+  func stopKeeping(_ processes: Set<ProcessRecord.Key>) {
+    change { try $0.stopKeeping(processes) }
+  }
+
+  // MARK: Oddities
+
+  /// Takes an Oddity off the list, because the person has found it fine.
+  func dismiss(_ oddity: Oddity) {
+    let date = now
+    change { try $0.dismiss(oddity.id, at: date) }
+  }
+
+  // MARK: Speed
+
+  func canSlowDown(_ subject: CleanupSubject) -> Bool {
+    mac.store != nil && proposer?.slowdown(of: subject) != nil
+  }
+
+  /// Slows something down with everything it has started. Nobody is asked first, because nothing is
+  /// lost.
+  func slowDown(_ subject: CleanupSubject) {
+    guard let sample, let slowdown = proposer?.slowdown(of: subject) else {
+      notice = .notSlowed
+      return
+    }
+    Task {
+      let slowed = await mac.control.slowDown(
+        slowdown, from: sample.observation.snapshot, store: mac.store)
+      if slowed == nil { notice = .notSlowed }
+      lookSoon()
+    }
+  }
+
+  /// Gives these their full speed back, with everything that was slowed down together with them.
+  func giveFullSpeed(to processes: [ProcessRecord.Key]) {
+    Task {
+      await mac.sampler.endSlowdowns(of: processes)
+      lookSoon()
+    }
+  }
+
+  // MARK: Finding the way
+
+  /// Brings a Session's terminal to the front.
+  func show(_ place: HostPlace) { mac.show(place) }
+
+  func showInProcesses(_ process: ProcessRecord.Key) {
+    processes.search = ""
+    processes.selection = process
+    section = .processes
+  }
+
+  /// - Parameter text: What to look for: the name of a program, or a port as `:3000`.
+  func showInProcesses(searching text: String) {
+    processes.search = text
+    section = .processes
+  }
+
+  // MARK: How it is done
+
+  private func processes(_ keys: [ProcessRecord.Key]) -> [ProcessRecord] {
+    let wanted = Set(keys)
+    return sample?.observation.snapshot.processes.filter { wanted.contains($0.key) } ?? []
+  }
+
+  /// Changes something in the store and takes a look that goes by it.
+  private func change(_ work: @escaping @Sendable (Store) throws -> Void) {
+    Task {
+      if await save(work) { lookSoon() }
+    }
+  }
+}

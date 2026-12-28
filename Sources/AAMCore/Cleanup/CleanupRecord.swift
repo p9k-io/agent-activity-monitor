@@ -94,4 +94,10 @@ public struct CleanupTotal: Sendable, Equatable {
     self.cleanups = cleanups
     self.heldBytes = heldBytes
   }
+
+  /// - Parameter start: What was before it does not count.
+  public init(of records: [CleanupRecord], since start: Date) {
+    let counted = records.filter { $0.at >= start }
+    self.init(cleanups: counted.count, heldBytes: counted.reduce(0) { $0 + $1.heldBytes })
+  }
 }

@@ -1,10 +1,9 @@
 import AAMCore
-import ServiceManagement
 import SwiftUI
 
 struct SettingsView: View {
   @Environment(AppModel.self) private var model
-  @State private var launchesAtLogin = SMAppService.mainApp.status == .enabled
+  @State private var launchesAtLogin = false
   @State private var loginItemProblem: String?
   @State private var alertProblem: String?
 
@@ -50,7 +49,7 @@ struct SettingsView: View {
             guard wanted else { return }
             Task {
               // Without permission there is nothing to switch on.
-              if await !Notifier.askPermission() {
+              if await !model.askToNotify() {
                 model.settings.alertsEnabled = false
                 alertProblem = "Notifications are not allowed for this app in System Settings."
               } else {
@@ -88,6 +87,7 @@ struct SettingsView: View {
     }
     .formStyle(.grouped)
     .frame(width: 520)
+    .onAppear { launchesAtLogin = model.mac.loginItem.isOn() }
   }
 
   private func hours(_ title: String, value: Binding<Double>) -> some View {
@@ -97,16 +97,13 @@ struct SettingsView: View {
   }
 
   private func setLaunchAtLogin(_ wanted: Bool) {
+    guard wanted != model.mac.loginItem.isOn() else { return }
     do {
-      if wanted {
-        try SMAppService.mainApp.register()
-      } else {
-        try SMAppService.mainApp.unregister()
-      }
+      try model.mac.loginItem.turn(wanted)
       loginItemProblem = nil
     } catch {
       loginItemProblem = "Could not change the login item: \(error.localizedDescription)"
-      launchesAtLogin = SMAppService.mainApp.status == .enabled
+      launchesAtLogin = model.mac.loginItem.isOn()
     }
   }
 }

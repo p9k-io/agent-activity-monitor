@@ -237,40 +237,6 @@ struct CleanupProposerTests {
       ])
   }
 
-  @Test func `what runs a container or a virtual machine is never cleaned up along with others`() {
-    let zombie = ProcessRecord.make(105, parent: 100, path: "node", zombie: true)
-    let machine = ProcessRecord.make(710, path: "/opt/bin/vfkit", cwd: "/work/alpha")
-    let command = ProcessRecord.make(720, path: "/opt/bin/docker", cwd: "/work/alpha")
-    let script = ProcessRecord.make(730, path: "/opt/bin/up", cwd: "/work/alpha")
-    let started = ProcessRecord.make(731, parent: 730, path: "/opt/bin/podman", cwd: "/work/alpha")
-    let helper = ProcessRecord.make(740, path: "/opt/bin/adb")
-    let inHelper = ProcessRecord.make(741, parent: 740, path: "/opt/bin/docker")
-    let app = ProcessRecord.make(
-      750, path: "/work/alpha/Example.app/Contents/MacOS/Example", cwd: "/work/alpha")
-    let inApp = ProcessRecord.make(751, parent: 750, path: "/opt/bin/docker", cwd: "/work/alpha")
-    let left = StaleFinding.Reason.orphan(formerSession: nil, since: epoch)
-    let idle = finding(.idleDevServer, .serverIdle(since: epoch), [server])
-    let findings = [
-      finding(.ownerlessLeftover, .zombie(parent: 100), [zombie], canCleanUp: false),
-      finding(.forgottenInducedLoad, .projectQuiet(since: epoch), [machine]),
-      finding(.ownerlessLeftover, left, [command]),
-      // What it has started ends with it, whether the finding names that or not.
-      finding(.ownerlessLeftover, left, [script]),
-      finding(.ownerlessLeftover, left, [app]),
-      // These two belong to no Project.
-      finding(.idleHelper, .helperIdle(since: epoch, startsAgain: "it starts again"), [helper]),
-      idle,
-    ]
-
-    let proposer = proposer(
-      [
-        root, server, worker, zombie, machine, command, script, started, helper, inHelper, app,
-        inApp,
-      ], sessions: [session()])
-
-    #expect(proposer.cleanableTogether(findings) == [idle])
-  }
-
   @Test func `a finding that cannot be cleaned up is left out`() throws {
     let zombie = ProcessRecord.make(105, parent: 100, path: "node", zombie: true)
     let stuck = finding(.ownerlessLeftover, .zombie(parent: 100), [zombie], canCleanUp: false)

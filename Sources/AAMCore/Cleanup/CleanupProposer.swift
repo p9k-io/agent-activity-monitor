@@ -83,23 +83,6 @@ public struct CleanupProposer: Sendable {
     }
   }
 
-  /// The findings a person can clean up with one confirmation. What runs a container or a virtual
-  /// machine is left out: nobody can tell who uses what is in there, so each of them is a decision
-  /// of its own.
-  public func cleanableTogether(_ findings: [StaleFinding]) -> [StaleFinding] {
-    let kinds = Dictionary(
-      (reading.inventory.projects.flatMap { $0.sessions.flatMap(\.processes) + $0.loose }
-        + reading.inventory.engines.flatMap(\.processes)).map { ($0.process.pid, $0.kind) },
-      uniquingKeysWith: { first, _ in first })
-    return findings.filter { finding in
-      finding.canCleanUp
-        && !planner.plan(for: finding.processes, in: reading.tree).ending.contains { process in
-          let kind = kinds[process.pid] ?? catalog.kind(of: process)
-          return kind == .container || kind == .virtualMachine
-        }
-    }
-  }
-
   /// Who asked for a Cleanup request, in a sentence.
   public func origin(of request: CleanupRequest) -> String { reading.origin(of: request) }
 }

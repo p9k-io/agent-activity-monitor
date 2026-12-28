@@ -2,7 +2,7 @@ import AAMCore
 import SwiftUI
 
 /// What is no longer needed, by kind, with the reason for each finding.
-struct StaleView: View {
+struct CleanupView: View {
   @Environment(AppModel.self) private var model
 
   var body: some View {
@@ -26,21 +26,15 @@ struct StaleView: View {
       }
       .safeAreaInset(edge: .bottom) {
         HStack {
-          VStack(alignment: .leading, spacing: 1) {
-            Text("Clean Up All would free \(Format.memory(model.reclaimableBytes)).")
-              .font(.callout)
-            if model.cleanableTogether.count < model.findings.count(where: \.canCleanUp) {
-              Text("Containers and virtual machines are left for you to clean up one by one.")
-                .font(.caption)
-            }
-          }
-          .foregroundStyle(.secondary)
+          Text("Clean Up All would free \(Format.memory(model.canGoBytes)).")
+            .font(.callout)
+            .foregroundStyle(.secondary)
           Spacer()
           Button("Clean Up All…") {
-            model.propose(.findings(model.cleanableTogether.map(FindingReference.init)))
+            model.propose(.findings(model.canGo.map { FindingReference($0) }))
           }
-          .disabled(model.cleanableTogether.isEmpty)
-          .accessibilityIdentifier("stale.clean-up-all")
+          .disabled(model.canGo.isEmpty)
+          .accessibilityIdentifier("cleanup.clean-up-all")
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
@@ -85,7 +79,7 @@ private struct FindingRow: View {
         .buttonStyle(.link)
         .disabled(!finding.canCleanUp)
         .opacity(finding.canCleanUp ? 1 : 0)
-        .accessibilityIdentifier("stale.clean-up")
+        .accessibilityIdentifier("cleanup.clean-up")
     }
   }
 }
