@@ -152,9 +152,9 @@ struct JudgedFindings {
   /// most comes first. Next is who starts it again, and what nobody knows comes last.
   private var known: [(Entry) -> Objection?] {
     [
-      stillWorks, hasClient, needsPerson, holdsOpenSession, mayShowAnother, isOlderCopy,
-      runsContainer, runsMachine, mayRunMachine, holdsTerminals, keepsAwake, holdsApp, endsMore,
-      runsForOthers,
+      stillWorks, mayEndEngine, hasClient, needsPerson, holdsOpenSession, mayShowAnother,
+      isOlderCopy, runsContainer, runsMachine, mayRunMachine, holdsTerminals, runsInTerminal,
+      holdsPrograms, keepsAwake, holdsApp, endsMore, runsForOthers,
     ]
   }
 
@@ -192,6 +192,18 @@ struct JudgedFindings {
       !RecentWork.isLongEnough(since: last, now: look.now)
     else { return nil }
     return .but("it worked \(Format.minutes(from: last, to: look.now)) ago")
+  }
+
+  /// An engine works for others, whatever has become of whoever has started it. Of several, the
+  /// one that most Sessions run in says most.
+  private func mayEndEngine(_ entry: Entry) -> Objection? {
+    let engine = look.engines(startedBy: entry.pids).max {
+      look.sessions(in: $0).count < look.sessions(in: $1).count
+    }
+    return engine.map { engine in
+      let need = look.presence(in: engine, called: "that").map { ", and \($0)" } ?? ""
+      return .endsToo("\(engine.phrase) runs in it and may end too\(need)")
+    }
   }
 
   /// A client that can go as well is no reason to keep what it uses.
@@ -268,6 +280,21 @@ struct JudgedFindings {
   private func holdsTerminals(_ entry: Entry) -> Objection? {
     entry.targets.contains(where: look.holdsTerminals)
       ? .but("it holds terminals, and nobody can tell whether somebody works in them") : nil
+  }
+
+  /// The same goes for what is found by itself in one of those and leaves the terminals open.
+  private func runsInTerminal(_ entry: Entry) -> Objection? {
+    entry.targets.lazy.compactMap { look.terminalServer(around: $0) }.first.map {
+      .but(
+        "it runs in \(look.names.program(of: $0).name), and nobody can tell whether somebody "
+          + "works there")
+    }
+  }
+
+  /// A person can have added one of them since, and it has the marker of that Session all the same.
+  private func holdsPrograms(_ entry: Entry) -> Objection? {
+    entry.targets.contains(where: look.holdsPrograms)
+      ? .but("it keeps programs running, and nobody can tell who added them") : nil
   }
 
   private func keepsAwake(_ entry: Entry) -> Objection? {

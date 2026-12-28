@@ -97,6 +97,55 @@ struct ProposalOfStaleTests {
     }
   }
 
+  /// It stops all it runs when it is asked to exit, so that is told when it ends alone as well.
+  @Test func `that supervisord keeps programs running is told however it ends`() throws {
+    let scene = Rules.withPrograms
+    let programs = Caution(
+      key: "programs", text: "It keeps programs running, and nobody can tell who added them.")
+    let alone = try #require(scene.proposal(ending: 60, alone: true))
+
+    #expect(alone.signalled == [60])
+    for dialog in try dialogs(scene, ending: [Rules.leftSupervisord.key]) + [alone] {
+      #expect(dialog.cautions.filter { $0.key != "nowhere" } == [programs])
+    }
+    let program = try #require(scene.proposal(ending: 200))
+    #expect(program.text("programs") == nil)
+    #expect(program.text("comesBack") == "It comes back: supervisord starts it again.")
+  }
+
+  /// The terminal goes on, and a person may have started any of it there.
+  @Test(arguments: [(Rules.withTerminals, Int32(52)), (Rules.withServerInTerminal, Int32(53))])
+  func `that somebody may work in the same terminals is told however it ends`(
+    scene: Scene, pid: Int32
+  ) throws {
+    let process = try #require(scene.reading.tree.process(pid))
+    let there = Caution(
+      key: "inTerminals:tmux",
+      text: "It runs in tmux, and nobody can tell whether somebody works there.")
+    let alone = try #require(scene.proposal(ending: pid, alone: true))
+
+    for dialog in try dialogs(scene, ending: [process.key]) + [alone] {
+      #expect(dialog.cautions.filter { $0.key != "nowhere" } == [there])
+    }
+  }
+
+  @Test func `where all terminals end, it is enough to tell of those`() throws {
+    let all = try #require(Rules.withTerminals.proposal(ending: 50))
+    let shell = try #require(Rules.withTerminals.proposal(ending: 51))
+
+    #expect(all.keys == ["terminals"])
+    #expect(shell.keys == ["inTerminals:tmux"])
+  }
+
+  @Test func `whoever ends something in terminals of their own knows what they do there`() throws {
+    let scene = Scene(processes: [
+      .make(50, path: "/opt/bin/tmux"), .make(51, parent: 50, path: "/bin/zsh", terminal: true),
+      .make(52, parent: 51, path: "/opt/bin/nvim", terminal: true),
+    ])
+
+    #expect(try #require(scene.proposal(ending: 52)).cautions == [])
+  }
+
   /// It works, so the finding cannot go. That is no reason to call a part of it something else.
   @Test func `what was found together is no news`() throws {
     let worker = ProcessRecord.make(201, parent: 200, path: "/opt/bin/worker")

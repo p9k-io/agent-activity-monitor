@@ -350,6 +350,30 @@ extension VerdictRulesTests {
       "it holds terminals, and it keeps the Mac awake", .yourCall, terminals, of: 50,
       in: withTerminals.with { $0.keepAwake = [51] }),
     Case(
+      "it holds terminals, and supervisord runs in one of them", .yourCall, terminals, of: 50,
+      in: withTerminals.with {
+        $0.processes += [
+          .make(
+            60, parent: 51, path: supervisord.executablePath, arguments: supervisord.arguments),
+          runs(200, for: 60),
+        ]
+      }),
+    Case(
+      "it is still working, and it has started an engine", .yourCall,
+      "Its Session ended 5h 2m ago, but it is still working.",
+      in: Scene.leftBehind(left).serving(below: 200).with { $0.idle[200] = busy(hours: 1) }),
+    Case(
+      "supervisord reads what the engine writes that it runs", .yourCall, withTwo, of: 60,
+      in: Scene.leftBehind(leftSupervisord).serving(below: 60).with {
+        $0.sockets = .piping([(from: 300, to: 60)])
+      }),
+    Case(
+      "supervisord runs an engine and something else", .yourCall, withTwo, of: 60,
+      in: withPrograms.serving(below: 60)),
+    Case(
+      "supervisord runs something in it, and it keeps the Mac awake", .yourCall, supervised, of: 60,
+      in: withPrograms.with { $0.keepAwake = [200] }),
+    Case(
       "it keeps the Mac awake, and the app was started from it", .yourCall,
       "Its Session ended 5h 2m ago, but it keeps this Mac awake.", of: 202,
       in: withApp.with { $0.keepAwake = [202] }),

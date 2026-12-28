@@ -25,4 +25,19 @@ extension LookIndex {
   func holdsTerminals(_ process: ProcessRecord) -> Bool {
     ProgramCatalog.terminalServers.contains(names.program(of: process).name)
   }
+
+  /// The one of those that a process runs in, where a person may have started it. Whatever a
+  /// Harness in there has started is that one's.
+  func terminalServer(around process: ProcessRecord) -> ProcessRecord? {
+    let nearest = ([process] + tree.ancestors(of: process.pid)).first {
+      holdsTerminals($0) || isHarness($0)
+    }
+    return nearest.flatMap { holdsTerminals($0) ? $0 : nil }
+  }
+
+  /// Whether it runs programs of which nobody can tell who has added them.
+  func holdsPrograms(_ process: ProcessRecord) -> Bool {
+    ProgramCatalog.sharingEnvironment.contains(names.program(of: process).name)
+      && tree.children(of: process.pid).contains { !$0.isZombie }
+  }
 }

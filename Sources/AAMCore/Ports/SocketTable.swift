@@ -45,12 +45,16 @@ public struct PipeEnd: Sendable, Equatable {
   public let peer: UInt64
   /// Whether it is the end to write into. The other one is there to read from.
   public let isWriting: Bool
+  /// Whether whoever holds it was started to read it as its input, as `claude -p` is in
+  /// `feed | claude -p`.
+  public let isInput: Bool
 
-  public init(pid: Int32, pipe: UInt64, peer: UInt64, isWriting: Bool) {
+  public init(pid: Int32, pipe: UInt64, peer: UInt64, isWriting: Bool, isInput: Bool = false) {
     self.pid = pid
     self.pipe = pipe
     self.peer = peer
     self.isWriting = isWriting
+    self.isInput = isInput
   }
 }
 
@@ -158,6 +162,11 @@ public struct SocketTable: Sendable, Equatable {
     contactsThroughPipes.peers(of: pids) { $0 != nil }
   }
 
+  /// Those of them who write what these processes read as their input.
+  public func inputWriters(to pids: Set<Int32>) -> Peers {
+    contactsThroughPipes.peers(of: pids) { $0 == .input }
+  }
+
   /// Who reads from a pipe that these processes write into. It hears when nobody writes any more,
   /// and many a program ends then.
   public func readers(of pids: Set<Int32>) -> Peers {
@@ -185,6 +194,8 @@ private struct Contacts: Sendable, Equatable {
     case unixSocket
     /// To write to whoever reads from this end.
     case pipe
+    /// To write what is the input of whoever reads from this end.
+    case input
   }
 
   private struct Contact: Equatable {
@@ -293,7 +304,8 @@ private struct Contacts: Sendable, Equatable {
     let holders = Dictionary(grouping: pipes, by: \.pipe)
     for end in pipes {
       let others = (holders[end.peer] ?? []).map(\.pid)
-      add(Contact(pids: others, offer: end.isWriting ? nil : .pipe), for: [end.pid])
+      let offer: Offer? = end.isWriting ? nil : end.isInput ? .input : .pipe
+      add(Contact(pids: others, offer: offer), for: [end.pid])
     }
   }
 }

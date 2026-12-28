@@ -175,10 +175,37 @@ extension ProposalCautions {
   /// else tells.
   func serves(_ engine: Engine, endingTools: Bool) -> [Caution] {
     let sessions = look.sessions(in: engine)
-    guard let first = sessions.first else { return [] }
-    let working = [SessionState.working, .background].flatMap { state in
-      sessions.filter { $0.state == state }
+    guard let who = text(about: sessions, in: "it") else { return [] }
+    let working = working(among: sessions).count
+    let losses = [
+      working == 0 ? nil : "\(working == 1 ? "its" : "their") work is cut off",
+      endingTools ? "the tools \(sessions.count == 1 ? "it" : "they") started there end" : nil,
+    ].compactMap(\.self)
+    let what = losses.isEmpty ? "" : " " + losses.joined(separator: " and ").asSentence
+    return [Caution(key: "serves:\(engine.harness.rawValue)", text: who + what)]
+  }
+
+  /// The engines that whatever ends has started. A Cleanup does not end them, and that is no
+  /// promise.
+  var ofStartedEngines: [Caution] {
+    look.engines(startedBy: pids).map { engine in
+      let sentences = [
+        "\(engine.phrase) runs in it and may end too".asSentence,
+        text(about: look.sessions(in: engine), in: "that"),
+      ]
+      return Caution(
+        key: "mayEnd:\(engine.harness.rawValue)",
+        text: sentences.compactMap(\.self).joined(separator: " "))
     }
+  }
+
+  /// Which Sessions run in an engine, by the names of those that work when there are any. Nil when
+  /// nobody runs in it.
+  ///
+  /// - Parameter place: What stands for the engine there.
+  private func text(about sessions: [Session], in place: String) -> String? {
+    guard let first = sessions.first else { return nil }
+    let working = working(among: sessions)
     let concerned = working.isEmpty ? sessions : working
     let titles = Listing.text(
       concerned.prefix(2).map { "\"\($0.displayTitle)\"" }, of: concerned.count)
@@ -188,19 +215,17 @@ extension ProposalCautions {
       case 1: "1 of them is"
       default: "\(working.count) of them are"
       }
-    let who =
-      switch (sessions.count, working.isEmpty) {
-      case (1, true): "The Session \"\(first.displayTitle)\" runs in it."
-      case (1, false): "The Session \"\(first.displayTitle)\" runs in it and is working."
-      case (let count, true): "\(count) Sessions run in it: \(titles)."
-      case (let count, false): "\(count) Sessions run in it, \(busy) working: \(titles)."
-      }
-    let losses = [
-      working.isEmpty ? nil : "\(working.count == 1 ? "its" : "their") work is cut off",
-      endingTools ? "the tools \(sessions.count == 1 ? "it" : "they") started there end" : nil,
-    ].compactMap(\.self)
-    let what = losses.isEmpty ? "" : " " + losses.joined(separator: " and ").asSentence
-    return [Caution(key: "serves:\(engine.harness.rawValue)", text: who + what)]
+    return switch (sessions.count, working.isEmpty) {
+    case (1, true): "The Session \"\(first.displayTitle)\" runs in \(place)."
+    case (1, false): "The Session \"\(first.displayTitle)\" runs in \(place) and is working."
+    case (let count, true): "\(count) Sessions run in \(place): \(titles)."
+    case (let count, false): "\(count) Sessions run in \(place), \(busy) working: \(titles)."
+    }
+  }
+
+  /// What a Session has started in the background is its work as well.
+  private func working(among sessions: [Session]) -> [Session] {
+    [SessionState.working, .background].flatMap { state in sessions.filter { $0.state == state } }
   }
 
   /// The Sessions that have a window in an engine. It closes with the engine.

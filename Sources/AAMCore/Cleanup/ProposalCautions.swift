@@ -12,7 +12,7 @@ struct ProposalCautions {
   let look: LookIndex
   let judged: JudgedFindings
   /// Everything that ends.
-  private let pids: Set<Int32>
+  let pids: Set<Int32>
 
   init(
     _ draft: ProposalDraft, sessions: ConcernedSessions, command: String?, look: LookIndex,
@@ -29,9 +29,9 @@ struct ProposalCautions {
   /// What a person should know most comes first, and what nobody knows comes last.
   var all: [Caution] {
     let cautions =
-      draft.parts.compactMap(noLongerStale) + disturbed + kept + pages + machines
-      + containerCommands + terminals + applications + awake + appInside + alsoEnding + stubborn
-      + returning + unknown
+      draft.parts.compactMap(noLongerStale) + disturbed + ofStartedEngines + kept + pages
+      + machines + containerCommands + terminals + inTerminals + programs + applications + awake
+      + appInside + alsoEnding + stubborn + returning + unknown
     // Two processes of one name can give the same.
     var given: Set<Caution> = []
     return cautions.filter { given.insert($0).inserted }
@@ -283,6 +283,26 @@ struct ProposalCautions {
       ] : []
   }
 
+  /// Those that go on and that something Stale runs in, where a person may have started it.
+  private var inTerminals: [Caution] {
+    claimed.flatMap(\.members).compactMap { look.terminalServer(around: $0) }
+      .filter { !pids.contains($0.pid) }.map {
+        let name = look.names.program(of: $0).name
+        return Caution(
+          key: "inTerminals:\(name)",
+          text: "It runs in \(name), and nobody can tell whether somebody works there.")
+      }
+  }
+
+  /// It stops all of them when it is asked to exit, also when it ends alone.
+  private var programs: [Caution] {
+    ending.contains(where: look.holdsPrograms)
+      ? [
+        Caution(
+          key: "programs", text: "It keeps programs running, and nobody can tell who added them.")
+      ] : []
+  }
+
   /// The applications among it. Nobody asks them when a simulator is shut down around them.
   private var applications: [Caution] {
     guard draft.means == .endProcesses else { return [] }
@@ -378,12 +398,15 @@ struct ProposalCautions {
       key: "comesBack", text: comeback.isCertain ? "It comes back: \(text.afterColon)" : text)
   }
 
-  /// The Verdict knows nothing of what else ends, and the process manager may be among that.
+  /// The Verdict gives one reason only, so what launchd does is asked for itself. Of what else ends
+  /// it knows nothing, and the process manager may be among that.
   private func returning(_ process: ProcessRecord) -> Caution? {
     let judged = JudgedProcess(process, in: look, findings: judged)
+    guard pids.contains(process.pid), judged.managed == nil else { return nil }
     let verdict = VerdictRules.verdict(on: judged)
-    return verdict.kind == .comesBack && judged.managed == nil
-      ? Caution(key: "comesBack", text: "It comes back: \(verdict.reason.afterColon)") : nil
+    return verdict.kind == .comesBack
+      ? Caution(key: "comesBack", text: "It comes back: \(verdict.reason.afterColon)")
+      : VerdictRules.comeback(of: judged).map(returning)
   }
 
   // MARK: Wording

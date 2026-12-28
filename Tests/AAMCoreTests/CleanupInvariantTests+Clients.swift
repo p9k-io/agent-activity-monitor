@@ -35,7 +35,7 @@ extension CleanupInvariantTests.Case {
     guard !now.isHidden(pid) else { return calling }
     let writing = now.pipes.filter { $0.to == pid }.compactMap { holder($0.from, for: [pid]) }
     let reading = ([pid] + filters(behind: pid)).flatMap { writer in
-      readers(of: writer, for: pid).filter { !isFilter($0) && !isHarness($0) }
+      readers(of: writer, for: pid).filter { !isFilter($0) && !readsTools($0) }
         .compactMap { holder($0, for: [pid, writer]) }
     }
     return calling + writing + reading.map { User(pid: $0.pid, name: $0.name, isReading: true) }
@@ -87,8 +87,10 @@ extension CleanupInvariantTests.Case {
     !now.isHidden(pid) && now.spec(pid)?.isFilter == true
   }
 
-  private func isHarness(_ pid: Int32) -> Bool {
-    !now.isHidden(pid) && now.spec(pid)?.isHarness == true
+  /// Whether it is a Harness that goes on when nobody writes any more. It ends when that was its
+  /// input.
+  private func readsTools(_ pid: Int32) -> Bool {
+    !now.isHidden(pid) && now.spec(pid).map { $0.isHarness && !$0.readsInput } == true
   }
 }
 
@@ -102,6 +104,9 @@ extension CleanupInvariantTests {
     let isAlone = Dictionary(grouping: certain, by: \.name).mapValues { $0.allSatisfy(\.isReading) }
     tally.users += isAlone.count
     tally.readers += isAlone.values.count { $0 }
+    tally.fed += certain.count { user in
+      user.isReading && user.pid.flatMap(row.now.spec)?.isHarness == true
+    }
     return Set(certain.map(\.name)).subtracting(told).sorted().map {
       "seed \(row.seed), \(row.subject): the dialog does not name \"\($0)\""
     }

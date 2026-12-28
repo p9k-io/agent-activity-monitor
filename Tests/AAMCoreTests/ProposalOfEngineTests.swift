@@ -205,6 +205,106 @@ struct ProposalOfEngineTests {
         == "The Session \"Conversation 0\" runs in it and is working. Its work is cut off.")
   }
 
+  // MARK: Engines that end because of something else
+
+  /// Whoever has started an engine, each from the one a person points at to the one next to it.
+  static let starters: [[ProcessRecord]] = [
+    [VerdictRulesTests.pm2], [VerdictRulesTests.supervisord], [VerdictRulesTests.forever],
+    [.make(200, path: "/opt/bin/node", arguments: ["npm start"])],
+    [
+      VerdictRulesTests.pm2,
+      .make(61, parent: 60, path: "/opt/bin/node", arguments: ["npm start"]),
+      .make(62, parent: 61, path: "/bin/sh", arguments: ["sh", "-c", "opencode serve; date"]),
+    ],
+    [Scene.terminal, Scene.shell],
+    // An application with a server of its own.
+    [.make(80, path: "/Applications/OpenCode.app/Contents/MacOS/OpenCode")],
+  ]
+
+  @Test(arguments: starters, [false, true])
+  func `whoever ends what has started an engine is told whose work that may cut off`(
+    starters: [ProcessRecord], alone: Bool
+  ) throws {
+    let scene = Scene(processes: starters).serving(below: starters.last!.pid)
+
+    let proposal = try proposal(scene, ending: starters[0].pid, alone: alone)
+
+    #expect(!proposal.ending.map(\.process.pid).contains(300))
+    #expect(
+      proposal.cautions.filter { $0.key != "programs" } == [
+        Caution(
+          key: "mayEnd:opencode",
+          text: "The OpenCode server runs in it and may end too. "
+            + "2 Sessions run in that, 1 of them is working: \"Conversation 0\".")
+      ])
+  }
+
+  @Test func `that is told also when few Sessions run in there or none`() throws {
+    func text(_ count: Int) throws -> String? {
+      try proposal(Scene(processes: [VerdictRulesTests.pm2]).serving(count, below: 60), ending: 60)
+        .text("mayEnd:opencode")
+    }
+
+    #expect(try text(0) == "The OpenCode server runs in it and may end too.")
+    #expect(
+      try text(1)
+        == "The OpenCode server runs in it and may end too. "
+        + "The Session \"Conversation 0\" runs in that and is working.")
+  }
+
+  @Test func `an engine that has started another one may take it along`() throws {
+    let scene = Self.service(.working, more: Self.tool).serving(0, below: 201)
+
+    #expect(try proposal(scene).keys == ["serves:opencode", "mayEnd:opencode"])
+  }
+
+  /// An update leaves the shells of the old service to the new one, and one of them may have started
+  /// that.
+  @Test func `a service that one of its own shells has started does not end because of itself`()
+    throws
+  {
+    let scene = Scene(processes: [.make(201, path: "/bin/zsh")])
+      .serving(below: 201, isShared: true).with { $0.parents = [201: 300] }
+
+    let proposal = try proposal(scene, ending: 300)
+
+    #expect(proposal.signalled == [300, 201])
+    #expect(proposal.keys == ["serves:opencode"])
+  }
+
+  /// What the script has started goes on and with it the engine, however that came to be.
+  @Test func `an engine goes on when whoever has started it does`() throws {
+    let script = ProcessRecord.make(60, path: "/opt/bin/node", arguments: ["node", "all.mjs"])
+    let worker = ProcessRecord.make(61, parent: 60, path: "/opt/bin/worker")
+    let scene = Scene(processes: [script, worker]).serving(below: 61)
+
+    #expect(try proposal(scene, ending: 60).keys == ["mayEnd:opencode"])
+    #expect(try proposal(scene, ending: 60, alone: true).keys == [])
+  }
+
+  @Test func `a window has started the shared service for everybody`() throws {
+    let window = VerdictRulesTests.restingWindow
+
+    #expect(
+      try proposal(window.serving(below: 100, isShared: true), ending: 100).keys
+        == ["inside:opencode:a"])
+    #expect(
+      try proposal(window.serving(below: 100), ending: 100).keys
+        == ["inside:opencode:a", "mayEnd:opencode"])
+  }
+
+  /// OpenCode lets go of the service it has started itself, not of one that was typed into a shell.
+  @Test(arguments: [false, true])
+  func `the shared service that was started in a shell may end with the window around it`(
+    alone: Bool
+  ) throws {
+    let scene = VerdictRulesTests.restingWindow.with {
+      $0.processes.append(.make(200, parent: 100, path: "/bin/zsh"))
+    }.serving(below: 200, isShared: true)
+
+    #expect(try proposal(scene, ending: 100, alone: alone).keys.contains("mayEnd:opencode"))
+  }
+
   @Test func `a tool the service runs for nobody in particular may be needed by any of them`()
     throws
   {

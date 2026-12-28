@@ -34,8 +34,8 @@ extension LookIndex {
   /// `tail -f /dev/null | esbuild in.js --watch` is there to prevent that.
   ///
   /// A Harness goes on. It reads what its tools print, and the shell that would tell that it has
-  /// started one of them is often gone. A filter has nothing to do then, so it is about whoever
-  /// reads from that.
+  /// started one of them is often gone. Only what it reads as its input keeps it running, as in
+  /// `feed | claude -p`. A filter has nothing to do then, so it is about whoever reads from that.
   private func readers(of pid: Int32, in sockets: SocketTable) -> Peers {
     var readers = Peers()
     var filters: Set<Int32> = []
@@ -48,12 +48,16 @@ extension LookIndex {
         let process = tree.process(reader)
         if process.map(isFilter) == true {
           if filters.insert(reader).inserted { writers.append(reader) }
-        } else if process.map(isHarness) != true {
+        } else if process.map(isHarness) != true || isInput(of: reader, from: writer, in: sockets) {
           readers.pids.insert(reader)
         }
       }
     }
     return readers
+  }
+
+  private func isInput(of reader: Int32, from writer: Int32, in sockets: SocketTable) -> Bool {
+    sockets.inputWriters(to: [reader]).pids.contains(writer)
   }
 
   /// Whether a process has the pipe only because something it has started reads there, as in

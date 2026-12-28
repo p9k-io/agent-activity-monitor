@@ -51,7 +51,12 @@ struct RandomMac {
     }
     /// Whether a person takes it for an application. None here starts from itself.
     var isApplication: Bool { isInDock || path.hasPrefix("/Applications/") }
-    var isEngine: Bool { arguments == RandomMac.service }
+    /// No look finds one that has ended.
+    var isEngine: Bool { arguments == RandomMac.service && !isZombie }
+    /// Whether it is the engine all windows of OpenCode share, and not one that a person has started
+    /// for something of theirs.
+    var isShared: Bool { isEngine && pid % 2 == 0 }
+    var isOpenCode: Bool { path == "/opt/bin/opencode" }
     var isWindow: Bool { RandomMac.harnesses.contains(path) && arguments.isEmpty }
     /// Whether it is a server that a window of OpenCode may have for itself.
     var isOwnServer: Bool { arguments == RandomMac.ownServer }
@@ -72,11 +77,15 @@ struct RandomMac {
     var isFilter: Bool { path == RandomMac.tee }
     /// Whether it is a program of a Harness, which reads what its tools print.
     var isHarness: Bool { RandomMac.harnesses.contains(path) }
+    /// Whether it takes what it reads from a pipe for its input.
+    var readsInput: Bool { pid % 3 == 0 }
     var isDevServer: Bool { arguments == ["node", "/opt/bin/vite"] }
     /// Whether it has started since launchd was asked what it runs.
     var isNew: Bool { key.startedAt > VerdictScene.now }
     /// Whether it starts again whatever it has started.
-    var isManager: Bool { arguments == VerdictRulesTests.pm2.arguments }
+    var isManager: Bool { arguments == VerdictRulesTests.pm2.arguments || isSupervisord }
+    /// Whether nothing tells who has added what it runs.
+    var isSupervisord: Bool { arguments == VerdictRulesTests.supervisord.arguments }
     /// Whether it only hands on what it was told to run.
     var isShell: Bool { path == "/bin/zsh" }
     /// Whether everything in it is on a terminal that somebody may look at.
@@ -99,6 +108,7 @@ struct RandomMac {
     ("/opt/bin/opencode", []), ("/opt/bin/opencode", service), ("/opt/bin/codex", []),
     (app, []), (app, []), ("/opt/bin/opencode", ownServer), (tee, ["tee", "dev.log"]),
     ("/opt/bin/node", VerdictRulesTests.pm2.arguments), (tmux, ["tmux", "new-session", "-d"]),
+    (VerdictRulesTests.supervisord.executablePath, VerdictRulesTests.supervisord.arguments),
     ("/opt/bin/files-mcp", []), ("/opt/bin/gopls", []), ("/opt/bin/docker", ["docker", "run"]),
     ("/opt/bin/vfkit", []), ("/opt/bin/limactl", ["limactl", "hostagent"]),
     ("/opt/bin/tart", ["tart", "run"]), (sandbox, []), (sandbox, []), (docker, []), (docker, []),
@@ -194,7 +204,7 @@ struct RandomMac {
 
   private mutating func open(_ window: Spec) {
     guard !isOpen(window) else { return }
-    let isOpenCode = window.path == "/opt/bin/opencode"
+    let isOpenCode = window.isOpenCode
     let engines = specs.filter { $0.isEngine && isOpenCode && random.hits(60) }
     let second = specs.last {
       $0.isWindow && $0.path == window.path && $0.pid > window.pid && !isOpen($0)
@@ -340,9 +350,11 @@ struct RandomMac {
   private var sockets: SocketTable? {
     connections.map { pairs in
       let connected = SocketTable.connecting(pairs)
+      let piped = SocketTable.piping(
+        pipes, asInputOf: Set(specs.filter(\.readsInput).map(\.pid)))
       return SocketTable(
         listeners: connected.listeners, connections: connected.connections,
-        pipes: SocketTable.piping(pipes).pipes.filter { !isHidden($0.pid) })
+        pipes: piped.pipes.filter { !isHidden($0.pid) })
     }
   }
 
@@ -350,7 +362,7 @@ struct RandomMac {
     VerdictScene(
       processes: specs.map(\.record), sessions: sessions,
       engines: specs.filter(\.isEngine).map {
-        Engine(root: $0.key, harness: .openCode, comesBack: $0.pid % 2 == 0)
+        Engine(root: $0.key, harness: .openCode, comesBack: $0.isShared)
       }, idle: idle,
       parents: machineOfTool.map { [$0.machine.pid: $0.tool.pid] } ?? [:],
       inducedLoad: machines.filter(\.isDockers).map {

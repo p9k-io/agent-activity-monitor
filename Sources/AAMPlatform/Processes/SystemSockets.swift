@@ -79,10 +79,13 @@ private struct SocketReading {
       // Without another end nobody is there any more to read or to write.
       pipe.pipeinfo.pipe_peerhandle != 0, seen.insert(pipe.pipeinfo.pipe_handle).inserted
     else { return }
+    let isWriting = Int32(bitPattern: pipe.pfi.fi_openflags) & FWRITE != 0
     pipes.append(
       PipeEnd(
         pid: pid, pipe: pipe.pipeinfo.pipe_handle, peer: pipe.pipeinfo.pipe_peerhandle,
-        isWriting: Int32(bitPattern: pipe.pfi.fi_openflags) & FWRITE != 0))
+        isWriting: isWriting,
+        // Of several descriptors for one end the lowest comes first, so this one is never missed.
+        isInput: !isWriting && descriptor == STDIN_FILENO))
   }
 
   /// Fills `info` with what the system tells about a descriptor, and says whether it did.

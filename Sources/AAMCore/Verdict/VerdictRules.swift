@@ -144,15 +144,10 @@ enum VerdictRules {
 
   /// Who needs an engine, as it is said about a process of it.
   static func need(of engine: Engine, for process: ProcessRecord, in look: LookIndex) -> String {
-    let sessions = look.sessions(in: engine)
     let isItself = engine.root == process.key
     let place = isItself ? "it" : "that"
     let text =
-      switch sessions.count {
-      case 0: "no Session runs in \(place) right now"
-      case 1: "the Session \"\(sessions[0].displayTitle)\" runs in \(place)"
-      default: "\(sessions.count) Sessions run in \(place)"
-      }
+      look.presence(in: engine, called: place) ?? "no Session runs in \(place) right now"
     return isItself ? text.asSentence : "It is part of the \(engine.title), and \(text)."
   }
 
@@ -231,13 +226,17 @@ enum VerdictRules {
   }
 
   private static func isOfBackgroundItem(_ judged: JudgedProcess) -> Verdict? {
-    let label =
-      if let job = judged.job {
-        job.label
-      } else if case .backgroundItem(let label) = judged.belonging {
-        label
-      } else { String?.none }
-    return label.map { verdict(.yourCall, Comeback.possible($0).sentence, on: judged) }
+    comeback(of: judged).map { verdict(.yourCall, $0.sentence, on: judged) }
+  }
+
+  /// What launchd does when something ends that is not Stale. What a Session or an engine has
+  /// started is there because of that, although launchd may run the program around it.
+  static func comeback(of judged: JudgedProcess) -> Comeback? {
+    let isOfAnother = judged.place?.session != nil || judged.place?.engine != nil
+    guard judged.isMainProcessOfItem || !isOfAnother else { return nil }
+    if judged.job != nil { return judged.look.background.comeback(of: judged.process) }
+    guard case .backgroundItem(let label) = judged.belonging else { return nil }
+    return .possible(label)
   }
 
   private static func anythingElse(_ judged: JudgedProcess) -> Verdict {

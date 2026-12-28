@@ -2,11 +2,47 @@ import AAMCore
 
 /// What else a dialog has to say about what ends.
 extension CleanupInvariantTests.Case {
-  /// What ends and is started again by a process manager that goes on.
-  func returning(in proposal: CleanupProposal) -> [RandomMac.Spec] {
+  /// What ends and is started again by a process manager that goes on, each with that one.
+  func returning(
+    in proposal: CleanupProposal
+  ) -> [(process: RandomMac.Spec, manager: RandomMac.Spec)] {
+    let ending = Set(proposal.ending.map(\.id))
+    return now.specs.filter { ending.contains($0.key) }.compactMap { spec in
+      manager(of: spec).flatMap { ending.contains($0.key) ? nil : (process: spec, manager: $0) }
+    }
+  }
+
+  /// What supervisord runs and stops when that ends, whether it is ended as well or not.
+  func supervised(in proposal: CleanupProposal) -> [RandomMac.Spec] {
     let ending = Set(proposal.ending.map(\.id))
     return now.specs.filter { spec in
-      ending.contains(spec.key) && manager(of: spec).map { ending.contains($0.key) } == false
+      !spec.isZombie
+        && parent(of: spec).map { $0.isSupervisord && ending.contains($0.key) } == true
+    }
+  }
+
+  /// Whether a process runs in a terminal server that goes on, where a person may have started it.
+  /// Whatever a Harness in there has started is that one's.
+  func staysInTerminal(_ spec: RandomMac.Spec, of proposal: CleanupProposal) -> Bool {
+    let nearest = ([spec] + ancestors(of: spec)).first { $0.isTerminalServer || $0.isHarness }
+    guard let nearest, nearest.isTerminalServer else { return false }
+    return !proposal.ending.contains { $0.id == nearest.key }
+  }
+
+  /// The engines that are not ended and may end all the same, because whoever has started them does.
+  /// A shell in between is only there to hand on what it was told. The one all windows share goes on
+  /// without the window that has started it, but only when no shell was in between.
+  func enginesLosingStarter(in proposal: CleanupProposal) -> [RandomMac.Spec] {
+    let ending = Set(proposal.ending.map(\.id))
+    return now.specs.filter { spec in
+      guard spec.isEngine, !ending.contains(spec.key), let first = starter(of: spec),
+        !(spec.isShared && first.isOpenCode)
+      else { return false }
+      var above = first
+      while above.isShell, !ending.contains(above.key), let next = starter(of: above) {
+        above = next
+      }
+      return ending.contains(above.key)
     }
   }
 
@@ -84,13 +120,27 @@ extension CleanupInvariantTests {
     let ending = Set(proposal.ending.map(\.id))
     let terminals = row.now.specs.filter { $0.isTerminalServer && ending.contains($0.key) }
     tally.terminals += terminals.count
+    let supervised = row.supervised(in: proposal)
+    tally.supervised += supervised.count
+    let engines = row.enginesLosingStarter(in: proposal)
+    tally.enginesLosingStarter += engines.count
 
     var faults: [String] = []
-    if returning.isEmpty == texts.contains("It comes back: PM2 starts it again.") {
-      faults.append("is wrong about what starts \(returning.map(\.pid)) again")
+    // When there are several of them, a person has to look into it anyway.
+    let managers = Set(returning.map(\.manager).map(row.name))
+    let told = Set(
+      ["PM2", "supervisord"].filter { texts.contains("It comes back: \($0) starts it again.") })
+    if managers.isEmpty != told.isEmpty || !told.isSubset(of: managers) {
+      faults.append("is wrong about what starts \(returning.map(\.process.pid)) again")
     }
     if terminals.isEmpty == texts.contains(where: { $0.hasPrefix("It holds terminals") }) {
       faults.append("is wrong about the terminals in \(terminals.map(\.pid))")
+    }
+    if supervised.isEmpty == texts.contains(where: { $0.hasPrefix("It keeps programs running") }) {
+      faults.append("is wrong about what supervisord stops with \(supervised.map(\.pid))")
+    }
+    if engines.isEmpty == proposal.keys.contains("mayEnd:opencode") {
+      faults.append("is wrong about whether the engines \(engines.map(\.pid)) may end")
     }
     faults += doubts(inCautionsOf: proposal, of: row, tally: &tally)
     return faults.map { "seed \(row.seed), \(row.subject): \($0): \(texts)" }
@@ -109,21 +159,28 @@ extension CleanupInvariantTests {
       ending.contains(spec.key) && row.now.isUnwatched(spec)
         && (stale.contains(spec.key) || row.takes(spec, along: stale))
     }
+    let isDoubtful = unwatched.contains {
+      row.obstacle(to: $0) == nil && !row.keepsUp($0, among: ending)
+    }
     let others = row.alsoEnding(with: stale, in: proposal)
     tally.alsoEnding += others.count
+    // Also of what is not Stale any more the app has said that nobody needs it.
+    let claimed = isAboutFindings ? row.asked.intersection(ending) : stale
+    let inTerminals = row.now.specs.filter { spec in
+      ending.contains(spec.key) && row.staysInTerminal(spec, of: proposal)
+        && (claimed.contains(spec.key) || row.takes(spec, along: claimed))
+    }
+    tally.inTerminals += inTerminals.count
 
     let expected = [
       ("macOS does not say whether it keeps", isClaimed && !row.now.tellsAwake),
       ("macOS does not say whether a virtual machine", isClaimed && !row.now.tellsMachines),
-      (
-        "Nobody has watched whether",
-        unwatched.contains { row.obstacle(to: $0) == nil && !row.keepsUp($0, among: ending) }
-      ),
+      ("It runs in tmux", !inTerminals.isEmpty), ("Nobody has watched whether", isDoubtful),
     ]
     if !isAboutFindings { tally.doubts += expected.count { $0.1 } }
     // Whether the server of a window was watched does not matter when both end, and what has to
     // stay ends with an application at most. That a dialog says so all the same does no harm.
-    let isOnlyAboutThose = !unwatched.isEmpty && !expected[2].1
+    let isOnlyAboutThose = !unwatched.isEmpty && !isDoubtful
     return expected.dropLast(isOnlyAboutThose ? 1 : 0).compactMap { words, isExpected in
       proposal.cautions.contains { $0.text.hasPrefix(words) } == isExpected
         ? nil : "\(isExpected ? "does not say" : "says") that \(words)"

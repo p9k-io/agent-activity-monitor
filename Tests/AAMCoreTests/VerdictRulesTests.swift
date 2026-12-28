@@ -53,6 +53,20 @@ struct VerdictRulesTests {
   @Test(arguments: holdingTerminals)
   func `what holds terminals may have a person in it`(row: Case) { check(row) }
 
+  @Test(arguments: supervising)
+  func `what supervisord runs may be of a person, whatever its marker says`(row: Case) {
+    check(row)
+  }
+
+  @Test func `what has ended in there is no reason to keep it`() {
+    let scene = Scene.leftBehind(Self.leftSupervisord, Self.runs(200, for: 60, zombie: true))
+
+    #expect(scene.verdict(of: 60)?.kind == .canGo)
+  }
+
+  @Test(arguments: startingEngines)
+  func `what has started an engine may take it along`(row: Case) { check(row) }
+
   @Test(arguments: severalObjections)
   func `of several objections the one that says most is told`(row: Case) { check(row) }
 

@@ -150,6 +150,52 @@ struct VerdictOfFindingsTests {
     }
   }
 
+  @Test func `what is wrong with a process itself is told before an engine that may end too`() {
+    // The older copy has started the engine as well, and the browser uses only the dev server.
+    let scene = Scene.session(
+      .waiting, active: 5, Rules.mcpServer(200, after: 100), Rules.mcpServer(210, after: 9000),
+      .make(201, parent: 200, path: Rules.node, arguments: Rules.dev, cwd: Scene.storefront),
+      Scene.browser
+    ).serving(below: 200).with { $0.sockets = .connecting([(70, 201)]) }
+    let findings = scene.findings
+
+    #expect(findings.map { $0.processes.map(\.pid) } == [[200, 201], [201]])
+    for findings in [findings, findings.reversed()] {
+      let profiler = scene.profiler(of: findings)
+      #expect(
+        [200, 201].map { profiler.profile(of: $0)?.verdict.reason } == [
+          "A newer copy of it runs in the same Session, but the OpenCode server runs in it and may "
+            + "end too, and 2 Sessions run in that.",
+          "No CPU use for 3h 2m, but Example Browser is connected to it.",
+        ])
+    }
+  }
+
+  /// All that ends with something counts, whatever finding it is in itself.
+  @Test
+  func `what the leftover of another Session has started is told of whoever takes that along`() {
+    func other(_ pid: Int32, parent: Int32, _ program: ProcessRecord) -> ProcessRecord {
+      .make(
+        pid, parent: parent, path: program.executablePath, arguments: program.arguments,
+        cwd: Scene.storefront, markers: ["ID": "other"])
+    }
+    func below(_ others: ProcessRecord...) -> Scene {
+      Scene.leftBehind(Self.left(200, "/opt/bin/one")).with {
+        $0.processes += others
+        $0.remember("other", endedAt: Scene.ago(hours: 7))
+      }
+    }
+    let worker = ProcessRecord.make(1, path: "/opt/bin/worker")
+    let engine = below(other(201, parent: 200, worker)).serving(below: 201)
+    let programs = below(
+      other(201, parent: 200, Rules.supervisord), other(202, parent: 201, worker))
+
+    #expect(Set(engine.findings.map { $0.processes.map(\.pid) }) == [[200], [201]])
+    #expect(engine.verdict(of: 200)?.reason == Rules.withTwo)
+    #expect(Set(programs.findings.map { $0.processes.map(\.pid) }) == [[200], [201, 202]])
+    #expect(programs.verdict(of: 200)?.reason == Rules.supervised)
+  }
+
   @Test(arguments: [true, false])
   func `what a Cleanup cannot end cannot go`(canCleanUp: Bool) {
     let scene = Scene(processes: [Rules.example])

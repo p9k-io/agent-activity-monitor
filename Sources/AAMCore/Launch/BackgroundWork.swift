@@ -36,11 +36,9 @@ struct BackgroundWork {
     job(from: process, until: \.hasTerminal)
   }
 
-  /// What launchd does when some processes end, for each of them that does the work of an item.
-  func comebacks(of ending: [ProcessRecord]) -> [Comeback] {
-    ending.compactMap { process in
-      job(of: process).flatMap { $0.isSimulator ? nil : $0.comeback(of: process) }
-    }
+  /// What launchd does when a process ends that does the work of an item.
+  func comeback(of process: ProcessRecord) -> Comeback? {
+    job(of: process).flatMap { $0.isSimulator ? nil : $0.comeback(of: process) }
   }
 
   private func job(from process: ProcessRecord, until ends: (ProcessRecord) -> Bool) -> Job? {

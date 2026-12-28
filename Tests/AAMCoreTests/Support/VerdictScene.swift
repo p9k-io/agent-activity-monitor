@@ -241,13 +241,19 @@ extension SocketTable {
   }
 
   /// Pipes, each from whoever writes into it to whoever reads from it.
-  static func piping(_ pairs: [(from: Int32, to: Int32)]) -> SocketTable {
+  ///
+  /// - Parameter readers: Those who read there what they take for their input.
+  static func piping(
+    _ pairs: [(from: Int32, to: Int32)], asInputOf readers: Set<Int32> = []
+  ) -> SocketTable {
     SocketTable(
       pipes: pairs.enumerated().flatMap { place, pair in
         let (reading, writing) = (UInt64(2 * place + 1), UInt64(2 * place + 2))
         return [
           PipeEnd(pid: pair.from, pipe: writing, peer: reading, isWriting: true),
-          PipeEnd(pid: pair.to, pipe: reading, peer: writing, isWriting: false),
+          PipeEnd(
+            pid: pair.to, pipe: reading, peer: writing, isWriting: false,
+            isInput: readers.contains(pair.to)),
         ]
       })
   }

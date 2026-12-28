@@ -41,6 +41,15 @@ struct PipeTests {
     #expect(table.clients(of: [reader, writer]).isEmpty)
   }
 
+  @Test func `what a program reads as its input is told from whatever else it reads`() {
+    let table = SocketTable.piping([(writer, reader), (writer, other)], asInputOf: [reader])
+
+    #expect(table.inputWriters(to: [reader]) == Peers(pids: [writer]))
+    #expect(table.inputWriters(to: [other]).isEmpty)
+    #expect(table.inputWriters(to: [writer]).isEmpty)
+    #expect(table.writers(to: [reader]) == Peers(pids: [writer]))
+  }
+
   @Test func `a pipe between processes that end together joins them with nobody`() {
     let table = SocketTable.piping([(writer, reader), (writer, writer)])
 
@@ -352,5 +361,29 @@ struct PipeTests {
   ])
   func `and so it can when another process of the Harness reads what it prints`(command: [String]) {
     #expect(VerdictOfFindingsTests().canGo(Self.read(by: command)) == [200])
+  }
+
+  /// `node feed.mjs | claude -p --input-format stream-json`. That is no tool of the Harness: it
+  /// ends as soon as its input does.
+  @Test(arguments: [
+    ["claude", "-p", "--input-format", "stream-json"], ["codex", "exec", "-"], ["opencode", "run"],
+  ])
+  func `what a Harness reads as its input cannot go`(command: [String]) throws {
+    let scene = Self.read(by: command)
+      .with { $0.sockets = .piping([(200, 210)], asInputOf: [210]) }
+
+    #expect(VerdictOfFindingsTests().canGo(scene).isEmpty)
+    #expect(try #require(scene.proposal(ending: 200)).keys.contains { $0.hasPrefix("client:") })
+  }
+
+  @Test func `nor can it when a filter hands on what it writes`() {
+    let scene = Self.read(
+      by: ["jq", "-c", "."],
+      .make(220, path: "/opt/bin/claude", arguments: ["claude", "-p"])
+    ).with { $0.sockets = .piping([(200, 210), (210, 220)], asInputOf: [210, 220]) }
+
+    #expect(
+      scene.verdict(of: 200)?.reason
+        == "No CPU use for 3h 2m, but Claude Code is connected to it.")
   }
 }

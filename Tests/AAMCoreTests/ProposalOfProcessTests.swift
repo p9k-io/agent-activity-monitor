@@ -254,16 +254,6 @@ struct ProposalOfProcessTests {
       ])
   }
 
-  @Test(arguments: VerdictRulesTests.startedAgain.filter { $0.kind == .comesBack })
-  func `what comes back by itself says so`(row: VerdictRulesTests.Case) throws {
-    let text = try #require(try proposal(row.scene, ending: row.pid).text("comesBack"))
-
-    let startsWithName = ["macOS", "Unity", "PM2"].contains(where: row.reason.hasPrefix)
-    let reason =
-      startsWithName ? row.reason : row.reason.prefix(1).lowercased() + row.reason.dropFirst()
-    #expect(text == "It comes back: " + reason)
-  }
-
   // MARK: Applications
 
   static let app = "/Applications/Example.app/Contents/MacOS/Example"
@@ -470,18 +460,5 @@ struct ProposalOfProcessTests {
           "Only the window of the Session \"Checkout redesign\" closes.",
           "The Session \"Checkout redesign\" goes on working in the shared OpenCode service.",
         ])
-  }
-
-  @Test func `a backup that only waits for the network is told to be at work`() throws {
-    let scene = VerdictRulesTests.on(
-      Scene.item(restart: .never, every: 600), VerdictRulesTests.example
-    ).with { $0.sockets = .callingOut(200) }
-
-    #expect(
-      try proposal(scene).cautions == [
-        Caution(key: "busy:example", text: "It is doing its scheduled work right now.")
-      ])
-    // One that rests has nothing to be stopped in the middle of.
-    #expect(try proposal(scene.with { $0.sockets = SocketTable() }).keys == ["comesBack"])
   }
 }

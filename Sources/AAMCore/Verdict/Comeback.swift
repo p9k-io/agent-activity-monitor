@@ -75,7 +75,7 @@ extension LookIndex {
   /// - Parameter pids: Everything that ends at the same time.
   func comeback(of processes: [ProcessRecord], endingWith pids: Set<Int32>) -> Comeback? {
     let comebacks =
-      background.comebacks(of: processes)
+      processes.compactMap(background.comeback)
       + [managed(processes, endingWith: pids)].compactMap(\.self)
     return comebacks.first(where: \.isCertain) ?? comebacks.first
   }

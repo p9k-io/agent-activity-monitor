@@ -95,7 +95,27 @@ struct SystemSocketsTests {
     #expect(table.peers(of: [helper.pid], countingPipes: true).pids == [getpid()])
     #expect(table.writers(to: [helper.pid]) == Peers(pids: [getpid()]))
     #expect(table.writers(to: [getpid()]).pids.contains(helper.pid))
+    // This process has an input of its own, whatever that is.
+    #expect(table.inputWriters(to: [helper.pid]) == Peers(pids: [getpid()]))
+    #expect(!table.inputWriters(to: [getpid()]).pids.contains(helper.pid))
     #expect(table.unreadable.isEmpty)
+  }
+
+  @Test func `an end to write into is no input, wherever a program holds it`() throws {
+    // As with `server 0>&1 | tee log`.
+    let (output, helper) = (Pipe(), Process())
+    helper.executableURL = Helper.url
+    helper.arguments = ["sleep", "30"]
+    helper.standardInput = output.fileHandleForWriting
+    helper.standardOutput = output
+    helper.standardError = FileHandle.nullDevice
+    try helper.run()
+    defer { helper.terminate() }
+
+    let pipes = source.table(of: [helper.processIdentifier]).pipes
+
+    #expect(pipes.map(\.isWriting) == [true])
+    #expect(pipes.map(\.isInput) == [false])
   }
 
   @Test func `a pipe that nobody holds the other end of any more connects with nobody`()
@@ -113,6 +133,7 @@ struct SystemSocketsTests {
     // What it prints and what it complains about goes into the same pipe.
     let pipes = source.table(of: [helper.processIdentifier]).pipes
     #expect(pipes.map(\.isWriting) == [false, true])
+    #expect(pipes.map(\.isInput) == [true, false])
     try input.fileHandleForWriting.close()
     try output.fileHandleForReading.close()
     // What another test is starting right now holds everything this process does for a moment.

@@ -28,6 +28,11 @@ extension ProgramCatalog {
     "gfold", "gfmt", "gpaste", "ggrep", "gegrep", "gfgrep", "gsed", "gawk",
   ]
 
+  /// The process managers that start everything with their own environment. The marker of a Session
+  /// in there tells who has started the manager, and nothing about who has added a program since.
+  /// The others hand on the environment of whoever asks.
+  static let sharingEnvironment: Set<String> = ["supervisord"]
+
   /// The command that has a process manager stop one of the programs it runs, and not start it
   /// again. PM2 and supervisord go by names that nobody can see from outside, so a person has to
   /// put that in.

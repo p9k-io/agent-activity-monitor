@@ -93,6 +93,34 @@ struct AutomaticCleanupOfferTests {
     #expect(mac.rest(minutes: 45).obstacles(to: 210) == [.endsMore(name: "gopls")])
   }
 
+  /// All it runs has the marker of the Session that has ended, also what a person has added.
+  @Test func `what supervisord runs is left to a person`() {
+    let supervisord = VerdictRulesTests.leftSupervisord
+    var mac = WatchedMac(supervisord, VerdictRulesTests.runs(200, for: 60)).with {
+      $0.offer = .whatCanGo
+    }
+    var empty = WatchedMac(supervisord).with { $0.offer = .whatCanGo }
+
+    let judgement = mac.rest(minutes: 9 * 60)
+    #expect(judgement.order == nil)
+    #expect(judgement.obstacles(to: 60) == [.notOffered])
+    #expect(empty.rest(minutes: 30).ending == [60])
+  }
+
+  /// It works for others, and it may end with whoever has started it.
+  @Test func `what has started an engine is left to a person`() {
+    let engine = ProcessRecord.make(
+      300, parent: 60, path: "/opt/bin/opencode", arguments: ["opencode", "serve"])
+    var mac = WatchedMac(VerdictRulesTests.leftPM2, engine).with {
+      $0.offer = .whatCanGo
+      $0.engines = [Engine(root: engine.key, harness: .openCode, comesBack: false)]
+    }
+    var empty = WatchedMac(VerdictRulesTests.leftPM2).with { $0.offer = .whatCanGo }
+
+    #expect(mac.rest(minutes: 9 * 60).obstacles(to: 60) == [.notOffered])
+    #expect(empty.rest(minutes: 30).ending == [60])
+  }
+
   /// What a person has chosen to keep is not offered to them either.
   @Test func `one reason is not told twice`() {
     var mac = Mac.leftover.with {

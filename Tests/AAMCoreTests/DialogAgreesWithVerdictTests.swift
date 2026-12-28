@@ -12,8 +12,9 @@ struct DialogAgreesWithVerdictTests {
 
   static let cases =
     Rules.untouchable + Rules.keptAndStale + Rules.objections + Rules.returning + Rules.staying
-    + Rules.holdingTerminals + Rules.severalObjections + Rules.startedAgain + Rules.engines
-    + Rules.inSessions + Rules.others + VerdictOfFindingsTests.whole
+    + Rules.holdingTerminals + Rules.supervising + Rules.startingEngines + Rules.severalObjections
+    + Rules.startedAgain + Rules.engines + Rules.inSessions + Rules.others
+    + VerdictOfFindingsTests.whole
 
   static func cases(_ kind: Verdict.Kind) -> [Case] { cases.filter { $0.kind == kind } }
 
@@ -73,6 +74,9 @@ struct DialogAgreesWithVerdictTests {
     ("runs a container", "containerCommand"),
     ("virtual machine", "containers"),
     ("it holds terminals", "terminals"),
+    ("whether somebody works there", "inTerminals:"),
+    ("it keeps programs running", "programs"),
+    ("runs in it and may end too", "mayEnd:"),
     ("it keeps this Mac awake", "awake"),
     ("Agent Activity Monitor runs in it", "app"),
     ("Example runs in it and would end too", "application:Example"),

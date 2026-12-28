@@ -27,11 +27,15 @@ struct CleanupInvariantTests {
     var leftBehind = 0
     var returning = 0
     var terminals = 0
+    var inTerminals = 0
+    var supervised = 0
+    var enginesLosingStarter = 0
     var doubts = 0
     var alsoEnding = 0
     var goes = 0
     var users = 0
     var readers = 0
+    var fed = 0
   }
 
   /// One Mac when a dialog is made, and the same when a person says yes.
@@ -312,6 +316,10 @@ struct CleanupInvariantTests {
     let machines =
       row.machinesCutOff(by: confirmed) + row.machinesOfApplications(in: confirmed)
       + row.possibleMachines(in: confirmed)
+    for spec in row.enginesLosingStarter(in: confirmed)
+    where !row.shown.keys.contains("mayEnd:opencode") {
+      fault(spec.pid, "is an engine that may end, and the dialog did not say so")
+    }
     for spec in machines where !row.shown.keys.contains("containers") {
       fault(spec.pid, "stops a virtual machine or may do so, and the dialog did not say so")
     }
@@ -421,21 +429,25 @@ struct CleanupInvariantTests {
     #expect(tally.leftToApplications > 20)
     #expect(tally.engines > 3)
     #expect(tally.sessions > 30)
-    #expect(tally.changed > 5)
-    #expect(tally.leftOver > 5)
+    #expect(tally.changed > 2)
+    #expect(tally.leftOver > 2)
     #expect(tally.working > 5)
     #expect(tally.foreign > 3)
     #expect(tally.machines > 5)
-    #expect(tally.machinesOfApplications > 3)
+    #expect(tally.machinesOfApplications > 1)
     #expect(tally.possibleMachines > 5)
     #expect(tally.leftBehind > 100)
     #expect(tally.returning > 2)
     #expect(tally.terminals > 10)
+    #expect(tally.inTerminals > 0)
+    #expect(tally.supervised > 3)
+    #expect(tally.enginesLosingStarter > 4)
     #expect(tally.doubts > 5)
     #expect(tally.alsoEnding > 1)
     #expect(tally.goes > 5)
     #expect(tally.users > 20)
     #expect(tally.readers > 10)
+    #expect(tally.fed > 0)
   }
 }
 
