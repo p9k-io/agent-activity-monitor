@@ -234,6 +234,17 @@ struct SamplerDetailTests {
     #expect(sockets.foreignQuestions.allSatisfy { $0 == [100, 101] })
   }
 
+  /// Its port would be missing from both answers otherwise, and pass for a free one.
+  @Test func `whoever macOS does not let us ask is asked about like a stranger`() async {
+    let sockets = DeclaredSockets(SocketTable(unreadable: [101]), foreign: [])
+    let sampler = sampler(looks(at: 0), sockets: sockets)
+
+    _ = await sampler.tick([.sockets, .foreignPorts])
+    await sampler.settle()
+
+    #expect(sockets.foreignQuestions == [[100]])
+  }
+
   @Test func `ports of others nobody could find out are not taken for free ones`() async {
     let sampler = sampler(looks(at: 0, 3), sockets: DeclaredSockets(foreign: nil))
 

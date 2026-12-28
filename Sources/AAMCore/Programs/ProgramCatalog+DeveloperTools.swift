@@ -109,6 +109,11 @@ extension ProgramCatalog {
     Entry(
       "nodemon", isScript: true, "Starts a program again whenever its code changes.",
       lost: "The program it runs ends too."),
+    watcher("watchexec"), watcher("entr"),
+    watcher("chokidar", files: ["chokidar", "chokidar-cli"], isScript: true),
+    Entry(
+      "fswatch", "Watches files and tells another program which ones changed.",
+      busyWhen: "many files change", lost: "That program does not hear of changes any more."),
     application("uvicorn", language: "Python"), application("gunicorn", language: "Python"),
     application("flask", language: "Python"), application("rails", language: "Ruby"),
     application("puma", language: "Ruby"),
@@ -132,6 +137,15 @@ extension ProgramCatalog {
       name, isScript: true, "Runs a web application written in \(language).",
       busyWhen: "the application gets requests",
       lost: "The application stops working until you start it again.")
+  }
+
+  /// It waits for files to change, and only a person starts it again.
+  private static func watcher(
+    _ name: String, files: [String]? = nil, isScript: Bool = false
+  ) -> Entry {
+    Entry(
+      name, files: files, isScript: isScript, "Runs a command again whenever files change.",
+      busyWhen: "many files change", lost: "Changes do not run that command any more.")
   }
 
   private static func webServer(_ name: String, files: [String]? = nil) -> Entry {

@@ -71,12 +71,8 @@ struct MonitorTests {
     #expect(later.memory.sessions[session]?.endedAt == epoch.addingTimeInterval(300))
   }
 
-  @Test func `usage is measured only by a look that follows another`() {
-    let first = monitor([root, child], store: nil).look()
-    let second = monitor([root, child], after: 5, store: nil).look(after: first.observation)
-
-    #expect(first.usage == nil)
-    #expect(second.usage != nil)
+  @Test func `one look alone measures nothing`() {
+    #expect(monitor([root, child], store: nil).look().usage == nil)
   }
 
   /// The child after it computed for a tenth of a second.
@@ -84,14 +80,17 @@ struct MonitorTests {
     101, parent: 100, path: "/opt/bin/node", cpu: .milliseconds(100))
 
   @Test func `what works from one look to the next is working, and of the rest nothing is known`() {
-    let first = monitor([root, child], store: nil).look()
+    let before = Snapshot(takenAt: epoch, processes: [root, child])
+    let after = Snapshot(takenAt: epoch.addingTimeInterval(1), processes: [root, working])
+    let monitor = Monitor(
+      observer: Observer(
+        source: ScriptedSource([before, before, after]), adapters: [ClaudeLike()]),
+      store: nil, ownUser: 501)
 
-    let second = monitor([root, working], after: 1, store: nil).look(after: first.observation)
+    let sample = monitor.sample(over: 0)
 
-    let now = second.observation.snapshot.takenAt
-    #expect(first.memory.idleTime(of: child.key, now: epoch) == .notWatched)
-    #expect(second.memory.idleTime(of: child.key, now: now) == .busy(since: nil))
-    #expect(second.memory.idleTime(of: root.key, now: now) == .notWatched)
+    #expect(sample.memory.idleTime(of: child.key, now: sample.takenAt) == .busy(since: nil))
+    #expect(sample.memory.idleTime(of: root.key, now: sample.takenAt) == .notWatched)
   }
 
   /// What the app saved about the child at the epoch: it had done nothing for three hours.
@@ -106,14 +105,13 @@ struct MonitorTests {
   @Test func `what the app saves about activity while somebody looks is not overwritten`() throws {
     let (store, app) = (try Store(url: url), try Store(url: url))
     try app.save(saved)
-    let first = monitor([root, child], after: 60, store: store).look()
     var changed = saved
     changed.activity[child.key]?.lastBusyAt = epoch.addingTimeInterval(55)
     changed.activityAsOf = epoch.addingTimeInterval(55)
 
     let newer = changed
     _ = monitor([root, working], after: 61, store: store, meanwhile: { try? app.save(newer) })
-      .look(after: first.observation)
+      .look()
 
     let kept = try store.loadMemory()
     #expect(kept.activity == newer.activity)

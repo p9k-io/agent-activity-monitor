@@ -63,10 +63,9 @@ public struct Monitor: Sendable {
       machineRights: parts.machineRights, store: store)
   }
 
-  /// - Parameter previous: The look before this one. With it, usage is measured, and what works
-  ///   right now is known to.
-  public func look(after previous: Reading? = nil) -> Look {
-    look { snapshot in previous.map { Usage(previous: $0.snapshot, current: snapshot) } }
+  /// Looks once. What anything uses takes more than one look to tell: see `sample`.
+  public func look() -> Look {
+    look { _ in nil }
   }
 
   /// - Parameter measure: Says what was used since the look before, when there was one. It is asked
@@ -150,10 +149,8 @@ public struct Monitor: Sendable {
 
     let snapshot = after.observation.snapshot
     if detail.contains(.foreignPorts) {
-      // A process whose sockets could not be read is a stranger too. Its port would be missing
-      // from both answers otherwise, and pass for a free one.
-      let own = Set(snapshot.pids(of: ownUser)).subtracting(facts.sockets?.unreadable ?? [])
-      facts.foreign = sockets?.foreignListeners(besides: own)
+      facts.foreign = sockets?.foreignListeners(
+        besides: snapshot.pids(of: ownUser, toldBy: facts.sockets))
     }
     if detail.contains(.signatures), let signatures {
       for path in snapshot.programs { facts.signatures[path] = signatures.read(path) }
@@ -181,10 +178,5 @@ public struct Monitor: Sendable {
   /// read, one that lies in the folder where somebody asks.
   public func signature(of process: ProcessRecord) -> CodeSignature? {
     process.executablePath.hasPrefix("/") ? signatures?.read(process.executablePath) : nil
-  }
-
-  /// The induced load among the processes of an observation.
-  public func inducedLoad(in observation: Reading) -> [InducedLoad] {
-    observer.inducedLoad(in: observation.snapshot)
   }
 }

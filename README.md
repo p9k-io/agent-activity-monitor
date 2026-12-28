@@ -120,6 +120,8 @@ scripts/run-app.sh -showWindow YES
 
 builds it and runs it with its window open. Without the argument it starts in the menu bar only. With `-demo YES` it shows made-up Sessions instead of your machine, which is how to look around without anything real at stake.
 
+What `swift build` and `scripts/run-app.sh` build keeps its store and its settings apart, under `io.p9k.agent-activity-monitor.debug`, so it does not get in the way of the app you have installed.
+
 ## Documentation
 
 - [GLOSSARY.md](GLOSSARY.md): the words this project uses and what they mean.

@@ -15,26 +15,49 @@ public final class Store: @unchecked Sendable {
   /// The version of the tables this code reads and writes.
   public static let schemaVersion = StoreSchema.version
 
-  /// Where the store lives: the path in `AAM_STORE` when it is set, otherwise the app's folder
+  // MARK: Where it is
+
+  /// The identifier of the app, which its folder has its name from.
+  private static let app = "io.p9k.agent-activity-monitor"
+
+  /// Whether this was built to try something out, as `swift build` and `scripts/run-app.sh` do.
+  public static var isDebugBuild: Bool {
+    #if DEBUG
+      true
+    #else
+      false
+    #endif
+  }
+
+  /// Where the store of this build lives.
+  public static var defaultURL: URL { url() }
+
+  /// Where the store of a build lives: the path in `AAM_STORE` when it is set, otherwise a folder
   /// in Application Support.
-  public static var defaultURL: URL {
-    if let path = chosenPath(in: ProcessInfo.processInfo.environment) {
-      return URL(fileURLWithPath: path)
-    }
+  ///
+  /// A debug build has a folder of its own, so that nobody has to think of `AAM_STORE` first. A
+  /// newer version may change the tables, and then the installed app saves nothing any more.
+  public static func url(
+    environment: [String: String] = ProcessInfo.processInfo.environment,
+    isDebugBuild: Bool = Store.isDebugBuild
+  ) -> URL {
+    if let path = chosenPath(in: environment) { return URL(fileURLWithPath: path) }
     return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-      .appendingPathComponent("io.p9k.agent-activity-monitor", isDirectory: true)
+      .appendingPathComponent(isDebugBuild ? app + ".debug" : app, isDirectory: true)
       .appendingPathComponent("aam.sqlite")
   }
 
   /// The settings that go with the store, by the name of their suite. Nil for those of the
   /// installed app.
   ///
-  /// A build somebody tries out runs with a store somewhere else. What is switched on there must
-  /// not be switched on in the installed app, which looks after real work.
+  /// What is switched on in a build somebody tries out must not be switched on in the installed
+  /// app, which looks after real work.
   public static func settingsSuite(
-    environment: [String: String] = ProcessInfo.processInfo.environment
+    environment: [String: String] = ProcessInfo.processInfo.environment,
+    isDebugBuild: Bool = Store.isDebugBuild
   ) -> String? {
-    chosenPath(in: environment) == nil ? nil : "io.p9k.agent-activity-monitor.scratch"
+    if chosenPath(in: environment) != nil { return app + ".scratch" }
+    return isDebugBuild ? app + ".debug" : nil
   }
 
   private static func chosenPath(in environment: [String: String]) -> String? {

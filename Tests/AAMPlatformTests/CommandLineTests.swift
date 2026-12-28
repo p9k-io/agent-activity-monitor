@@ -134,6 +134,22 @@ struct CommandLineTests: CommandLineSuite {
     #expect(FileManager.default.fileExists(atPath: store.path))
   }
 
+  /// Nobody who runs a build of their own has to think of `AAM_STORE` to spare the installed app.
+  @Test func `without AAM_STORE it is kept apart from what the installed app remembers`() throws {
+    let aam = Process()
+    aam.executableURL = command
+    aam.arguments = ["sessions"]
+    aam.environment = environment.filter { $0.key != "AAM_STORE" }
+    aam.standardOutput = FileHandle.nullDevice
+    try aam.run()
+    aam.waitUntilExit()
+
+    let support = scratch.url.appendingPathComponent("home/Library/Application Support")
+    #expect(
+      try FileManager.default.contentsOfDirectory(atPath: support.path)
+        == ["io.p9k.agent-activity-monitor" + (Store.isDebugBuild ? ".debug" : "")])
+  }
+
   // MARK: Cleanup requests
 
   @Test func `a Session is found from the record its Harness keeps in the home directory`()

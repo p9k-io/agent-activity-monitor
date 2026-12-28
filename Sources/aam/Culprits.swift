@@ -22,20 +22,21 @@ struct Culprits: ParsableCommand {
   }
 
   func run() throws {
-    let monitor = Monitor.system()
-    let before = monitor.look()
-    Thread.sleep(forTimeInterval: interval)
-    let after = monitor.look(after: before.observation).observation
-    let culprits = CulpritRanker(threshold: threshold).culprits(
-      in: after.inventory,
-      usage: Usage(previous: before.observation.snapshot, current: after.snapshot),
-      inducedLoad: monitor.inducedLoad(in: after)
-    )
-    let report = CulpritsReport(after, intervalSeconds: interval, culprits: culprits)
+    let report = CulpritsReport(in: .system(), over: interval, above: threshold)
     if output.json {
       try printJSON(report)
     } else {
       printText(report.table)
     }
+  }
+}
+
+extension CulpritsReport {
+  /// Measures for `interval` seconds. `threshold` is in percent of one core.
+  init(in monitor: Monitor, over interval: TimeInterval = 1, above threshold: Double = 25) {
+    let sample = monitor.sample(over: interval)
+    self.init(
+      sample.observation, intervalSeconds: interval,
+      culprits: CulpritRanker(threshold: threshold).culprits(among: sample.groups))
   }
 }

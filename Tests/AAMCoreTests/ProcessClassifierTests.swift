@@ -58,6 +58,20 @@ struct ProcessClassifierTests {
     #expect(classifier.kind(of: process) == expected)
   }
 
+  /// They serve nothing. They wait for files to change and tell or run something then.
+  @Test(arguments: [
+    ("/opt/bin/fswatch", ["fswatch", "-o", "src"]),
+    ("/opt/bin/watchexec", ["watchexec", "--exts", "rs", "make"]),
+    ("/opt/bin/entr", ["entr", "-r", "make"]),
+    ("/opt/bin/node", ["npm", "exec", "chokidar-cli", "src", "-c", "make"]),
+    ("/opt/bin/node", ["node", "/work/node_modules/.bin/chokidar", "src"]),
+  ])
+  func `what only watches files is a dev server`(path: String, arguments: [String]) {
+    let process = ProcessRecord.make(1, path: path, arguments: arguments)
+
+    #expect(classifier.kind(of: process) == .devServer)
+  }
+
   @Test(arguments: [
     ("/opt/bin/postgres", ["postgres", "-D", "/work/data"], ProcessKind.database),
     ("/opt/bin/postgres", ["postgres: checkpointer "], .database),

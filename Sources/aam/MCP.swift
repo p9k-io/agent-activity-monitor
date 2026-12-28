@@ -67,15 +67,7 @@ enum MCPTools {
           + "including load outside any Session such as simulators and browser content. "
           + "Measures for one second."
       ) { _ in
-        let monitor = monitor()
-        let before = monitor.look()
-        Thread.sleep(forTimeInterval: 1)
-        let after = monitor.look(after: before.observation).observation
-        let culprits = CulpritRanker().culprits(
-          in: after.inventory,
-          usage: Usage(previous: before.observation.snapshot, current: after.snapshot),
-          inducedLoad: monitor.inducedLoad(in: after))
-        return try jsonText(CulpritsReport(after, intervalSeconds: 1, culprits: culprits))
+        try jsonText(CulpritsReport(in: monitor()))
       },
       tool(
         "list_stale",

@@ -241,7 +241,7 @@ public actor Sampler {
       start(.launchItems) { await $0.readLaunchItems() }
     }
     if detail.contains(.foreignPorts), foreignIsDue.now(at: snapshot.awake) {
-      let own = Set(snapshot.pids(of: ownUser))
+      let own = snapshot.pids(of: ownUser, toldBy: sample.facts.sockets)
       start(.foreignPorts) { await $0.readForeignPorts(besides: own) }
     }
     if detail.contains(.signatures) {

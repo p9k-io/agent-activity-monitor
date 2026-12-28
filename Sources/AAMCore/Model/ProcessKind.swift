@@ -162,6 +162,8 @@ extension ProcessClassifier {
       $0.programs = [
         "dev", "vite", "nodemon", "webpack-dev-server", "http-server", "live-server",
         "browser-sync", "uvicorn", "gunicorn", "metro",
+        // These serve nothing. They wait for files to change and tell or run something then.
+        "fswatch", "watchexec", "entr", "chokidar", "chokidar-cli",
       ]
     },
     rule(.devServer) {

@@ -33,17 +33,44 @@ struct StoreTests {
     return memory
   }
 
-  /// What somebody switches on while they try out a build must not be on in the installed app.
-  @Test(
-    arguments: [
-      ([:], nil), (["AAM_STORE": ""], nil),
-      (["AAM_STORE": "/scratch/aam.sqlite"], "io.p9k.agent-activity-monitor.scratch"),
-    ] as [([String: String], String?)])
-  func `a store somewhere else has settings of its own`(
-    environment: [String: String], suite: String?
-  ) {
-    #expect(Store.settingsSuite(environment: environment) == suite)
+  // MARK: Where it is
+
+  struct Place: Sendable {
+    let chosen: String?
+    let isDebugBuild: Bool
+    let path: String
+    let suite: String?
   }
+
+  static let folders = "/Library/Application Support/io.p9k.agent-activity-monitor"
+  static let places = [
+    Place(chosen: nil, isDebugBuild: false, path: "\(folders)/aam.sqlite", suite: nil),
+    Place(chosen: "", isDebugBuild: false, path: "\(folders)/aam.sqlite", suite: nil),
+    Place(
+      chosen: nil, isDebugBuild: true, path: "\(folders).debug/aam.sqlite",
+      suite: "io.p9k.agent-activity-monitor.debug"),
+    Place(
+      chosen: "/scratch/aam.sqlite", isDebugBuild: false, path: "/scratch/aam.sqlite",
+      suite: "io.p9k.agent-activity-monitor.scratch"),
+    Place(
+      chosen: "/scratch/aam.sqlite", isDebugBuild: true, path: "/scratch/aam.sqlite",
+      suite: "io.p9k.agent-activity-monitor.scratch"),
+  ]
+
+  /// A newer version may give the store tables the installed app cannot write to, and what is
+  /// switched on in a build somebody tries out must not be on in the app that looks after real work.
+  @Test(arguments: places)
+  func `a build somebody tries out has a store and settings of its own`(place: Place) {
+    let environment = place.chosen.map { ["AAM_STORE": $0] } ?? [:]
+
+    let url = Store.url(environment: environment, isDebugBuild: place.isDebugBuild)
+    let suite = Store.settingsSuite(environment: environment, isDebugBuild: place.isDebugBuild)
+
+    #expect(url.path.hasSuffix(place.path))
+    #expect(suite == place.suite)
+  }
+
+  // MARK: What it remembers
 
   @Test func `a new store remembers nothing`() throws {
     #expect(try Store(url: url).loadMemory() == .empty)

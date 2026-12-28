@@ -3,6 +3,8 @@ import AAMPlatform
 import Foundation
 import Testing
 
+@testable import aam
+
 /// When a process ends, the system hands all the CPU time it ever used to its parent, all at once.
 /// What it used before anybody measured is not what its parent does now.
 struct EndedMeanwhileTests {
@@ -24,18 +26,27 @@ struct EndedMeanwhileTests {
       processes: child == .running ? [shell, worker] : [shell])
   }
 
-  @Test(arguments: [
+  static let ends = [
     [Child.ending, .collected, .collected], [.running, .ending, .collected],
     [.running, .running, .ending], [.running, .running, .collected],
-  ])
-  func `what a process used before it was measured is charged to nobody`(child: [Child]) {
-    let lists = zip(child, [0, 0.1, 10]).map(Self.list)
-    let monitor = Monitor(
-      observer: Observer(source: ScriptedSource(lists), adapters: []), store: nil, ownUser: 501)
+  ]
 
-    let sample = monitor.sample(over: 0)
+  static func monitor(_ child: [Child]) -> Monitor {
+    let lists = zip(child, [0, 0.1, 10]).map(Self.list)
+    return Monitor(
+      observer: Observer(source: ScriptedSource(lists), adapters: []), store: nil, ownUser: 501)
+  }
+
+  @Test(arguments: ends)
+  func `what a process used before it was measured is charged to nobody`(child: [Child]) {
+    let sample = Self.monitor(child).sample(over: 0)
 
     #expect(sample.groups.map(\.cpuPercent) == [0])
     #expect(sample.takenAt == epoch.addingTimeInterval(10))
+  }
+
+  @Test(arguments: ends)
+  func `nobody becomes a Culprit by it`(child: [Child]) {
+    #expect(CulpritsReport(in: Self.monitor(child), over: 0).culprits.map(\.cpuPercent) == [])
   }
 }
