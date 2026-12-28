@@ -57,6 +57,7 @@ final class Database {
   }
 
   private let connection: OpaquePointer
+  private let patience: Duration
 
   /// - Parameter patience: How long to wait for somebody else who is writing.
   init(url: URL, access: Access = .full, patience: Duration = .seconds(2)) throws {
@@ -73,6 +74,7 @@ final class Database {
       throw StoreError(description: "\(url.path): \(message)")
     }
     connection = opened
+    self.patience = patience
     sqlite3_busy_timeout(connection, Int32(patience / .milliseconds(1)))
     if access == .readOnly {
       // Opening alone tells nothing: the file is first looked at when something is read.
@@ -101,6 +103,21 @@ final class Database {
       url.path + "-wal", O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, file.st_mode & 0o777)
     if log >= 0 {
       close(log)
+    }
+  }
+
+  /// Has the file keep a log of what is written, for good. From then on nobody who reads waits for
+  /// whoever writes, and the other way round.
+  ///
+  /// SQLite waits for others before it does anything else, but gives up at once when somebody uses a
+  /// file it should change to that. Two programs that make a new file at the same moment do.
+  func keepLog() throws {
+    let end = ContinuousClock.now + patience
+    while sqlite3_exec(connection, "PRAGMA journal_mode = WAL", nil, nil, nil) != SQLITE_OK {
+      guard sqlite3_errcode(connection) == SQLITE_BUSY, ContinuousClock.now < end else {
+        throw failure()
+      }
+      Thread.sleep(forTimeInterval: 0.01)
     }
   }
 

@@ -81,9 +81,10 @@ public final class Store: @unchecked Sendable {
     // Before the first thing is written: SQLite gives the files it keeps beside this one the
     // same permissions.
     try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+    try database.keepLog()
     // The SQLite in macOS leaves it to the system when the log gets to the disk. The minutes
     // before a Mac freezes are the ones history is there for, so they do not wait.
-    try database.execute("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL")
+    try database.execute("PRAGMA synchronous = FULL")
     try StoreSchema.bringUpToDate(database, upgrading: upgrading)
   }
 

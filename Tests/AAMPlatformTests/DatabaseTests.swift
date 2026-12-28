@@ -95,6 +95,18 @@ struct DatabaseTests {
     #expect(try numbers(in: reader) == [1, 2])
   }
 
+  @Test func `nobody waits for ever to change a file that somebody else goes on using`() throws {
+    let other = try Database(url: url)
+    try other.execute("BEGIN IMMEDIATE")
+    let database = try Database(url: url, patience: .milliseconds(50))
+
+    let start = ContinuousClock.now
+    let refusal = #expect(throws: StoreError.self) { try database.keepLog() }
+
+    #expect(refusal?.description == "database is locked")
+    #expect(ContinuousClock.now - start >= .milliseconds(50))
+  }
+
   // MARK: Reading what belongs to somebody else
 
   /// Makes a file in this journal mode with one number in it, and closes it.
