@@ -277,17 +277,15 @@ struct StoreLoadTests {
     #expect(report.programs.map(\.peakMemoryBytes) == [10_000_000])
   }
 
-  @Test func `around a moment there are a few minutes, and later the hour they were joined into`()
-    throws
-  {
+  @Test func `of a few minutes there are these, and later the hour they were joined into`() throws {
     try store.record([], load: (0..<120).map { minute(Double($0), ["at \($0)": 1]) })
-    let around = LoadHistory.period(around: at(40.5))
+    let asked = period(38, 43)
 
-    let fresh = try store.programReport(for: around)
+    let fresh = try store.programReport(for: asked)
     try store.joinMinutes(before: at(60))
-    let old = try store.programReport(for: around)
+    let old = try store.programReport(for: asked)
 
-    #expect(fresh.period == period(38, 43))
+    #expect(fresh.period == asked)
     #expect(fresh.programs.map(\.program) == (38...42).map { "at \($0)" })
     #expect(old.period == period(0, 60))
     #expect(old.programs.count == 60)

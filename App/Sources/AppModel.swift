@@ -11,9 +11,19 @@ enum MainSection: String, CaseIterable, Identifiable {
   case projects = "Projects"
   case stale = "Stale"
   case requests = "Requests"
-  case reports = "Reports"
+  case history = "History"
 
   var id: Self { self }
+
+  /// - Parameter name: What `-section` says. It also knows what a section was called before.
+  init?(named name: String) {
+    let name = name.lowercased()
+    guard
+      let section = name == "reports"
+        ? .history : Self.allCases.first(where: { $0.rawValue.lowercased() == name })
+    else { return nil }
+    self = section
+  }
 
   var symbol: String {
     switch self {
@@ -21,7 +31,7 @@ enum MainSection: String, CaseIterable, Identifiable {
     case .projects: "folder"
     case .stale: "leaf"
     case .requests: "tray"
-    case .reports: "chart.bar"
+    case .history: "chart.xyaxis.line"
     }
   }
 }
@@ -41,9 +51,7 @@ final class AppModel {
   var cleanup: CleanupFlow?
   /// The section the window shows. `-section stale` on the command line chooses where it opens.
   var section =
-    UserDefaults.standard.string(forKey: "section")
-    .flatMap { name in MainSection.allCases.first { $0.rawValue.lowercased() == name.lowercased() }
-    }
+    UserDefaults.standard.string(forKey: "section").flatMap { MainSection(named: $0) }
     ?? .overview
   var settings = AppSettings.load(from: .app) {
     didSet {
@@ -59,6 +67,8 @@ final class AppModel {
   let isDemo: Bool
   /// Shared with the Sampler. Cleanup requests are read from it and decided in it.
   let store: Store?
+  /// What the section History shows. It changes when the history is read, not with every look.
+  let history: HistoryModel
   /// The only thing in the app that ends processes, and only after a person confirmed.
   let terminator = Terminator(source: SystemProcessSource(markerNames: []))
   /// Looks for a newer version of the app. Left out of debug builds.
@@ -89,6 +99,7 @@ final class AppModel {
     #endif
     let store = isDemo ? nil : try? Store(url: Store.defaultURL, upgrading: true)
     self.store = store
+    history = HistoryModel(store: store, isDemo: isDemo)
     let sampler = Sampler.system(store: store)
     self.sampler = sampler
     #if DEBUG

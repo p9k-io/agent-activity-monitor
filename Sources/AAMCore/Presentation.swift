@@ -73,6 +73,9 @@ extension String {
     return (hasCapital ? String(prefix(1)) : prefix(1).uppercased()) + dropFirst() + "."
   }
 
+  /// The same text the way a line begins with it: "Up to 97 %".
+  var startingLine: String { prefix(1).uppercased() + dropFirst() }
+
   /// A sentence the way it goes on after a colon. Only an article loses its capital letter:
   /// whatever else these sentences begin with is a name.
   var afterColon: String {

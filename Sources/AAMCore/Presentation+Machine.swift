@@ -14,6 +14,27 @@ extension MemoryPressure {
   }
 }
 
+extension Resource {
+  /// The word on a control that chooses it.
+  public var label: String {
+    switch self {
+    case .cpu: "CPU"
+    case .memory: "Memory"
+    case .disk: "Disk"
+    }
+  }
+
+  /// How much of it the whole Mac uses: `95 %` of all cores, `44.3 GB`, `184 MB/s`.
+  public func text(_ amount: Double, locale: Locale = .current) -> String {
+    switch self {
+    case .cpu: Format.wholeCPU(amount, locale: locale)
+    // Nothing is told in the unit of everything around it, and not as "Zero KB".
+    case .memory: amount < 1 ? "0 GB" : Format.memory(UInt64(amount))
+    case .disk: Format.rate(amount, locale: locale)
+    }
+  }
+}
+
 extension MachineLoad {
   /// How many of the cores are busy: `14.9 of 16 cores`.
   public func coresText(locale: Locale = .current) -> String {
@@ -24,8 +45,7 @@ extension MachineLoad {
 
   /// `20 MB/s read · 164 MB/s written`
   public func diskText(locale: Locale = .current) -> String {
-    "\(Format.rate(readPerSecond, locale: locale)) read · "
-      + "\(Format.rate(writtenPerSecond, locale: locale)) written"
+    Format.disk(read: readPerSecond, written: writtenPerSecond, locale: locale)
   }
 }
 
@@ -55,6 +75,11 @@ extension MachineMemory {
 }
 
 extension Format {
+  /// Both ways of a disk, in bytes a second: `20 MB/s read · 164 MB/s written`
+  static func disk(read: Double, written: Double, locale: Locale) -> String {
+    "\(rate(read, locale: locale)) read · \(rate(written, locale: locale)) written"
+  }
+
   /// How much was read or written, with a dash for nothing. Drives are sold in thousands of bytes,
   /// so this counts in those as well.
   public static func traffic(_ bytes: UInt64) -> String {

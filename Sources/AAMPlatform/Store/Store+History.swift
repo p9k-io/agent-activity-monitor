@@ -97,40 +97,44 @@ extension Store {
 
   /// The CPU time used since `start`, per Session and kind of process.
   public func usageTotals(since start: Date) throws -> [UsageTotal] {
-    try locked { database in
-      try database.rows(
-        """
-        SELECT project_root, harness, session_id, kind, SUM(cpu_seconds) FROM history
-        WHERE minute >= ? GROUP BY project_root, harness, session_id, kind
-        ORDER BY project_root, harness, session_id, kind
-        """, .date(start)
-      ) { row in
-        UsageTotal(
-          project: Project(root: row.text(0)), session: row.session(1, 2),
-          kind: ProcessKind(rawValue: row.text(3)) ?? .other, cpuSeconds: row.double(4))
-      }
+    try reading { try usageTotals(since: start, in: $0) }
+  }
+
+  func usageTotals(since start: Date, in database: Database) throws -> [UsageTotal] {
+    try database.rows(
+      """
+      SELECT project_root, harness, session_id, kind, SUM(cpu_seconds) FROM history
+      WHERE minute >= ? GROUP BY project_root, harness, session_id, kind
+      ORDER BY project_root, harness, session_id, kind
+      """, .date(start)
+    ) { row in
+      UsageTotal(
+        project: Project(root: row.text(0)), session: row.session(1, 2),
+        kind: ProcessKind(rawValue: row.text(3)) ?? .other, cpuSeconds: row.double(4))
     }
   }
 
   /// The most memory each Session held in one minute since `start`. Of history that version
   /// 0.1.1 recorded, only what was resident is known, and stands for both.
   public func usagePeaks(since start: Date) throws -> [UsagePeak] {
-    try locked { database in
-      try database.rows(
-        """
-        SELECT project_root, harness, session_id, MAX(resident), MAX(held) FROM (
-          SELECT project_root, harness, session_id, SUM(peak_rss) AS resident,
-                 SUM(COALESCE(peak_memory, peak_rss)) AS held
-          FROM history
-          WHERE minute >= ? GROUP BY minute, project_root, harness, session_id)
-        GROUP BY project_root, harness, session_id ORDER BY project_root, harness, session_id
-        """, .date(start)
-      ) { row in
-        UsagePeak(
-          project: Project(root: row.text(0)), session: row.session(1, 2),
-          residentBytes: UInt64(clamping: row.integer(3)),
-          memoryBytes: UInt64(clamping: row.integer(4)))
-      }
+    try reading { try usagePeaks(since: start, in: $0) }
+  }
+
+  func usagePeaks(since start: Date, in database: Database) throws -> [UsagePeak] {
+    try database.rows(
+      """
+      SELECT project_root, harness, session_id, MAX(resident), MAX(held) FROM (
+        SELECT project_root, harness, session_id, SUM(peak_rss) AS resident,
+               SUM(COALESCE(peak_memory, peak_rss)) AS held
+        FROM history
+        WHERE minute >= ? GROUP BY minute, project_root, harness, session_id)
+      GROUP BY project_root, harness, session_id ORDER BY project_root, harness, session_id
+      """, .date(start)
+    ) { row in
+      UsagePeak(
+        project: Project(root: row.text(0)), session: row.session(1, 2),
+        residentBytes: UInt64(clamping: row.integer(3)),
+        memoryBytes: UInt64(clamping: row.integer(4)))
     }
   }
 

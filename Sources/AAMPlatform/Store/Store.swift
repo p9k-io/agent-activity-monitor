@@ -9,6 +9,8 @@ public final class Store: @unchecked Sendable {
   /// Guards the database and `known`: one sequence of statements at a time, whoever calls.
   private let lock = NSLock()
   private let database: Database
+  /// Reports are read beside everything else.
+  private let reports: ReportConnection
   /// What was saved or loaded here last. Nil until then. Use it only inside `locked`.
   var known: Memory?
 
@@ -74,6 +76,7 @@ public final class Store: @unchecked Sendable {
       at: url.deletingLastPathComponent(), withIntermediateDirectories: true,
       attributes: [.posixPermissions: 0o700])
     database = try Database(url: url)
+    reports = ReportConnection(url: url)
     try StoreSchema.check(database, upgrading: upgrading)
     // Before the first thing is written: SQLite gives the files it keeps beside this one the
     // same permissions.
@@ -88,6 +91,12 @@ public final class Store: @unchecked Sendable {
     lock.lock()
     defer { lock.unlock() }
     return try body(database)
+  }
+
+  /// Reads a report, all of it from one moment. Nobody who uses `locked` waits for it, and it
+  /// waits for none of them.
+  func reading<T>(_ body: (Database) throws -> T) throws -> T {
+    try reports.reading(body)
   }
 
   // MARK: Single values

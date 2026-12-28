@@ -5,6 +5,8 @@ public struct ProgramReport: Sendable, Equatable {
   /// What a list of programs can be sorted by, the most first.
   public enum Order: String, Sendable, CaseIterable {
     case cpuTime, peakMemory, bytesWritten
+    /// What was read and written together.
+    case bytesMoved
   }
 
   /// The time the totals are about, from the first thing recorded to the last. It can be longer
@@ -18,27 +20,28 @@ public struct ProgramReport: Sendable, Equatable {
     self.programs = programs
   }
 
+  /// The CPU time all of them used together.
+  public var cpuSeconds: Double { programs.reduce(0) { $0 + $1.cpuSeconds } }
+
   /// The heaviest first. The rests come at the end however large they are, because nobody can do
   /// anything about them.
   public func sorted(by order: Order) -> [ProgramTotal] {
-    programs.sorted {
-      ($0.restNumber, $1.amount(for: order), $0.program)
-        < ($1.restNumber, $0.amount(for: order), $1.program)
-    }
+    programs.sorted(using: ProgramOrder(by: order))
   }
 }
 
 extension ProgramTotal {
-  fileprivate func amount(for order: ProgramReport.Order) -> Double {
+  func amount(for order: ProgramReport.Order) -> Double {
     switch order {
     case .cpuTime: cpuSeconds
     case .peakMemory: Double(peakMemoryBytes)
     case .bytesWritten: Double(bytesWritten)
+    case .bytesMoved: Double(bytesRead) + Double(bytesWritten)
     }
   }
 
   /// 0 for a program, and then in the order in which the rests are listed.
-  fileprivate var restNumber: Int {
+  var restNumber: Int {
     switch program {
     case Self.others: 1
     case Self.untraced: 2

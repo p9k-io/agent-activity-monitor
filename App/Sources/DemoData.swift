@@ -220,42 +220,6 @@
         overload: nil)
     }
 
-    /// A made-up week of CPU time for the Sessions above.
-    static let report: UsageReport = {
-      let storefront = Project(root: DemoData.storefront)
-      let api = Project(root: DemoData.api)
-      let checkout = SessionID(harness: .claudeCode, value: "demo-checkout")
-      let flaky = SessionID(harness: .codex, value: "demo-flaky")
-      let limiter = SessionID(harness: .claudeCode, value: "demo-limiter")
-      func total(_ project: Project, _ session: SessionID?, _ kind: ProcessKind, hours: Double)
-        -> UsageTotal
-      {
-        UsageTotal(project: project, session: session, kind: kind, cpuSeconds: hours * 3600)
-      }
-      // As with the processes above, twice as much is resident.
-      func peak(_ project: Project, _ session: SessionID?, megabytes: UInt64) -> UsagePeak {
-        let held = megabytes * 1_048_576
-        return UsagePeak(
-          project: project, session: session, residentBytes: 2 * held, memoryBytes: held)
-      }
-      return UsageReport(
-        totals: [
-          total(storefront, checkout, .testRunner, hours: 9.4),
-          total(storefront, checkout, .harness, hours: 2.1),
-          total(storefront, checkout, .devServer, hours: 0.8),
-          total(storefront, flaky, .testRunner, hours: 3.2),
-          total(storefront, flaky, .harness, hours: 0.9),
-          total(api, limiter, .harness, hours: 1.6),
-          total(api, limiter, .mcpServer, hours: 0.3),
-          total(api, nil, .devServer, hours: 0.7),
-        ],
-        peaks: [
-          peak(storefront, checkout, megabytes: 1_900), peak(storefront, flaky, megabytes: 620),
-          peak(api, limiter, megabytes: 540), peak(api, nil, megabytes: 210),
-        ],
-        titles: [checkout: "Checkout redesign", flaky: "Fix flaky tests", limiter: "Rate limiter"])
-    }()
-
     /// Cleanup requests about the made-up processes: two that were decided and two that wait.
     static func requests(for sample: Sample) -> [CleanupRequest] {
       let now = sample.takenAt

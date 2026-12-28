@@ -44,11 +44,12 @@ struct ProgramRows: Encodable {
         bytesRead: $0.bytesRead, bytesWritten: $0.bytesWritten)
     }
     text =
-      report.period.map { Self.text(for: totals, from: $0) } ?? UsageRows.nothing(inLast: days)
+      report.summary.map { "\(Self.table(of: totals))\n\n\($0)" }
+      ?? UsageRows.nothing(inLast: days)
   }
 
-  private static func text(for totals: [ProgramTotal], from period: DateInterval) -> String {
-    let table = columns(
+  private static func table(of totals: [ProgramTotal]) -> String {
+    columns(
       ["CPU TIME", "PEAK MEMORY", "READ", "WRITTEN", "PROGRAM"],
       totals.map { total in
         [
@@ -57,10 +58,5 @@ struct ProgramRows: Encodable {
           Format.traffic(total.bytesRead), Format.traffic(total.bytesWritten), total.label,
         ]
       })
-    let moments = [period.start, period.end].map {
-      $0.formatted(date: .abbreviated, time: .shortened)
-    }
-    return table + "\n\n\(Format.cpuTime(totals.reduce(0) { $0 + $1.cpuSeconds })) of CPU time "
-      + "from \(moments[0]) to \(moments[1])."
   }
 }

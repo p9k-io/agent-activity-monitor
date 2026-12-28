@@ -53,7 +53,7 @@ struct AgentActivityMonitorApp: App {
       MainWindow()
         .environment(model)
     }
-    .defaultSize(width: 980, height: 640)
+    .defaultSize(width: 1200, height: 760)
     .defaultLaunchBehavior(opensWindowAtLaunch ? .presented : .suppressed)
     .onChange(of: Reopening.shared.count) {
       openWindow(id: "main")

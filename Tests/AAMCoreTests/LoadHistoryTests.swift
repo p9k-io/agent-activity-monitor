@@ -174,9 +174,4 @@ struct LoadHistoryTests {
 
     #expect(report.sorted(by: order).map(\.program) == expected.map(\.program))
   }
-
-  @Test func `what went on at a moment is told by the five minutes around it`() {
-    #expect(LoadHistory.period(around: at(10).addingTimeInterval(42)) == period(8, 13))
-    #expect(LoadHistory.period(around: at(10)) == period(8, 13))
-  }
 }

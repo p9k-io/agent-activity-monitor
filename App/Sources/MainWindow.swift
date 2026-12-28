@@ -20,7 +20,7 @@ struct MainWindow: View {
         case .projects: ProjectsView()
         case .stale: StaleView()
         case .requests: RequestsView()
-        case .reports: ReportsView()
+        case .history: HistoryView()
         }
       }
       .navigationTitle(model.section.rawValue)
@@ -36,7 +36,7 @@ struct MainWindow: View {
     switch section {
     case .stale: model.findings.count
     case .requests: model.pendingRequests.count
-    case .overview, .projects, .reports: 0
+    case .overview, .projects, .history: 0
     }
   }
 }

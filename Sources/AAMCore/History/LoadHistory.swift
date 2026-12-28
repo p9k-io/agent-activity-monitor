@@ -49,6 +49,8 @@ public struct LoadHistory: Sendable, Equatable {
   /// The earliest step first. It is divided where nobody looked, because the Mac slept or the app
   /// did not run: nothing is known about that time, and nothing should be drawn there.
   public let course: [[Step]]
+  /// All of it in one step, from the first minute that is known to the last. Nil without any.
+  public let whole: Step?
   /// The earliest first.
   public let overloads: [OverloadedTime]
   /// When the Mac was started.
@@ -66,14 +68,15 @@ public struct LoadHistory: Sendable, Equatable {
       * (Self.stepLengths.first { period.duration / 60 / $0 <= Double(mostSteps) }
         ?? Self.stepLengths[Self.stepLengths.count - 1])
     course = Self.course(of: minutes, stepLength: length)
+    whole = minutes.first.flatMap { first in
+      minutes.last.map { last in
+        Step(
+          period: DateInterval(start: first.start, end: last.start.addingTimeInterval(60)),
+          minutes: minutes[...])
+      }
+    }
     overloads = Self.overloads(in: minutes)
     self.starts = starts
-  }
-
-  /// The time whose programs tell what went on at a moment: the minute it lies in with two on
-  /// either side.
-  public static func period(around moment: Date) -> DateInterval {
-    DateInterval(start: moment.roundedDown(to: 60).addingTimeInterval(-120), duration: 300)
   }
 
   private static func course(of minutes: [MachineMinute], stepLength: Double) -> [[Step]] {
@@ -88,6 +91,15 @@ public struct LoadHistory: Sendable, Equatable {
       course[course.count - 1].append(Step(period: period, minutes: members))
     }
     return course
+  }
+
+  /// The overloads that have a part in a period, each as long as it was.
+  ///
+  /// - Parameter minutes: All that are known of the overloads, also from outside the period.
+  public static func overloads(
+    in minutes: [MachineMinute], touching period: DateInterval
+  ) -> [OverloadedTime] {
+    overloads(in: minutes).filter { $0.period.overlaps(period) }
   }
 
   private static func overloads(in minutes: [MachineMinute]) -> [OverloadedTime] {
