@@ -71,12 +71,12 @@ func workWhenAsked(_ work: () -> Void) {
 }
 
 func askToStayAwake(_ kind: String) {
-  let words = [kind, "aam-test-helper"].map {
-    CFStringCreateWithCString(nil, $0, CFStringBuiltInEncodings.UTF8.rawValue)
+  func text(_ string: String) -> CFString? {
+    CFStringCreateWithCString(nil, string, CFStringBuiltInEncodings.UTF8.rawValue)
   }
   var assertion = IOPMAssertionID()
   let result = IOPMAssertionCreateWithName(
-    words[0], IOPMAssertionLevel(kIOPMAssertionLevelOn), words[1], &assertion)
+    text(kind), IOPMAssertionLevel(kIOPMAssertionLevelOn), text("aam-test-helper"), &assertion)
   guard result == kIOReturnSuccess else { exit(76) }
 }
 
