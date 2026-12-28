@@ -85,6 +85,7 @@ public actor Sampler {
   ///   - sockets: Where it comes from who is connected with whom.
   ///   - stillness: Where it comes from who keeps the Mac awake.
   ///   - signatures: Where it comes from who signed a program.
+  ///   - machineRights: Where it comes from who may run virtual machines.
   ///   - ownUser: The user whose processes are measured on every tick.
   ///   - refreshOthersEvery: Other users' processes are asked about on every this-many-th tick.
   public init(
@@ -95,6 +96,7 @@ public actor Sampler {
     sockets: (any SocketSource)? = nil,
     stillness: (any StillnessSource)? = nil,
     signatures: (any SignatureSource)? = nil,
+    machineRights: (any MachineRightsSource)? = nil,
     store: Store?,
     settings: Settings = Settings(),
     ownUser: UInt32 = getuid(),
@@ -113,7 +115,7 @@ public actor Sampler {
     memory = (try? store?.loadMemory()) ?? .empty
     builder = SampleBuilder(
       observer: observer, sockets: sockets, stillness: stillness, signatures: signatures,
-      ownUser: ownUser)
+      machineRights: machineRights, ownUser: ownUser)
     builder.culpritThreshold = settings.culpritThreshold
   }
 
@@ -127,7 +129,7 @@ public actor Sampler {
     self.init(
       source: parts.source, observer: parts.observer, machine: parts.machine,
       launchItems: parts.launchItems, sockets: parts.sockets, stillness: parts.stillness,
-      signatures: parts.signatures, store: store)
+      signatures: parts.signatures, machineRights: parts.machineRights, store: store)
   }
 
   /// - Parameter settings: What a person chose. The thresholds for Stale go to the store, so that
@@ -228,13 +230,11 @@ public actor Sampler {
       let own = Set(snapshot.pids(of: ownUser))
       start(.foreignPorts) { await $0.readForeignPorts(besides: own) }
     }
-    // Those of what is Stale first, because whether it can go depends on them.
-    let first = detail.contains(.profiles) ? sample.findings.programs(in: sample.observation) : []
-    let others =
-      detail.contains(.signatures) ? snapshot.programs.filter { !first.contains($0) } : []
-    let unread = (first + others).filter { sample.facts.signatures[$0] == nil }
-      .prefix(Self.filesPerLook)
-    if !unread.isEmpty { start(.signatures) { await $0.readSignatures(of: unread) } }
+    if detail.contains(.signatures) {
+      let unread = snapshot.programs.filter { sample.facts.signatures[$0] == nil }
+        .prefix(Self.filesPerLook)
+      if !unread.isEmpty { start(.signatures) { await $0.readSignatures(of: unread) } }
+    }
   }
 
   /// Asks launchd what it runs. When it gives no answer the last one stays. Without it, whatever

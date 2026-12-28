@@ -11,6 +11,7 @@ struct SystemParts {
   let sockets = SystemSockets()
   let stillness = SystemStillness()
   let signatures = CodeSignatures()
+  let machineRights = MachineRights()
 
   /// - Parameter launchdList: Prints what launchd runs.
   init(

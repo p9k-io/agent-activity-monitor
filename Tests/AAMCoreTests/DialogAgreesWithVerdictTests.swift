@@ -79,7 +79,8 @@ struct DialogAgreesWithVerdictTests {
     ("run in it", "inside:"),
     ("has watched", "unwatched:"),
     ("macOS does not say who", "clientsUnknown"),
-    ("macOS does not say whether", "awakeUnknown"),
+    ("macOS does not say whether it keeps", "awakeUnknown"),
+    ("macOS does not say whether a virtual machine", "machinesUnknown"),
   ]
 
   static let refused = cases(.yourCall).filter { row in
@@ -89,7 +90,7 @@ struct DialogAgreesWithVerdictTests {
   @Test(arguments: refused)
   func `what speaks against something Stale is told in its dialog`(row: Case) throws {
     // The sentences that name nobody come first, because the others have words of theirs in them.
-    let unknown = Self.told.suffix(2).first { row.reason.contains($0.words) }
+    let unknown = Self.told.suffix(3).first { row.reason.contains($0.words) }
     let expected = try #require(
       unknown ?? Self.told.first { row.reason.contains($0.words) }, "\(row.reason)")
 

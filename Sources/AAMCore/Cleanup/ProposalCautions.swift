@@ -49,7 +49,7 @@ struct ProposalCautions {
   private var unknown: [Caution] {
     draft.parts.compactMap(foreign) + draft.parts.compactMap(unwatched)
       + (draft.engine == nil ? unknownClients : [])
-      + unknownAwake
+      + unknownAwake + unknownMachines
   }
 
   // MARK: What it does and who uses it
@@ -290,6 +290,15 @@ struct ProposalCautions {
       ? [
         Caution(
           key: "awakeUnknown", text: "macOS does not say whether it keeps this Mac awake.")
+      ] : []
+  }
+
+  private var unknownMachines: [Caution] {
+    draft.isAboutFindings && look.facts.mayRunMachines == nil
+      ? [
+        Caution(
+          key: "machinesUnknown",
+          text: "macOS does not say whether a virtual machine may run in it.")
       ] : []
   }
 

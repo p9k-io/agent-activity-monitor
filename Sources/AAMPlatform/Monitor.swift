@@ -25,6 +25,7 @@ public struct Monitor: Sendable {
   private let sockets: (any SocketSource)?
   private let stillness: (any StillnessSource)?
   private let signatures: (any SignatureSource)?
+  private let machineRights: (any MachineRightsSource)?
   private let store: Store?
   private let ownUser: UInt32
 
@@ -33,7 +34,7 @@ public struct Monitor: Sendable {
     observer: Observer = .system(), machine: (any MachineSource)? = nil,
     launchItems: (any LaunchItemSource)? = nil, sockets: (any SocketSource)? = nil,
     stillness: (any StillnessSource)? = nil, signatures: (any SignatureSource)? = nil,
-    store: Store?, ownUser: UInt32 = getuid()
+    machineRights: (any MachineRightsSource)? = nil, store: Store?, ownUser: UInt32 = getuid()
   ) {
     self.observer = observer
     self.machine = machine
@@ -41,6 +42,7 @@ public struct Monitor: Sendable {
     self.sockets = sockets
     self.stillness = stillness
     self.signatures = signatures
+    self.machineRights = machineRights
     self.store = store
     self.ownUser = ownUser
   }
@@ -55,7 +57,7 @@ public struct Monitor: Sendable {
     self.init(
       observer: parts.observer, machine: parts.machine, launchItems: parts.launchItems,
       sockets: parts.sockets, stillness: parts.stillness, signatures: parts.signatures,
-      store: store)
+      machineRights: parts.machineRights, store: store)
   }
 
   /// - Parameter previous: The look before this one. With it, usage is measured, and what works
@@ -103,7 +105,7 @@ public struct Monitor: Sendable {
   public func sample(over interval: TimeInterval, detail: SampleDetail = []) -> Sample {
     var builder = SampleBuilder(
       observer: observer, sockets: sockets, stillness: stillness, signatures: signatures,
-      ownUser: ownUser, waitsForSignatures: true)
+      machineRights: machineRights, ownUser: ownUser)
     var first: MachineCounters?
     let before = look(after: nil) { _ in first = machine?.counters() }
     Thread.sleep(forTimeInterval: interval)

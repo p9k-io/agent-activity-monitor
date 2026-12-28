@@ -44,6 +44,24 @@ struct DeclaredStillness: StillnessSource {
   }
 }
 
+/// Which programs may run virtual machines, as a test declares it. It notes who was asked about.
+final class DeclaredMachineRights: MachineRightsSource {
+  private let programs: Set<String>
+  private let asked = Mutex<[[Int32]]>([])
+
+  init(_ programs: Set<String> = []) {
+    self.programs = programs
+  }
+
+  /// The processes of each question.
+  var questions: [[Int32]] { asked.withLock { $0 } }
+
+  func holders(among processes: [ProcessRecord]) -> Set<Int32> {
+    asked.withLock { $0.append(processes.map(\.pid)) }
+    return Set(processes.filter { programs.contains($0.executablePath) }.map(\.pid))
+  }
+}
+
 /// Every program is signed by whoever built it, which is known only after its file was read.
 final class DeclaredSignatures: SignatureSource {
   static let signature = CodeSignature(signer: .localOnly, identifier: "example")

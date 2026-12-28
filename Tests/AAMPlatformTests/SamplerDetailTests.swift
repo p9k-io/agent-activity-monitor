@@ -19,7 +19,9 @@ struct SamplerDetailTests {
   func sampler(
     _ looks: [Look], launchItems: (any LaunchItemSource)? = nil,
     sockets: (any SocketSource)? = nil, stillness: (any StillnessSource)? = nil,
-    signatures: (any SignatureSource)? = nil, projects: any ProjectResolver = DirectoryAsProject()
+    signatures: (any SignatureSource)? = nil,
+    machineRights: (any MachineRightsSource)? = DeclaredMachineRights(),
+    projects: any ProjectResolver = DirectoryAsProject()
   ) -> Sampler {
     let source = ScriptedSource(
       looks.map { Snapshot(takenAt: epoch.addingTimeInterval($0.after), processes: $0.processes) })
@@ -27,7 +29,7 @@ struct SamplerDetailTests {
       source: source,
       observer: Observer(source: source, adapters: [ClaudeLike()], projects: projects),
       launchItems: launchItems, sockets: sockets, stillness: stillness, signatures: signatures,
-      store: nil, ownUser: 501)
+      machineRights: machineRights, store: nil, ownUser: 501)
   }
 
   /// The same Mac at each of these times.
@@ -305,56 +307,38 @@ struct SamplerDetailTests {
     #expect(later.facts.signatures[path] == nil)
   }
 
-  // MARK: Signatures of what is Stale
+  // MARK: Virtual machines
 
-  static let others = (0..<50).map {
-    ProcessRecord.make(1_000 + Int32($0), path: "/opt/bin/tool-\($0)")
-  }
-  /// What a Session leaves behind that ends after the first look.
-  static let left = ProcessRecord.make(
-    101, path: "/opt/bin/node", startedAfter: -hour, terminal: false)
-  static let leaving: [Look] =
-    [(0, others + [claude, server])] + [10, 600, 603].map { ($0, others + [left]) }
-
-  /// What the last look says about it, and which files were read in which order.
-  func signatures(asking detail: SampleDetail) async -> (last: Sample, read: [String]) {
-    let signatures = DeclaredSignatures()
-    let sampler = sampler(
-      Self.leaving,
-      launchItems: ScriptedLaunchItems([LaunchState(readAt: epoch.addingTimeInterval(700))]),
-      signatures: signatures)
-    for _ in Self.leaving.dropLast() {
-      _ = await sampler.tick(detail)
-      await sampler.settle()
-    }
-    return (await sampler.tick(detail), signatures.read)
-  }
-
-  @Test func `whether something Stale can go is known without anybody asking for signatures`()
-    async
+  @Test func `whoever makes a dialog hears of a virtual machine as the Verdict does`() async throws
   {
-    let (sample, read) = await signatures(asking: .profiles)
+    let rights = DeclaredMachineRights(["/opt/bin/node"])
+    let sampler = sampler(
+      Self.leftBehind, launchItems: ScriptedLaunchItems([LaunchState(readAt: epoch)]),
+      sockets: DeclaredSockets(), stillness: DeclaredStillness(keepAwake: []),
+      machineRights: rights)
+    for _ in 1...3 { _ = await sampler.tick() }
+    await sampler.settle()
+    #expect(rights.questions.isEmpty)
 
-    #expect(sample.findings.map(\.title) == ["node"])
-    #expect(sample.facts.signatures == ["/opt/bin/node": DeclaredSignatures.signature])
-    #expect(read == ["/opt/bin/node"])
-  }
+    let shown = await sampler.tick([.profiles, .sockets])
+    // As the app does before it opens one.
+    let asked = await sampler.tick(.sockets)
 
-  @Test func `whoever asks for all of them gets those of what is Stale first`() async {
-    let (sample, read) = await signatures(asking: [.profiles, .signatures])
-
-    #expect(sample.findings.map(\.title) == ["node"])
-    // Two looks read twenty files each before anything was Stale.
-    #expect(read.firstIndex(of: "/opt/bin/node") == 40)
-    // Each file once, although two processes could ask for it.
-    #expect(read.count == Set(read).count)
-    #expect(read.count == 51)
-  }
-
-  @Test func `without profiles nobody needs them`() async {
-    let (sample, read) = await signatures(asking: [])
-
-    #expect(sample.findings.map(\.title) == ["node"])
-    #expect(read.isEmpty)
+    func cautions(_ sample: Sample) throws -> [String] {
+      try #require(
+        CleanupProposer(
+          reading: sample.observation,
+          planner: CleanupPlanner(ownUser: 501, protectingAppIn: sample.observation.tree),
+          memory: sample.memory, findings: sample.findings, groups: sample.groups, requests: [],
+          facts: sample.facts
+        ).proposal(for: .findings(sample.findings.map(FindingReference.init)))
+      ).cautions.map(\.key)
+    }
+    #expect(
+      shown.profiles.first?.verdict.reason.contains("a virtual machine may run in it") == true)
+    #expect(try cautions(shown) == ["containers"])
+    #expect(try cautions(asked) == ["containers"])
+    // Nobody can end what others run, so nobody asks about that.
+    #expect(rights.questions == [[101], [101]])
   }
 }

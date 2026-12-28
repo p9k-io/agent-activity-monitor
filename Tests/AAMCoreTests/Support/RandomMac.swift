@@ -67,7 +67,7 @@ struct RandomMac {
 
   static let service = ["opencode", "serve", "--service"]
   static let ownServer = ["opencode", "serve", "--stdio"]
-  /// Nothing but its signature tells that it can run a virtual machine.
+  /// Nothing but macOS tells that it can run a virtual machine.
   fileprivate static let sandbox = "/opt/bin/sandbox"
   private static let app = "/Applications/Example.app/Contents/MacOS/Example"
   fileprivate static let docker = "/Applications/Docker.app/Contents/MacOS/Docker Desktop"
@@ -291,9 +291,8 @@ struct RandomMac {
         BelongingTests.load(
           .virtualMachine(tool: "Docker Desktop"), of: "Docker Desktop", $0.record)
       }, sockets: sockets,
-      signatures: [
-        Self.sandbox: CodeSignature(signer: .localOnly, identifier: nil, canRunMachines: true)
-      ], kept: kept, protected: protected, requests: requests
+      mayRunMachines: Set(specs.filter { $0.path == Self.sandbox }.map(\.pid)), kept: kept,
+      protected: protected, requests: requests
     ).with { $0.remember("gone", endedAt: VerdictScene.ago(hours: 5)) }
   }
 

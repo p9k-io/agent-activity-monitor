@@ -6,11 +6,6 @@ import Synchronization
 /// Asks macOS who signed a program, and remembers the answer for as long as the file stays the same.
 public final class CodeSignatures: SignatureSource {
   private static let unreadable = CodeSignature(signer: .unreadable, identifier: nil)
-  /// Each of these lets a program run virtual machines. The last one is what the second was called
-  /// before macOS 11.
-  private static let machineRights = [
-    "com.apple.security.virtualization", "com.apple.security.hypervisor", "com.apple.vm.hypervisor",
-  ]
 
   private let limit: Int
   private let answers = Mutex<[String: (stamp: FileStamp, signature: CodeSignature)]>([:])
@@ -61,11 +56,9 @@ public final class CodeSignatures: SignatureSource {
     SecCodeCopySigningInformation(
       code, SecCSFlags(rawValue: kSecCSSigningInformation), &information)
     let fields = information as? [String: Any] ?? [:]
-    let rights = fields[kSecCodeInfoEntitlementsDict as String] as? [String: Any] ?? [:]
     return CodeSignature(
       signer: signer(of: code, fields),
-      identifier: fields[kSecCodeInfoIdentifier as String] as? String,
-      canRunMachines: machineRights.contains { rights[$0] as? Bool == true })
+      identifier: fields[kSecCodeInfoIdentifier as String] as? String)
   }
 
   private static func signer(of code: SecStaticCode, _ fields: [String: Any]) -> CodeSigner {

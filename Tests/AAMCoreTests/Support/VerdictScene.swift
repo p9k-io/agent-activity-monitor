@@ -4,8 +4,8 @@ import Foundation
 /// A made-up Mac as one look finds it.
 ///
 /// Unless a test says otherwise nothing has worked for 3h 2m, everybody has been watched all the
-/// time, nobody is connected with anybody, nothing keeps the Mac awake, and launchd has said that
-/// it runs nothing in the background.
+/// time, nobody is connected with anybody, nothing keeps the Mac awake, no program may run virtual
+/// machines, and launchd has said that it runs nothing in the background.
 struct VerdictScene: Sendable {
   static let now = epoch.addingTimeInterval(500 * 3600)
 
@@ -27,6 +27,7 @@ struct VerdictScene: Sendable {
   var foreign: [ForeignListener]?
   var signatures: [String: CodeSignature] = [:]
   var keepAwake: Set<Int32>? = []
+  var mayRunMachines: Set<Int32>? = []
   var slowed: Set<ProcessRecord.Key> = []
   var oddities: [Oddity] = []
   var kept: [Kept] = []
@@ -85,8 +86,8 @@ struct VerdictScene: Sendable {
   var facts: MachineFacts {
     MachineFacts(
       inducedLoad: inducedLoad, sockets: sockets, foreign: foreign, launch: launch,
-      signatures: signatures, keepAwake: keepAwake, slowed: slowed, kept: kept,
-      oddities: oddities)
+      signatures: signatures, keepAwake: keepAwake, mayRunMachines: mayRunMachines,
+      slowed: slowed, kept: kept, oddities: oddities)
   }
 
   var planner: CleanupPlanner { CleanupPlanner(ownUser: 501, protected: protected) }
@@ -203,13 +204,15 @@ extension VerdictScene {
     isApple: Bool = false
   ) -> LaunchState {
     LaunchState(
-      readAt: now, labelByPID: [pid: label],
-      items: [
-        label: LaunchItem(
-          label: label, file: "/Users/me/Library/LaunchAgents/\(label).plist",
-          program: "/opt/bin/example", restart: restart, everySeconds: seconds,
-          hasSchedule: hasSchedule, isApple: isApple)
-      ])
+      readAt: now,
+      person: .init(
+        labelByPID: [pid: label],
+        items: [
+          label: LaunchItem(
+            label: label, file: "/Users/me/Library/LaunchAgents/\(label).plist",
+            program: "/opt/bin/example", restart: restart, everySeconds: seconds,
+            hasSchedule: hasSchedule, isApple: isApple)
+        ]))
   }
 }
 

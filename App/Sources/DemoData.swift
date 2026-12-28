@@ -214,7 +214,7 @@
           in: observation, memory: memory, launch: LaunchState(readAt: now), now: now),
         facts: MachineFacts(
           inducedLoad: load, sockets: SocketTable(), launch: LaunchState(readAt: now),
-          keepAwake: []),
+          keepAwake: [], mayRunMachines: []),
         machine: recent.last,
         recent: recent,
         overload: nil)

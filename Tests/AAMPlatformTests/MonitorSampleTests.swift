@@ -71,7 +71,8 @@ struct MonitorSampleTests {
         source: NotingSource(source: source, order: order), adapters: [ClaudeLike()]),
       machine: ScriptedMachine([Self.counters(after: 0), Self.counters(after: 2)]),
       launchItems: NotingLaunchItems(answer: launch, order: order), sockets: sockets,
-      stillness: DeclaredStillness(keepAwake: [101]), signatures: signatures, store: nil,
+      stillness: DeclaredStillness(keepAwake: [101]), signatures: signatures,
+      machineRights: DeclaredMachineRights(["/opt/bin/node", "/usr/libexec/exampled"]), store: nil,
       ownUser: 501)
   }
 
@@ -114,7 +115,7 @@ struct MonitorSampleTests {
           signatures: [
             "/opt/bin/claude": signature, "/opt/bin/node": signature,
             "/usr/libexec/exampled": signature,
-          ], keepAwake: [101]))
+          ], keepAwake: [101], mayRunMachines: [101]))
     #expect(sockets.tables == [[100, 101]])
     #expect(sockets.foreignQuestions == [[100, 101]])
     #expect(sample.profiles.map(\.process.pid) == [100, 101, 300])
@@ -150,30 +151,6 @@ struct MonitorSampleTests {
     return look([left], after: 600)
   }
 
-  @Test func `of what is Stale it reads the signature before it says whether that can go`() throws {
-    let scratch = try TemporaryDirectory()
-    let store = try Store(url: scratch.url.appendingPathComponent("aam.sqlite"))
-    let left = ProcessRecord.make(
-      101, path: "/opt/bin/node", startedAfter: -Self.hour, terminal: false)
-    func monitor(_ looks: (TimeInterval, [ProcessRecord])...) -> Monitor {
-      let source = ScriptedSource(
-        looks.map { Snapshot(takenAt: epoch.addingTimeInterval($0.0), processes: $0.1) })
-      return Monitor(
-        observer: Observer(source: source, adapters: [ClaudeLike()]),
-        launchItems: ScriptedLaunchItems([LaunchState(readAt: epoch.addingTimeInterval(700))]),
-        signatures: signatures, store: store, ownUser: 501)
-    }
-    _ = monitor((0, [Self.window, Self.server(), Self.daemon])).look()
-    _ = monitor((10, [left, Self.daemon])).look()
-
-    let sample = monitor((600, [left, Self.daemon]), (602, [left, Self.daemon]))
-      .sample(over: 0, detail: .profiles)
-
-    #expect(sample.findings.map(\.title) == ["node"])
-    #expect(signatures.read == ["/opt/bin/node"])
-    #expect(sample.facts.signatures == ["/opt/bin/node": DeclaredSignatures.signature])
-  }
-
   @Test func `what launchd runs was not left behind, and without its answer nobody can tell`()
     throws
   {
@@ -181,7 +158,9 @@ struct MonitorSampleTests {
 
     #expect(try findings(launch: LaunchState(readAt: now)).map(\.title) == ["node"])
     #expect(
-      try findings(launch: LaunchState(readAt: now, labelByPID: [101: "com.example.sync"])).isEmpty)
+      try findings(
+        launch: LaunchState(readAt: now, person: .init(labelByPID: [101: "com.example.sync"]))
+      ).isEmpty)
     #expect(try findings(launch: nil).isEmpty)
   }
 }

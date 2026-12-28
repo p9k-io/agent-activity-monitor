@@ -31,7 +31,7 @@ struct CleanupProposerTests {
       reading: .of(processes, sessions: sessions),
       planner: CleanupPlanner(ownUser: 501, protected: protected), memory: memory,
       findings: findings, groups: groups, requests: requests,
-      facts: MachineFacts(sockets: SocketTable(), keepAwake: []))
+      facts: MachineFacts(sockets: SocketTable(), keepAwake: [], mayRunMachines: []))
   }
 
   /// What is proposed for these findings together.

@@ -32,21 +32,18 @@ public struct LaunchItem: Sendable, Equatable, Identifiable {
   public let isApple: Bool
   /// Whether it runs for the whole Mac, whoever is logged in.
   public let isSystemWide: Bool
-  /// Whether it runs for the whole Mac and still under the account of the person who asks. Which
-  /// process that is `launchctl` tells nobody but the administrator.
-  public let isPersonal: Bool
   /// Whether its command line fetches something from the internet or unpacks something.
   public let fetchesOrDecodes: Bool
 
-  public var id: String { label }
+  /// The same label can stand for something else in another folder.
+  public var id: String { file }
   /// Whether it starts, does its work and ends again, over and over.
   var isScheduled: Bool { everySeconds != nil || hasSchedule }
 
   public init(
     label: String, file: String, program: String?, script: String? = nil,
     restart: Restart = .never, everySeconds: Int? = nil, hasSchedule: Bool = false,
-    isApple: Bool = false, isSystemWide: Bool = false, isPersonal: Bool = false,
-    fetchesOrDecodes: Bool = false
+    isApple: Bool = false, isSystemWide: Bool = false, fetchesOrDecodes: Bool = false
   ) {
     self.label = label
     self.file = file
@@ -57,20 +54,7 @@ public struct LaunchItem: Sendable, Equatable, Identifiable {
     self.hasSchedule = hasSchedule
     self.isApple = isApple
     self.isSystemWide = isSystemWide
-    self.isPersonal = isPersonal
     self.fetchesOrDecodes = fetchesOrDecodes
-  }
-
-  /// Whether launchd has started a process for it, as far as the command line tells.
-  func hasStarted(_ process: ProcessRecord) -> Bool {
-    guard process.parentPID == 1 else { return false }
-    let running = CommandShape(process).reading.script?.path
-    if let script { return running == script }
-    // launchd passes the name of the program on as it is written in the file. That may be a link,
-    // and a script goes on as its interpreter.
-    return program.map {
-      [process.executablePath, process.arguments.first, running].contains($0)
-    } ?? false
   }
 
   /// The command that ends the item and keeps it from starting again. A person copies it into a
@@ -85,41 +69,64 @@ public struct LaunchItem: Sendable, Equatable, Identifiable {
   }
 }
 
-/// What launchd ran in the background at one moment, for the person who is logged in.
+/// What launchd ran in the background at one moment.
 public struct LaunchState: Sendable, Equatable {
+  /// What it runs for one of those it works for: for the person, or for the whole Mac. The same
+  /// label can stand for something else in the other one.
+  public struct Domain: Sendable, Equatable {
+    /// The label of each process it started and keeps an eye on. Applications a person opened are
+    /// started by launchd as well. They are no items, and are left out.
+    public let labelByPID: [Int32: String]
+    /// How each item ended the last time, by its label: with this code, or by the signal with this
+    /// number when it is below zero.
+    public let lastExit: [String: Int32]
+    /// Every item there is a readable file for, by its label, whether it runs or not.
+    public let items: [String: LaunchItem]
+
+    public init(
+      labelByPID: [Int32: String] = [:], lastExit: [String: Int32] = [:],
+      items: [String: LaunchItem] = [:]
+    ) {
+      self.labelByPID = labelByPID
+      self.lastExit = lastExit
+      self.items = items
+    }
+  }
+
   /// When launchd was asked. What it started later is not in the answer.
   public let readAt: Date
-  /// The label of each process it started and keeps an eye on. Applications a person opened are
-  /// started by launchd as well. They are no items, and are left out.
-  public let labelByPID: [Int32: String]
-  /// How each item ended the last time, by its label: with this code, or by the signal with this
-  /// number when it is below zero.
-  public let lastExit: [String: Int32]
-  /// Every item there is a readable file for, by its label, whether it runs or not.
-  public let items: [String: LaunchItem]
-  /// Those that may run without `launchctl` saying so.
-  let personal: [LaunchItem]
+  /// What it runs for the person who is logged in.
+  public let person: Domain
+  /// What it runs for the whole Mac, whoever is logged in, and under whatever account. Nil when it
+  /// did not say so.
+  public let system: Domain?
+  /// Whether there is a file that has it run something for the whole Mac under the account of the
+  /// person.
+  public let hasDaemonOfPerson: Bool
 
   public init(
-    readAt: Date, labelByPID: [Int32: String] = [:], lastExit: [String: Int32] = [:],
-    items: [String: LaunchItem] = [:]
+    readAt: Date, person: Domain = Domain(), system: Domain? = Domain(),
+    hasDaemonOfPerson: Bool = false
   ) {
     self.readAt = readAt
-    self.labelByPID = labelByPID
-    self.lastExit = lastExit
-    self.items = items
-    personal = items.values.filter(\.isPersonal).sorted { $0.label < $1.label }
+    self.person = person
+    self.system = system
+    self.hasDaemonOfPerson = hasDaemonOfPerson
   }
 
   /// The label launchd runs a process under. Nil for one that started after launchd was asked,
   /// because its number may have been that of another process then.
-  public func label(of process: ProcessRecord) -> String? {
-    guard process.startedAt <= readAt else { return nil }
-    return labelByPID[process.pid] ?? personal.first { $0.hasStarted(process) }?.label
-  }
+  public func label(of process: ProcessRecord) -> String? { job(process)?.label }
 
   /// The item launchd runs a process for. Nil as well when there is no file that describes it.
-  public func item(of process: ProcessRecord) -> LaunchItem? {
-    label(of: process).flatMap { items[$0] }
+  public func item(of process: ProcessRecord) -> LaunchItem? { job(process)?.item }
+
+  /// What launchd runs a process as.
+  func job(_ process: ProcessRecord) -> (label: String, item: LaunchItem?)? {
+    guard process.startedAt <= readAt else { return nil }
+    for domain in [person, system].compactMap(\.self) {
+      if let label = domain.labelByPID[process.pid] { return (label, domain.items[label]) }
+    }
+    return nil
   }
 }

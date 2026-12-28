@@ -13,6 +13,8 @@ public struct MachineFacts: Sendable, Equatable {
   public var signatures: [String: CodeSignature]
   /// Who keeps the Mac awake.
   public var keepAwake: Set<Int32>?
+  /// Which processes of the current user macOS lets run virtual machines.
+  public var mayRunMachines: Set<Int32>?
   /// What a person has slowed down.
   public var slowed: Set<ProcessRecord.Key>
   /// What a person has chosen to keep.
@@ -23,7 +25,8 @@ public struct MachineFacts: Sendable, Equatable {
     inducedLoad: [InducedLoad] = [], sockets: SocketTable? = nil,
     foreign: [ForeignListener]? = nil, launch: LaunchState? = nil,
     signatures: [String: CodeSignature] = [:], keepAwake: Set<Int32>? = nil,
-    slowed: Set<ProcessRecord.Key> = [], kept: [Kept] = [], oddities: [Oddity] = []
+    mayRunMachines: Set<Int32>? = nil, slowed: Set<ProcessRecord.Key> = [], kept: [Kept] = [],
+    oddities: [Oddity] = []
   ) {
     self.inducedLoad = inducedLoad
     self.sockets = sockets
@@ -31,6 +34,7 @@ public struct MachineFacts: Sendable, Equatable {
     self.launch = launch
     self.signatures = signatures
     self.keepAwake = keepAwake
+    self.mayRunMachines = mayRunMachines
     self.slowed = slowed
     self.kept = kept
     self.oddities = oddities

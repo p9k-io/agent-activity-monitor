@@ -10,7 +10,8 @@ public struct SampleDetail: OptionSet, Sendable {
     self.rawValue = rawValue
   }
 
-  /// Who is connected with whom, and who keeps the Mac awake.
+  /// What speaks against ending something and only macOS knows: who is connected with whom, who
+  /// keeps the Mac awake, and who may run a virtual machine.
   public static let sockets = SampleDetail(rawValue: 1 << 0)
   /// The ports of other users.
   public static let foreignPorts = SampleDetail(rawValue: 1 << 1)

@@ -131,7 +131,7 @@ struct JudgedFindings {
     [
       stillWorks, hasClient, needsPerson, holdsOpenSession, mayShowAnother, isOlderCopy,
       runsContainer, runsMachine, mayRunMachine, keepsAwake, holdsApp, endsMore,
-      runsForOthers, isUnwatched, isNewlyWatched, mayHaveClient, mayKeepAwake,
+      runsForOthers, isUnwatched, isNewlyWatched, mayHaveClient, mayKeepAwake, mayHoldMachine,
     ]
   }
 
@@ -273,6 +273,11 @@ struct JudgedFindings {
   private func mayKeepAwake(_ entry: Entry) -> Objection? {
     look.facts.keepAwake == nil
       ? .but("macOS does not say whether it keeps this Mac awake") : nil
+  }
+
+  private func mayHoldMachine(_ entry: Entry) -> Objection? {
+    look.facts.mayRunMachines == nil
+      ? .but("macOS does not say whether a virtual machine may run in it") : nil
   }
 
   /// The live Session a finding was made in. Others may have something in it as well, but only

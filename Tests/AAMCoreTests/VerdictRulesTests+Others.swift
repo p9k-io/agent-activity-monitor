@@ -337,7 +337,9 @@ extension VerdictRulesTests {
     Case(
       "a background item of which no file tells anything", .yourCall,
       mayBeScheduled + "com.example.sync.",
-      in: on(LaunchState(readAt: Scene.now, labelByPID: [200: "com.example.sync"]), example)),
+      in: on(
+        LaunchState(readAt: Scene.now, person: .init(labelByPID: [200: "com.example.sync"])),
+        example)),
     Case(
       "what a background item that always runs has started", .yourCall,
       mayBeScheduled + "com.example.sync.", of: 201,

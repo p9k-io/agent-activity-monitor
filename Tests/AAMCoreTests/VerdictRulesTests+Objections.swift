@@ -160,7 +160,7 @@ extension VerdictRulesTests {
       "Its Session ended 5h 2m ago, but a virtual machine may run in it, and nobody can tell "
         + "whether something uses that.",
       in: Scene.leftBehind(left, .make(201, parent: 200, path: "/opt/bin/sandbox")).with {
-        $0.signatures = sandbox.signatures
+        $0.mayRunMachines = [201]
       }),
     Case(
       "a leftover that keeps the Mac awake", .yourCall,
@@ -226,6 +226,11 @@ extension VerdictRulesTests {
       "a leftover when macOS does not say who keeps it awake", .yourCall,
       "Its Session ended 5h 2m ago, but macOS does not say whether it keeps this Mac awake.",
       in: Scene.leftBehind(left).with { $0.keepAwake = nil }),
+    Case(
+      "a leftover when macOS does not say who may run virtual machines", .yourCall,
+      "Its Session ended 5h 2m ago, but macOS does not say whether a virtual machine may run in "
+        + "it.",
+      in: Scene.leftBehind(left).with { $0.mayRunMachines = nil }),
     Case(
       "a forgotten simulator that worked five minutes ago", .yourCall,
       "Nothing worked in the Project for 5h 2m, but it worked 5 min ago.",
@@ -351,6 +356,13 @@ extension VerdictRulesTests {
         $0.sockets = nil
         $0.keepAwake = nil
       }),
+    Case(
+      "macOS does not say who keeps it awake, nor who may run virtual machines", .yourCall,
+      "Its Session ended 5h 2m ago, but macOS does not say whether it keeps this Mac awake.",
+      in: Scene.leftBehind(left).with {
+        $0.keepAwake = nil
+        $0.mayRunMachines = nil
+      }),
   ]
 
   /// A Session somebody used an hour ago, in the window with this identifier.
@@ -366,13 +378,10 @@ extension VerdictRulesTests {
     .make(pid, parent: parent, path: "/usr/bin/sudo", user: 0)
   }
 
-  /// A program that was left behind. Its signature says that macOS lets it run virtual machines.
+  /// A program that was left behind and that macOS lets run virtual machines.
   static let sandbox = Scene.leftBehind(
     .make(200, path: "/opt/bin/sandbox", markers: ofGone)
-  ).with {
-    $0.signatures["/opt/bin/sandbox"] = CodeSignature(
-      signer: .localOnly, identifier: nil, canRunMachines: true)
-  }
+  ).with { $0.mayRunMachines = [200] }
 
   /// A script that was left behind, and from which somebody has started the app and a worker.
   static let withApp = Scene.leftBehind(

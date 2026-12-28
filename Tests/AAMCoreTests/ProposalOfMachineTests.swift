@@ -141,7 +141,9 @@ struct ProposalOfMachineTests {
           key: "containers",
           text: "A virtual machine may run in sandbox. If one does, everything in it stops.")
       ])
-    #expect(try proposal(sandbox.with { $0.signatures = [:] }).cautions == [])
+    #expect(try proposal(sandbox.with { $0.mayRunMachines = [] }).cautions == [])
+    // A person asked for it, and hears that nobody knows only about what the app has found.
+    #expect(try proposal(sandbox.with { $0.mayRunMachines = nil }).cautions == [])
   }
 
   @Test func `the application of another person is not asked`() throws {

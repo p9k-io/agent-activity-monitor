@@ -12,23 +12,34 @@ public final class LaunchdItems: LaunchItemSource {
   private let home: String
   private let user: String
   private let tool: ToolRunner
+  private let systemJobs: @Sendable () -> [Int32: String]?
   /// What the folders held the last time, by their paths.
   private let known = Mutex<[String: Contents]>([:])
 
   /// - Parameters:
   ///   - root: The disk all folders but the home folder are looked for on.
-  ///   - user: The account name of whoever has this home folder.
-  ///   - tool: Prints what launchd runs.
-  public init(
+  ///   - tool: Prints what launchd runs for whoever is logged in.
+  public convenience init(
     root: URL = URL(fileURLWithPath: "/"),
     home: URL = FileManager.default.homeDirectoryForCurrentUser,
-    user: String = NSUserName(),
     tool: ToolRunner = LaunchdItems.list
+  ) {
+    self.init(
+      root: root, home: home, user: NSUserName(), tool: tool, systemJobs: SystemJobs.labels)
+  }
+
+  /// - Parameters:
+  ///   - user: The account name of whoever has this home folder.
+  ///   - systemJobs: Tells the label of each process launchd runs for the whole Mac.
+  init(
+    root: URL, home: URL, user: String, tool: ToolRunner,
+    systemJobs: @escaping @Sendable () -> [Int32: String]?
   ) {
     self.root = root.path == "/" ? "" : root.path
     self.home = home.path
     self.user = user
     self.tool = tool
+    self.systemJobs = systemJobs
   }
 
   /// This takes milliseconds, unless launchd does not answer. Then it takes until the tool runs
@@ -37,8 +48,21 @@ public final class LaunchdItems: LaunchItemSource {
     // Before the question, because a process that starts later may not be in the answer.
     let readAt = Date.now
     guard let listing = tool.output().flatMap(LaunchctlOutput.parse) else { return nil }
+    let system = systemJobs()
+    let files = files()
+    func items(_ isWanted: (LaunchItem) -> Bool) -> [String: LaunchItem] {
+      Dictionary(
+        files.map(\.item).filter(isWanted).map { ($0.label, $0) }, uniquingKeysWith: { $1 })
+    }
     return LaunchState(
-      readAt: readAt, labelByPID: listing.labelByPID, lastExit: listing.lastExit, items: items())
+      readAt: readAt,
+      person: LaunchState.Domain(
+        labelByPID: listing.labelByPID, lastExit: listing.lastExit,
+        items: items { !$0.isSystemWide }),
+      system: system.map {
+        LaunchState.Domain(labelByPID: $0, items: items(\.isSystemWide))
+      },
+      hasDaemonOfPerson: files.contains { $0.item.isSystemWide && $0.isOfPerson })
   }
 
   // MARK: The folders
@@ -52,16 +76,22 @@ public final class LaunchdItems: LaunchItemSource {
     var application: String?
   }
 
+  /// What a property list says.
+  private struct File {
+    let item: LaunchItem
+    /// Whether it is to run under the account of the person.
+    let isOfPerson: Bool
+  }
+
   /// What was in a folder, and what tells whether it still is.
   private struct Contents {
     let stamp: FileStamp
     let names: [String]
-    var items: [String: (stamp: FileStamp, item: LaunchItem?)] = [:]
+    var files: [String: (stamp: FileStamp, file: File?)] = [:]
   }
 
-  /// When two items have the same label, the one from the later folder counts. `launchctl` tells
-  /// only about those that run for whoever is logged in, so they come after those for the whole
-  /// Mac. What macOS came with comes before the rest, because nobody may hide behind its labels.
+  /// When two items of one domain have the same label, the one from the later folder counts. What
+  /// macOS came with comes before the rest, because nobody may hide behind its labels.
   private var places: [Place] {
     let applications = Self.names(in: root + "/Applications", endingWith: ".app").map {
       root + "/Applications/" + $0
@@ -87,11 +117,11 @@ public final class LaunchdItems: LaunchItemSource {
     return names.filter { $0.hasSuffix(ending) }.sorted()
   }
 
-  /// Every item there is a file for. There are about a thousand and hardly any ever changes, so
-  /// a file is read again only when it or its folder has changed.
-  private func items() -> [String: LaunchItem] {
+  /// Every file that describes an item. There are about a thousand and hardly any ever changes,
+  /// so a file is read again only when it or its folder has changed.
+  private func files() -> [File] {
     known.withLock { known in
-      var items: [String: LaunchItem] = [:]
+      var files: [File] = []
       var found: [String: Contents] = [:]
       for place in places {
         guard let stamp = FileStamp(path: place.path) else { continue }
@@ -101,15 +131,15 @@ public final class LaunchdItems: LaunchItemSource {
         for name in contents.names {
           let path = place.path + "/" + name
           guard let stamp = FileStamp(path: path) else { continue }
-          if contents.items[name]?.stamp != stamp {
-            contents.items[name] = (stamp, item(at: path, in: place))
+          if contents.files[name]?.stamp != stamp {
+            contents.files[name] = (stamp, file(at: path, in: place))
           }
-          if let item = contents.items[name]?.item { items[item.label] = item }
+          if let file = contents.files[name]?.file { files.append(file) }
         }
         found[place.path] = contents
       }
       known = found
-      return items
+      return files
     }
   }
 
@@ -117,7 +147,7 @@ public final class LaunchdItems: LaunchItemSource {
 
   /// The item a property list describes. The arguments in it can hold anything, passwords
   /// included, so they are looked at here and go nowhere.
-  private func item(at path: String, in place: Place) -> LaunchItem? {
+  private func file(at path: String, in place: Place) -> File? {
     guard let data = FileManager.default.contents(atPath: path),
       let fields = try? PropertyListSerialization.propertyList(from: data, format: nil)
         as? [String: Any],
@@ -134,7 +164,7 @@ public final class LaunchdItems: LaunchItemSource {
       [program].compactMap(\.self) + arguments.dropFirst(),
       in: fields["WorkingDirectory"] as? String)
     let seconds = fields["StartInterval"] as? Int ?? 0
-    return LaunchItem(
+    let item = LaunchItem(
       label: label,
       file: path,
       program: program.flatMap { $0.hasPrefix("/") ? $0 : nil },
@@ -144,8 +174,10 @@ public final class LaunchdItems: LaunchItemSource {
       hasSchedule: Self.hasSchedule(fields["StartCalendarInterval"]),
       isApple: place.isApple,
       isSystemWide: place.isSystemWide,
-      isPersonal: place.isSystemWide && !place.isApple && fields["UserName"] as? String == user,
       fetchesOrDecodes: command.fetchesOrDecodes)
+    // macOS does not tell the names of accounts apart by their case.
+    let owner = fields["UserName"] as? String
+    return File(item: item, isOfPerson: owner?.lowercased() == user.lowercased())
   }
 
   private static func restart(_ fields: [String: Any]) -> LaunchItem.Restart {

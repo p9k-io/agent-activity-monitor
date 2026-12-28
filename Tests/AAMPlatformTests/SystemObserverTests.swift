@@ -31,7 +31,9 @@ struct SystemObserverTests {
     #expect(sample.machine != nil)
     #expect(sample.facts.sockets?.unreadable.contains(getpid()) == false)
     #expect(sample.facts.keepAwake != nil)
-    #expect(sample.facts.launch?.labelByPID == [501: "com.example.sync"])
+    #expect(sample.facts.mayRunMachines?.contains(getpid()) == false)
+    #expect(sample.facts.launch?.person.labelByPID == [501: "com.example.sync"])
+    #expect(sample.facts.launch?.system?.labelByPID.isEmpty == false)
     #expect(sample.profiles.count == sample.observation.snapshot.processes.count)
   }
 

@@ -20,7 +20,8 @@ extension VerdictRulesTests {
     200, path: "/Library/Developer/CoreSimulator/Volumes/example/launchd_sim",
     cwd: Scene.storefront)
   static let inSimulator = LaunchState(
-    readAt: Scene.now, labelByPID: [200: "com.apple.CoreSimulator.SimDevice.AAAAAAAA"])
+    readAt: Scene.now,
+    person: .init(labelByPID: [200: "com.apple.CoreSimulator.SimDevice.AAAAAAAA"]))
   static let tsserver = [
     "node", Scene.storefront + "/node_modules/typescript/lib/tsserver.js",
   ]

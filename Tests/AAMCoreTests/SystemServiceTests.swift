@@ -8,15 +8,17 @@ struct SystemServiceTests {
   /// Two processes launchd was running when it was asked, 10 seconds after the epoch.
   let launch = LaunchState(
     readAt: epoch.addingTimeInterval(10),
-    labelByPID: [20: "com.apple.example", 30: "com.example.sync"],
-    items: [
-      "com.apple.example": LaunchItem(
-        label: "com.apple.example", file: "/System/Library/LaunchAgents/com.apple.example.plist",
-        program: "/bin/sh", isApple: true),
-      "com.example.sync": LaunchItem(
-        label: "com.example.sync", file: "/Users/me/Library/LaunchAgents/com.example.sync.plist",
-        program: "/usr/libexec/exampled"),
-    ])
+    person: .init(
+      labelByPID: [20: "com.apple.example", 30: "com.example.sync"],
+      items: [
+        "com.apple.example": LaunchItem(
+          label: "com.apple.example",
+          file: "/System/Library/LaunchAgents/com.apple.example.plist", program: "/bin/sh",
+          isApple: true),
+        "com.example.sync": LaunchItem(
+          label: "com.example.sync", file: "/Users/me/Library/LaunchAgents/com.example.sync.plist",
+          program: "/usr/libexec/exampled"),
+      ]))
 
   func isService(_ process: ProcessRecord, launch: LaunchState? = nil) -> Bool {
     SystemPlaces.isService(process, in: ProcessTree([process]), launch: launch)
@@ -98,7 +100,7 @@ struct SystemServiceTests {
   }
 
   @Test func `without a file for the label the place decides`() {
-    let launch = LaunchState(readAt: epoch, labelByPID: [20: "com.apple.unknown"])
+    let launch = LaunchState(readAt: epoch, person: .init(labelByPID: [20: "com.apple.unknown"]))
 
     #expect(isService(.make(20, path: "/usr/libexec/exampled"), launch: launch))
     #expect(!isService(.make(20, path: "/bin/sh"), launch: launch))

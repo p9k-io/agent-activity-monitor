@@ -29,6 +29,12 @@ public protocol StillnessSource: Sendable {
   func signs(of pids: [Int32]) -> StillnessSigns?
 }
 
+/// Where it comes from which processes may run a virtual machine, whatever they are called.
+public protocol MachineRightsSource: Sendable {
+  /// Those of these processes that macOS lets do so. One it says nothing about counts as well.
+  func holders(among processes: [ProcessRecord]) -> Set<Int32>
+}
+
 /// Where it comes from what launchd runs in the background.
 public protocol LaunchItemSource: Sendable {
   /// Nil when launchd gives no answer. Taken for an empty one, that would make everything it runs

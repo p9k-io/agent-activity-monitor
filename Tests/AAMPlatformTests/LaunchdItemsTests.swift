@@ -1,10 +1,11 @@
 import AAMCore
-import AAMPlatform
 import Foundation
 import Testing
 
-/// The disk of a made-up Mac is a temporary folder here, and `launchctl` is a small script, except
-/// in the last test.
+@testable import AAMPlatform
+
+/// The disk of a made-up Mac is a temporary folder here, `launchctl` is a small script, and what
+/// runs for the whole Mac is made up as well, except in the last test.
 struct LaunchdItemsTests {
   private let disk: TemporaryDirectory
   private static let agents = "Library/LaunchAgents/"
@@ -17,13 +18,14 @@ struct LaunchdItemsTests {
   }
 
   private func items(
-    _ script: String = "cat output", limit: Duration = .seconds(4)
+    _ script: String = "cat output", limit: Duration = .seconds(4),
+    forWholeMac labels: [Int32: String]? = [:]
   ) throws -> LaunchdItems {
     let tool = try disk.file("bin/launchctl", "#!/bin/sh\ncd \"$(dirname \"$0\")\"\n\(script)\n")
     try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: tool.path)
     return LaunchdItems(
       root: disk.url, home: disk.url.appending(path: "Users/me"), user: "me",
-      tool: ToolRunner(tool, arguments: ["list"], limit: limit))
+      tool: ToolRunner(tool, arguments: ["list"], limit: limit), systemJobs: { labels })
   }
 
   /// Writes a property list that has these fields.
@@ -41,7 +43,7 @@ struct LaunchdItemsTests {
   /// The only item of a Mac, described by these fields.
   private func item(_ fields: String) throws -> LaunchItem {
     try write(Self.agents + "sync.plist", fields, label: "com.example.sync")
-    return try #require(try items().state()?.items["com.example.sync"])
+    return try #require(try items().state()?.person.items["com.example.sync"])
   }
 
   // MARK: What the files say
@@ -154,32 +156,34 @@ struct LaunchdItemsTests {
   ) throws {
     let file = try write(folder + "/sync.plist", "", label: "com.example.sync")
 
-    let item = try #require(try items().state()?.items["com.example.sync"])
+    let state = try #require(try items().state())
+    let domain = try #require(isSystemWide ? state.system : state.person)
+    let item = try #require(domain.items["com.example.sync"])
 
     #expect(item.file == file.path)
     #expect(item.isApple == isApple)
     #expect(item.isSystemWide == isSystemWide)
+    #expect(state.person.items.count + (state.system?.items.count ?? 0) == 1)
   }
 
   @Test(arguments: [
     ("Library/LaunchDaemons", "me", true),
+    // macOS does not tell accounts apart by the case of their names.
+    ("Library/LaunchDaemons", "Me", true),
     ("Library/LaunchDaemons", "root", false),
-    ("Library/LaunchDaemons", "they", false),
     ("Library/LaunchDaemons", nil, false),
-    // `launchctl` tells the person about these, and the name in their file means nothing.
+    // These run under the account of whoever is logged in anyway.
     ("Library/LaunchAgents", "me", false),
     ("Users/me/Library/LaunchAgents", "me", false),
-    ("System/Library/LaunchDaemons", "me", false),
   ])
-  func `what runs for the whole Mac under the account of the person is told apart`(
-    folder: String, user: String?, isPersonal: Bool
+  func `a file tells of what runs for the whole Mac under the account of the person`(
+    folder: String, user: String?, isOfPerson: Bool
   ) throws {
     let name = user.map { "<key>UserName</key><string>\($0)</string>" } ?? ""
     try write(folder + "/sync.plist", name, label: "com.example.sync")
 
-    let item = try #require(try items().state()?.items["com.example.sync"])
-
-    #expect(item.isPersonal == isPersonal)
+    #expect(try items().state()?.hasDaemonOfPerson == isOfPerson)
+    #expect(try items(forWholeMac: nil).state()?.hasDaemonOfPerson == isOfPerson)
   }
 
   @Test func `an application says where in it the program lies`() throws {
@@ -187,7 +191,7 @@ struct LaunchdItemsTests {
       "Applications/Example.app/Contents/Library/LaunchAgents/sync.plist",
       "<key>BundleProgram</key><string>Contents/MacOS/sync</string>", label: "com.example.sync")
 
-    let item = try items().state()?.items["com.example.sync"]
+    let item = try items().state()?.person.items["com.example.sync"]
 
     #expect(item?.program == disk.url.path + "/Applications/Example.app/Contents/MacOS/sync")
   }
@@ -196,12 +200,12 @@ struct LaunchdItemsTests {
     try write(Self.agents + "com.example.old.plist", "", label: "com.example.sync")
     try write(Self.agents + "other.plist", "", label: "com.example.it's")
 
-    let state = try #require(try items().state())
+    let person = try #require(try items().state()).person
 
-    #expect(Set(state.items.keys) == ["com.example.sync", "com.example.it's"])
-    #expect(state.items["com.example.sync"]?.file.hasSuffix("/com.example.old.plist") == true)
-    #expect(state.labelByPID == [501: "com.example.sync"])
-    #expect(state.lastExit == ["com.example.sync": 0, "com.example.broken": 78])
+    #expect(Set(person.items.keys) == ["com.example.sync", "com.example.it's"])
+    #expect(person.items["com.example.sync"]?.file.hasSuffix("/com.example.old.plist") == true)
+    #expect(person.labelByPID == [501: "com.example.sync"])
+    #expect(person.lastExit == ["com.example.sync": 0, "com.example.broken": 78])
   }
 
   @Test func `a file that describes no item is passed over`() throws {
@@ -213,20 +217,32 @@ struct LaunchdItemsTests {
     try disk.file(Self.agents + "list.plist", "<plist version=\"1.0\"><array/></plist>")
     try disk.directory(Self.agents + "folder.plist")
 
-    #expect(try items().state()?.items.keys.sorted() == ["com.example.sync"])
+    #expect(try items().state()?.person.items.keys.sorted() == ["com.example.sync"])
   }
 
   @Test func `nobody hides behind the label of another item`() throws {
-    // `launchctl list` tells about the one that runs for whoever is logged in.
-    try write("Library/LaunchDaemons/a.plist", "", label: "com.example.sync")
-    let agent = try write(Self.agents + "z.plist", "", label: "com.example.sync")
-    let daemon = try write("Library/LaunchDaemons/b.plist", "", label: "com.apple.example")
+    let agent = try write(Self.agents + "z.plist", "", label: "com.apple.example")
     try write("System/Library/LaunchAgents/c.plist", "", label: "com.apple.example")
+    let daemon = try write("Library/LaunchDaemons/a.plist", "", label: "com.apple.example")
+    try write("System/Library/LaunchDaemons/b.plist", "", label: "com.apple.example")
 
     let state = try items().state()
 
-    #expect(state?.items["com.example.sync"]?.file == agent.path)
-    #expect(state?.items["com.apple.example"]?.file == daemon.path)
+    // What runs for the person and what runs for the whole Mac do not get in each other's way.
+    #expect(state?.person.items["com.apple.example"]?.file == agent.path)
+    #expect(state?.system?.items["com.apple.example"]?.file == daemon.path)
+  }
+
+  @Test func `launchd is asked what runs for the whole Mac, and may not say so`() throws {
+    try write("Library/LaunchDaemons/a.plist", "", label: "com.example.api")
+
+    let told = try items(forWholeMac: [700: "com.example.api"]).state()?.system
+    let silent = try #require(try items(forWholeMac: nil).state())
+
+    #expect(told?.labelByPID == [700: "com.example.api"])
+    #expect(told?.items.keys.sorted() == ["com.example.api"])
+    #expect(silent.system == nil)
+    #expect(silent.person.labelByPID == [501: "com.example.sync"])
   }
 
   // MARK: Reading it again
@@ -245,7 +261,7 @@ struct LaunchdItemsTests {
     }
     try change(10, to: 10, at: epoch)
     let items = try items()
-    func seconds() -> Int? { items.state()?.items["com.example.sync"]?.everySeconds }
+    func seconds() -> Int? { items.state()?.person.items["com.example.sync"]?.everySeconds }
     #expect(seconds() == 10)
 
     try change(10, to: 20, at: epoch)
@@ -259,7 +275,7 @@ struct LaunchdItemsTests {
     #expect(seconds() == 30)
 
     try FileManager.default.removeItem(at: file)
-    #expect(items.state()?.items.keys.sorted() == ["com.example.other"])
+    #expect(items.state()?.person.items.keys.sorted() == ["com.example.other"])
   }
 
   // MARK: No answer
@@ -292,7 +308,10 @@ struct LaunchdItemsTests {
     let state = LaunchdItems().state()
 
     if let state {
-      #expect(state.labelByPID.values.contains { state.items[$0]?.isApple == true })
+      for domain in [state.person, state.system].compactMap(\.self) {
+        #expect(domain.labelByPID.values.contains { domain.items[$0]?.isApple == true })
+      }
+      #expect(state.system != nil)
     } else {
       // A Mac with a lot to do may not get there in time.
       #expect(!toolsMustAnswer && ContinuousClock.now - started >= .seconds(5))

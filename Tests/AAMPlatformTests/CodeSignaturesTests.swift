@@ -67,39 +67,6 @@ struct CodeSignaturesTests {
         == CodeSignature(signer: .localOnly, identifier: "com.example.forged"))
   }
 
-  @Test(
-    arguments: [
-      ("com.apple.security.virtualization", "true", true),
-      ("com.apple.security.hypervisor", "true", true),
-      ("com.apple.vm.hypervisor", "true", true),
-      ("com.apple.security.virtualization", "false", false),
-      ("com.apple.security.network.server", "true", false),
-      (nil, "", false),
-    ] as [(String?, String, Bool)])
-  func `the signature tells whether macOS lets a program run virtual machines`(
-    right: String?, value: String, canRunMachines: Bool
-  ) throws {
-    let copy = try copyOfHelper()
-    let rights = try folder.file(
-      "rights.plist",
-      """
-      <?xml version="1.0" encoding="UTF-8"?>
-      <plist version="1.0"><dict>\(right.map { "<key>\($0)</key><\(value)/>" } ?? "")</dict></plist>
-      """)
-    let codesign = Process()
-    codesign.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
-    codesign.arguments = ["--force", "--sign", "-", "--entitlements", rights.path, copy.path]
-    codesign.standardError = FileHandle.nullDevice
-    try codesign.run()
-    codesign.waitUntilExit()
-    try #require(codesign.terminationStatus == 0)
-
-    let signature = signatures.read(copy.path)
-
-    #expect(signature.signer == .localOnly)
-    #expect(signature.canRunMachines == canRunMachines)
-  }
-
   @Test func `a script is not signed`() throws {
     let script = try folder.file("run", "#!/bin/sh\n")
 

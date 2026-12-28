@@ -16,7 +16,7 @@ extension LookIndex {
 
   /// Whether a machine may run in a process, although nothing else tells of one.
   func mayRunMachine(_ process: ProcessRecord) -> Bool {
-    facts.signatures[process.executablePath]?.canRunMachines == true
+    facts.mayRunMachines?.contains(process.pid) == true
   }
 
   /// The machine that stops with a process, as far as it is known.

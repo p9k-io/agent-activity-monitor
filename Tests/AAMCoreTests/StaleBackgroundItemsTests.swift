@@ -143,7 +143,8 @@ struct StaleBackgroundItemsTests {
 
   @Test(arguments: [
     LaunchState(
-      readAt: Scene.now, labelByPID: [700: "com.apple.CoreSimulator.SimDevice.AAAAAAAA"]),
+      readAt: Scene.now,
+      person: .init(labelByPID: [700: "com.apple.CoreSimulator.SimDevice.AAAAAAAA"])),
     LaunchState(readAt: epoch.addingTimeInterval(-10)), nil,
   ])
   func `a forgotten simulator always runs under a label, and is found`(launch: LaunchState?) {
