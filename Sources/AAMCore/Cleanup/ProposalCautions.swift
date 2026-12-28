@@ -11,6 +11,8 @@ struct ProposalCautions {
   let command: String?
   let look: LookIndex
   let judged: JudgedFindings
+  /// Everything that ends.
+  private let pids: Set<Int32>
 
   init(
     _ draft: ProposalDraft, sessions: ConcernedSessions, command: String?, look: LookIndex,
@@ -21,6 +23,7 @@ struct ProposalCautions {
     self.command = command
     self.look = look
     self.judged = judged
+    pids = Set(draft.plan.ending.map(\.pid))
   }
 
   /// What a person should know most comes first, and what nobody knows comes last.
@@ -143,13 +146,14 @@ struct ProposalCautions {
   }
 
   private var ending: [ProcessRecord] { draft.plan.ending }
-  private var pids: Set<Int32> { Set(ending.map(\.pid)) }
 
   /// Everybody who is connected to something that ends and does not end with it.
   private var clients: [Caution] {
     var clients = look.clients(of: pids).known
     // A client that can go as well is no reason to keep what it uses.
-    if draft.isAboutFindings { clients.pids = clients.pids.filter { !judged.canGo($0) } }
+    if draft.isAboutFindings {
+      clients.pids = clients.pids.filter { !judged.canGo($0, endingWith: pids) }
+    }
     var cautions = clients.pids.sorted().compactMap(look.tree.process).map { client in
       let name = look.names.program(of: client).name
       return Caution(key: "client:\(name)", text: "\(name) is connected to it.")
@@ -207,33 +211,44 @@ struct ProposalCautions {
   }
 
   /// Nobody can see from outside what works in a virtual machine.
+  ///
+  /// An application stops its machines in order, so only what gets a signal is cut off. That comes
+  /// first, because the command belongs to it.
   private var machines: [Caution] {
-    let stopped = draft.plan.targets.filter(look.stopsMachine)
-    let left = draft.plan.applications.compactMap(look.running).flatMap {
-      look.machines(of: $0) + [$0].filter(look.stopsMachine)
-    }
-    let concerned = stopped.isEmpty ? left : stopped
-    guard !concerned.isEmpty else { return possibleMachines }
-    let what =
-      concerned.contains(where: look.isForContainers)
-      ? "Every container and image build inside it stops"
-      : "Everything that runs in the virtual machine stops"
-    let how =
-      stopped.isEmpty
-      ? "." : " at once, as in a power cut." + (command == nil ? "" : " This stops it in order:")
-    return [Caution(key: "containers", text: what + how)]
+    let left = draft.plan.applications.compactMap(look.running) + draft.plan.leftToApplications
+    // The system runs the machines of some applications, and these end with them all the same.
+    let withMachines = left.filter { !look.machines(of: $0).isEmpty }
+    let cutOff = whatStops(with: draft.plan.targets)
+    let quietly = whatStops(with: left + withMachines.flatMap(look.machines))
+    // The machine of an application says enough about whatever else may run one in there.
+    let told = Set(
+      withMachines.flatMap { [$0] + look.tree.descendants(of: $0.pid) }.map(\.key))
+    let texts = [
+      cutOff.map {
+        "\($0) at once, as in a power cut." + (command == nil ? "" : " This stops it in order:")
+      },
+      quietly == cutOff ? nil : quietly.map { "\($0)." },
+      possibleMachine(in: ending.filter { !told.contains($0.key) }),
+    ]
+    return texts.compactMap(\.self).map { Caution(key: "containers", text: $0) }
   }
 
-  /// An application that quits looks after its machines itself.
-  private var possibleMachines: [Caution] {
-    let able = draft.plan.targets.filter(look.mayRunMachine)
-    guard !able.isEmpty else { return [] }
-    return [
-      Caution(
-        key: "containers",
-        text: "A virtual machine may run in \(names(of: able)). If one does, everything in it "
-          + "stops.")
-    ]
+  /// What stops with the virtual machines among some processes. Nil when none of them is one or
+  /// keeps one running.
+  private func whatStops(with processes: [ProcessRecord]) -> String? {
+    let machines = processes.filter(look.stopsMachine)
+    guard !machines.isEmpty else { return nil }
+    return machines.contains(where: look.isForContainers)
+      ? "Every container and image build inside it stops"
+      : "Everything that runs in the virtual machine stops"
+  }
+
+  /// Which of some processes may run a machine of which nothing is known.
+  private func possibleMachine(in processes: [ProcessRecord]) -> String? {
+    let able = processes.filter { look.mayRunMachine($0) && !look.stopsMachine($0) }
+    return able.isEmpty
+      ? nil
+      : "A virtual machine may run in \(names(of: able)). If one does, everything in it stops."
   }
 
   private var containerCommands: [Caution] {
@@ -264,7 +279,7 @@ struct ProposalCautions {
     let told = Set(draft.asked + draft.plan.applications + draft.plan.leftToApplications.map(\.key))
     let closing = Set(sessions.closing.map(\.id))
     return ending.filter { process in
-      !told.contains(process.key) && !judged.canGo(process.pid)
+      !told.contains(process.key) && !judged.canGo(process.pid, endingWith: pids)
         && look.place(of: process)?.session.map { closing.contains($0.id) } != true
     }.map { process in
       let name = look.names.program(of: process).name
@@ -319,10 +334,25 @@ struct ProposalCautions {
   /// Whoever starts it again. What the system runs for somebody has its own words for that.
   private var returning: [Caution] {
     guard draft.group == nil else { return [] }
-    return draft.parts.flatMap(\.tops).compactMap { process in
-      let verdict = VerdictRules.verdict(on: JudgedProcess(process, in: look, findings: judged))
-      return verdict.kind == .comesBack
-        ? Caution(key: "comesBack", text: "It comes back: \(verdict.reason.afterColon)") : nil
+    return draft.parts.flatMap { part in
+      part.tops.contains(where: judged.isStale)
+        ? [staleReturning(part)].compactMap(\.self) : part.tops.compactMap(returning)
+    }
+  }
+
+  private func returning(_ process: ProcessRecord) -> Caution? {
+    let verdict = VerdictRules.verdict(on: JudgedProcess(process, in: look, findings: judged))
+    return verdict.kind == .comesBack
+      ? Caution(key: "comesBack", text: "It comes back: \(verdict.reason.afterColon)") : nil
+  }
+
+  /// The Verdict on what is Stale begins with why it is, so who starts that again is asked for
+  /// itself. What a person ends need not be all that was found.
+  private func staleReturning(_ part: ProposalDraft.Part) -> Caution? {
+    look.comeback(of: part.members, endingWith: pids).map { comeback in
+      let text = comeback.text.asSentence
+      return Caution(
+        key: "comesBack", text: comeback.isCertain ? "It comes back: \(text.afterColon)" : text)
     }
   }
 

@@ -224,15 +224,19 @@ private struct Sorter {
 
   /// Gives `process` the place of the nearest loose process above it, if there is one.
   mutating func inherit(_ process: ProcessRecord) -> Bool {
+    var isBehindTerminal = process.hasTerminal
     for ancestor in tree.ancestors(of: process.pid) {
-      guard let found = looseByPID[ancestor.pid] else { continue }
+      guard let found = looseByPID[ancestor.pid] else {
+        isBehindTerminal = isBehindTerminal || ancestor.hasTerminal
+        continue
+      }
       guard !isInApplication(process) else { return false }
-      // An inference reaches only as far as its reasons do: what runs on a terminal or in
-      // another directory may be a person's own work, whatever started it.
+      // An inference reaches only as far as its reasons do: what runs in another directory, on a
+      // terminal or below one may be a person's own work, whatever started it.
       if found.attributed.evidence == .inferred {
         let inside =
           process.workingDirectory.map { Self.directory($0, isIn: found.project.root) } ?? true
-        guard !process.hasTerminal, inside else { return false }
+        guard !isBehindTerminal, inside else { return false }
       }
       place(
         AttributedProcess(

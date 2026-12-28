@@ -302,6 +302,59 @@ struct ProposalOfFindingsTests {
       ])
   }
 
+  /// The words are those of the Verdict, whichever way a person has come to the dialog.
+  @Test(arguments: [
+    (Scene.item(pid: 100), "It comes back: a background item starts it again: com.example.sync."),
+    (
+      Scene.item(pid: 100, restart: .never, every: 600),
+      "It comes back: a background item starts it again every 10 min: com.example.sync."
+    ),
+    (
+      Scene.item(pid: 100, restart: .never),
+      "It belongs to a background item, which may start it again: com.example.sync."
+    ),
+  ])
+  func `a Session that launchd would start again says so`(launch: LaunchState, text: String) throws
+  {
+    let scene = Rules.unattended(launch, Rules.importJob)
+    let comesBack = Caution(key: "comesBack", text: text)
+
+    #expect(try proposal(scene).cautions == [comesBack])
+    #expect(try #require(scene.proposal(for: .session(scene.id("a")))).cautions == [comesBack])
+    #expect(try #require(scene.proposal(ending: 100)).cautions.last == comesBack)
+    #expect(
+      try proposal(scene.with { $0.kept = Rules.keeping(Rules.importJob) }).keys
+        == ["kept:node", "comesBack"])
+  }
+
+  /// The worker carries the marker of the Session, and launchd runs it.
+  @Test func `only what ends is said to come back`() throws {
+    let scene = Scene.session(
+      .idle, active: 30, .make(200, path: "/opt/bin/worker", markers: ["ID": "a"])
+    ).with { $0.launch = Scene.item() }
+
+    #expect(try proposal(scene).keys == ["comesBack"])
+    #expect(try #require(scene.proposal(ending: 200)).keys.contains("comesBack"))
+    #expect(try #require(scene.proposal(ending: 100)).signalled == [100])
+    #expect(try !#require(scene.proposal(ending: 100)).keys.contains("comesBack"))
+  }
+
+  @Test func `what PM2 starts again says so, unless PM2 ends as well`() throws {
+    let scene = Scene.leftBehind(Rules.leftPM2, Rules.managed(by: 60))
+    let all = Self.seen(scene)
+    let server = all.filter { $0.kind == .idleDevServer }
+
+    #expect(
+      try #require(scene.proposal(for: .findings(server))).cautions == [
+        Caution(key: "comesBack", text: "It comes back: PM2 starts it again.")
+      ])
+    for findings in [all, all.filter { $0.kind == .ownerlessLeftover }] {
+      let proposal = try #require(scene.proposal(for: .findings(findings)))
+      #expect(proposal.signalled == [60, 200])
+      #expect(proposal.cautions.isEmpty)
+    }
+  }
+
   @Test func `an application in it is asked to quit, which says enough`() throws {
     let scene = Scene.leftBehind(
       Rules.left, .make(201, parent: 200, path: ProposalOfProcessTests.app),

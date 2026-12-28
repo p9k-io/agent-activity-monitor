@@ -53,7 +53,9 @@ extension LookIndex {
   /// The machines that stop when an application quits.
   func machines(of application: ProcessRecord) -> [ProcessRecord] {
     guard isMachineApplication(application) else { return [] }
-    return reading.snapshot.processes.filter { self.application(of: $0) == application }
+    return reading.snapshot.processes.filter {
+      !$0.isZombie && self.application(of: $0) == application
+    }
   }
 
   private var machineApplications: [ProcessRecord] {

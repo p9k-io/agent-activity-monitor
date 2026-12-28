@@ -7,6 +7,10 @@ struct BackgroundWork {
     let label: String
     /// Nil when no file describes it.
     let item: LaunchItem?
+
+    /// Whether it is a simulator. Each has a label of its own for as long as it runs, and once it
+    /// is shut down nothing starts it again.
+    var isSimulator: Bool { label.hasPrefix("com.apple.CoreSimulator.SimDevice.") }
   }
 
   /// Whether launchd has a hand in something.
@@ -30,6 +34,13 @@ struct BackgroundWork {
   /// person who sits at it, although launchd may run the program that shows it.
   func job(of process: ProcessRecord) -> Job? {
     job(from: process, until: \.hasTerminal)
+  }
+
+  /// What launchd does when some processes end, for each of them that does the work of an item.
+  func comebacks(of ending: [ProcessRecord]) -> [Comeback] {
+    ending.compactMap { process in
+      job(of: process).flatMap { $0.isSimulator ? nil : $0.comeback(of: process) }
+    }
   }
 
   private func job(from process: ProcessRecord, until ends: (ProcessRecord) -> Bool) -> Job? {

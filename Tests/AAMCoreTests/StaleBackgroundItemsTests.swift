@@ -63,6 +63,32 @@ struct StaleBackgroundItemsTests {
         .findings.map(\.kind) == [kind])
   }
 
+  /// Something that gives what it runs a terminal of its own, and starts a server from there that
+  /// has none again.
+  static func serverBehindTerminal(markers: [String: String] = [:]) -> Scene {
+    Scene.session(
+      .idle, active: 5,
+      .make(
+        50, path: "/opt/bin/hivemind", arguments: ["hivemind", "Procfile"], cwd: Scene.storefront),
+      .make(
+        51, parent: 50, path: "/opt/bin/node", arguments: ["node", "scripts/all.mjs"],
+        cwd: Scene.storefront, terminal: true),
+      .make(
+        200, parent: 51, path: "/opt/bin/node", arguments: ["node", "scripts/dev.mjs"],
+        cwd: Scene.storefront, markers: markers))
+  }
+
+  @Test func `a terminal in between does not make it a dev server that nobody needs`() {
+    let scene = Self.serverBehindTerminal().with { $0.launch = Scene.item(pid: 50) }
+
+    #expect(scene.findings.isEmpty)
+    #expect(scene.verdict(of: 200)?.kind == .yourCall)
+    // The marker tells that a Session has started it, from a terminal that launchd shows.
+    let marked = Self.serverBehindTerminal(markers: ["ID": "a"])
+      .with { $0.launch = Scene.item(pid: 50) }
+    #expect(marked.findings.map(\.kind) == [.idleDevServer])
+  }
+
   @Test func `a server with the marker of a live Session is not found either`() {
     let server = ProcessRecord.make(
       200, path: "/opt/bin/node", arguments: ["node", "scripts/dev.mjs"], cwd: Scene.storefront,

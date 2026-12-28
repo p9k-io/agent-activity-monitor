@@ -56,18 +56,20 @@ struct RandomMac {
     /// Whether it is the machine the system has started for Docker Desktop.
     var isDockers: Bool { path == RandomMac.machine }
     var isDocker: Bool { path == RandomMac.docker }
-    /// Whether everything in a virtual machine stops when it gets a signal.
+    /// Whether everything in a virtual machine stops when it ends.
     var stopsMachine: Bool {
-      ["/opt/bin/vfkit", "/opt/bin/limactl", "/opt/bin/tart", RandomMac.sandbox].contains(path)
-        || isDockers
+      ["/opt/bin/vfkit", "/opt/bin/limactl", "/opt/bin/tart"].contains(path) || isDockers
     }
+    /// Whether the machine that stops then is there for containers.
+    var stopsContainers: Bool { path == "/opt/bin/limactl" || isDockers }
+    /// Whether nothing but macOS tells that a virtual machine may run in it.
+    var mayRunMachine: Bool { path == RandomMac.sandbox || isDocker }
     /// Whether macOS needs it.
     var isNeeded: Bool { path == VerdictRulesTests.lsd || path == VerdictRulesTests.loginwindow }
   }
 
   static let service = ["opencode", "serve", "--service"]
   static let ownServer = ["opencode", "serve", "--stdio"]
-  /// Nothing but macOS tells that it can run a virtual machine.
   fileprivate static let sandbox = "/opt/bin/sandbox"
   private static let app = "/Applications/Example.app/Contents/MacOS/Example"
   fileprivate static let docker = "/Applications/Docker.app/Contents/MacOS/Docker Desktop"
@@ -291,7 +293,7 @@ struct RandomMac {
         BelongingTests.load(
           .virtualMachine(tool: "Docker Desktop"), of: "Docker Desktop", $0.record)
       }, sockets: sockets,
-      mayRunMachines: Set(specs.filter { $0.path == Self.sandbox }.map(\.pid)), kept: kept,
+      mayRunMachines: Set(specs.filter(\.mayRunMachine).map(\.pid)), kept: kept,
       protected: protected, requests: requests
     ).with { $0.remember("gone", endedAt: VerdictScene.ago(hours: 5)) }
   }

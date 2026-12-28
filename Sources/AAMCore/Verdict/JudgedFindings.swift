@@ -22,6 +22,7 @@ struct JudgedFindings {
     let pids: Set<Int32>
     let work: RecentWork
     let clients: LookIndex.Clients
+    let comeback: Comeback?
     let isKept: Bool
   }
 
@@ -29,7 +30,7 @@ struct JudgedFindings {
   private let entries: [Entry]
   /// Where in `entries` the findings of a process are. Mostly it is one.
   private let places: [Int32: [Int]]
-  /// Those that can go.
+  /// Those that can go, unless somebody starts them again.
   private var free: Set<Int> = []
   /// What is told about those that cannot.
   private var refusals: [Int: (reason: String, isAboutAnother: Bool)] = [:]
@@ -42,6 +43,7 @@ struct JudgedFindings {
       return Entry(
         index: index, finding: finding, targets: targets, pids: pids,
         work: look.work(of: targets), clients: look.clients(of: pids),
+        comeback: look.comeback(of: targets, endingWith: pids),
         isKept: !look.kept.isDisjoint(with: finding.processes))
     }
     self.entries = entries
@@ -51,7 +53,7 @@ struct JudgedFindings {
       }, uniquingKeysWith: +)
 
     free = Set(entries.indices.filter { !entries[$0].isKept })
-    free = free.filter { objection(to: entries[$0], among: objections) == nil }
+    free = free.filter { objection(to: entries[$0], among: known + unknown) == nil }
     // Those that use each other go together. So all were taken to go, and now whatever hangs on
     // one that cannot is taken out as well, until nothing changes any more.
     while case let held = free.filter({
@@ -59,9 +61,9 @@ struct JudgedFindings {
     }), !held.isEmpty {
       free.subtract(held)
     }
-    for index in entries.indices where !free.contains(index) {
-      refusals[index] = objection(to: entries[index], among: objections).map {
-        refusal($0, against: entries[index].finding)
+    for entry in entries where !isFree(entry) {
+      refusals[entry.index] = objection(to: entry, among: known + [comesBack] + unknown).map {
+        refusal($0, against: entry.finding)
       }
     }
   }
@@ -87,15 +89,24 @@ struct JudgedFindings {
 
   /// Why a process can go, as a sentence. Nil when it cannot, and when it is in no finding.
   func reasonToGo(_ process: ProcessRecord) -> String? {
-    guard isFree(process.pid), let first = findings(of: process).first else { return nil }
+    guard canGo(process.pid), let first = findings(of: process).first else { return nil }
     return entries[first].finding.reason.text(now: look.now).asSentence
   }
 
   /// Whether nothing speaks against any finding a process is in. False when it is in none.
-  func canGo(_ pid: Int32) -> Bool { isFree(pid) }
+  ///
+  /// - Parameter pids: What else ends at the same time.
+  func canGo(_ pid: Int32, endingWith pids: Set<Int32> = []) -> Bool {
+    places[pid]?.allSatisfy { isFree(entries[$0], endingWith: pids) } == true
+  }
 
   /// Whether a process is in a finding, whatever speaks against that.
   func isStale(_ process: ProcessRecord) -> Bool { !findings(of: process).isEmpty }
+
+  /// Who starts again what a process was found with. Nil as well when it is in no finding.
+  func comeback(of process: ProcessRecord) -> Comeback? {
+    findings(of: process).lazy.compactMap { self.entries[$0].comeback }.first
+  }
 
   /// What has become of a finding somebody saw in an earlier look: every one that is still a part
   /// of it. None when it is not Stale any more.
@@ -116,23 +127,34 @@ struct JudgedFindings {
 
   private func findings(of process: ProcessRecord) -> [Int] { places[process.pid] ?? [] }
 
-  /// Whether a process is in a finding, and every finding it is in can go.
-  ///
-  /// - Parameter judged: The finding this is asked for. It cannot be its own obstacle.
-  private func isFree(_ pid: Int32, for judged: Entry? = nil) -> Bool {
-    places[pid]?.allSatisfy { $0 == judged?.index || free.contains($0) } == true
+  /// Whether a finding can go at the same time as some other processes. The process manager that
+  /// would start it again may be one of those.
+  private func isFree(_ entry: Entry, endingWith pids: Set<Int32> = []) -> Bool {
+    free.contains(entry.index)
+      && (entry.comeback == nil
+        || look.comeback(of: entry.targets, endingWith: entry.pids.union(pids)) == nil)
+  }
+
+  /// Whether a process is no obstacle to a finding: it is in that one, or can go with it.
+  private func isFree(_ pid: Int32, for judged: Entry) -> Bool {
+    places[pid]?.allSatisfy {
+      $0 == judged.index || isFree(entries[$0], endingWith: judged.pids)
+    } == true
   }
 
   // MARK: Objections
 
   /// What can speak against a finding. The first that does is told, so what a person should know
-  /// most comes first, and what nobody knows comes last.
-  private var objections: [(Entry) -> Objection?] {
+  /// most comes first. Next is who starts it again, and what nobody knows comes last.
+  private var known: [(Entry) -> Objection?] {
     [
       stillWorks, hasClient, needsPerson, holdsOpenSession, mayShowAnother, isOlderCopy,
-      runsContainer, runsMachine, mayRunMachine, keepsAwake, holdsApp, endsMore,
-      runsForOthers, isUnwatched, isNewlyWatched, mayHaveClient, mayKeepAwake, mayHoldMachine,
+      runsContainer, runsMachine, mayRunMachine, keepsAwake, holdsApp, endsMore, runsForOthers,
     ]
+  }
+
+  private var unknown: [(Entry) -> Objection?] {
+    [isUnwatched, isNewlyWatched, mayHaveClient, mayKeepAwake, mayHoldMachine]
   }
 
   private func objection(to entry: Entry, among objections: [(Entry) -> Objection?]) -> Objection? {
@@ -256,6 +278,11 @@ struct JudgedFindings {
     look.foreign(below: entry.targets).map {
       .but("\(look.presence(of: $0)), and nobody can tell whether that still works")
     }
+  }
+
+  /// Then it does not stay away for long, if at all.
+  private func comesBack(_ entry: Entry) -> Objection? {
+    entry.comeback.map { .but($0.text) }
   }
 
   private func isUnwatched(_ entry: Entry) -> Objection? {

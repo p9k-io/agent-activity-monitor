@@ -11,8 +11,8 @@ struct DialogAgreesWithVerdictTests {
   typealias Case = VerdictRulesTests.Case
 
   static let cases =
-    Rules.untouchable + Rules.keptAndStale + Rules.objections + Rules.severalObjections
-    + Rules.startedAgain + Rules.engines + Rules.inSessions + Rules.others
+    Rules.untouchable + Rules.keptAndStale + Rules.objections + Rules.returning + Rules.staying
+    + Rules.severalObjections + Rules.startedAgain + Rules.engines + Rules.inSessions + Rules.others
     + VerdictOfFindingsTests.whole
 
   static func cases(_ kind: Verdict.Kind) -> [Case] { cases.filter { $0.kind == kind } }
@@ -41,6 +41,8 @@ struct DialogAgreesWithVerdictTests {
     #expect(!dialogs.isEmpty)
     for dialog in dialogs {
       #expect(objections(dialog) == [])
+      // For what is not Stale that is no objection.
+      #expect(!dialog.keys.contains("comesBack"))
       #expect(dialog.canProceed)
     }
   }
@@ -75,6 +77,8 @@ struct DialogAgreesWithVerdictTests {
     ("Example runs in it and would end too", "application:Example"),
     ("would end too", "alsoEnds:"),
     ("nobody can tell whether that still works", "foreign:"),
+    ("a background item", "comesBack"),
+    ("starts it again", "comesBack"),
     ("runs in it", "inside:"),
     ("run in it", "inside:"),
     ("has watched", "unwatched:"),

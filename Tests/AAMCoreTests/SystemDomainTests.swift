@@ -92,6 +92,13 @@ struct SystemDomainTests {
         .with { $0.launch = Self.running([50: Self.daemon()]) }.findings.isEmpty)
   }
 
+  @Test func `nor is what it has started behind a terminal, whether launchd says so or not`() {
+    let scene = StaleBackgroundItemsTests.serverBehindTerminal()
+
+    #expect(scene.with { $0.launch = Self.running([50: Self.daemon()]) }.findings.isEmpty)
+    #expect(scene.with { $0.launch = Self.silent(hasDaemon: true) }.findings.isEmpty)
+  }
+
   @Test func `what a person has started over the network is there because of that person`() {
     let mac = [
       ProcessRecord.make(50, path: "/usr/libexec/sshd-session", user: 0),

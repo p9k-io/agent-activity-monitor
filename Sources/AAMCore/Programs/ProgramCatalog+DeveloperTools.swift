@@ -147,6 +147,35 @@ extension ProgramCatalog {
       lost: "The address it made stops working.")
   }
 
+  // MARK: Process managers
+
+  static let managers: [Entry] = [
+    // The daemon writes this name over its command line. Until it has, its file tells.
+    processManager(
+      "PM2", files: ["PM2", "pm2/Daemon", "pm2-runtime", "pm2/pm2-runtime"],
+      stopCommand: "pm2 kill"),
+    // Without this option the same file only tells the daemon something.
+    processManager(
+      "PM2", part: "in the foreground", files: ["pm2"], commands: ["--no-daemon"],
+      stopCommand: "pm2 kill"),
+    processManager(
+      "supervisord", files: ["supervisord", "supervisor.supervisord"],
+      stopCommand: "supervisorctl shutdown"),
+    processManager("forever", stopCommand: "forever stopall"),
+  ]
+
+  /// - Parameter stopCommand: It stops what the manager runs as well. It looks for the manager in
+  ///   the usual place, so a person who has chosen another one has to name that, too.
+  private static func processManager(
+    _ name: String, part: String? = nil, files: [String]? = nil, commands: Set<String> = [],
+    stopCommand: String
+  ) -> Entry {
+    Entry(
+      name, part: part, files: files, commands: commands, isScript: true,
+      "Keeps programs running and starts them again when they end.",
+      lost: "What it runs ends too.", stopCommand: stopCommand)
+  }
+
   // MARK: Tests
 
   static let tests: [Entry] = [

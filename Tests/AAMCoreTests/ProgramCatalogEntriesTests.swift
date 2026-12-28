@@ -126,6 +126,15 @@ struct ProgramCatalogEntriesTests {
     }
   }
 
+  @Test func `whoever starts programs again tells what ends with it and how to stop it`() {
+    #expect(ProgramCatalog.processManagers.count == 3)
+    for name in ProgramCatalog.processManagers {
+      let notes = catalog.developer.filter { $0.name == name }.map(\.note)
+      #expect(!notes.isEmpty)
+      #expect(notes.allSatisfy { $0.lost != nil && $0.stopCommand != nil }, "\(name)")
+    }
+  }
+
   @Test func `whatever the kinds are told by is explained too`() {
     let known = Set(entries.flatMap(\.files).map { $0.lowercased().filter { !"()".contains($0) } })
     for rule in ProcessClassifier.standard.rules {

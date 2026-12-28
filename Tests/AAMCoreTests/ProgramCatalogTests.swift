@@ -258,6 +258,54 @@ struct ProgramCatalogTests {
     #expect(program(path, arguments).label == label)
   }
 
+  static let processManagers: [(path: String, arguments: [String], label: String)] = [
+    // The daemon writes this over its command line.
+    ("/opt/bin/node", ["PM2 v5.4.2: God Daemon (/Users/me/.pm2)"], "PM2"),
+    ("/opt/bin/bun", ["bun", "/opt/lib/node_modules/pm2/lib/Daemon.js"], "PM2"),
+    ("/opt/bin/node", ["node", "/opt/bin/pm2-runtime", "start", "server.js"], "PM2"),
+    ("/opt/bin/node", ["node", "/work/node_modules/pm2/bin/pm2-runtime", "server.js"], "PM2"),
+    (
+      "/opt/bin/node", ["node", "/opt/bin/pm2", "start", "server.js", "--no-daemon"],
+      "PM2 · in the foreground"
+    ),
+    (
+      "/opt/Python.framework/Versions/3.14/Resources/Python.app/Contents/MacOS/Python",
+      ["/opt/bin/python3.14", "/opt/bin/supervisord", "-c", "/work/supervisord.conf"],
+      "supervisord"
+    ),
+    ("/opt/bin/python3", ["python3", "-m", "supervisor.supervisord", "-n"], "supervisord"),
+    ("/opt/bin/node", ["node", "/opt/bin/forever", "server.js"], "forever"),
+    (
+      "/opt/bin/node", ["/opt/bin/node", "/opt/lib/node_modules/forever/bin/monitor", "server.js"],
+      "forever"
+    ),
+  ]
+
+  @Test(arguments: processManagers)
+  func `what starts other programs again is known however it was started`(
+    path: String, arguments: [String], label: String
+  ) {
+    #expect(program(path, arguments).label == label)
+    #expect(ProgramCatalog.processManagers.contains(program(path, arguments).name))
+  }
+
+  @Test func `every program that does so is among those above`() {
+    let known = Self.processManagers.map { program($0.path, $0.arguments).name }
+
+    #expect(Set(known) == ProgramCatalog.processManagers)
+  }
+
+  @Test(arguments: [
+    // PM2 starts a script this way, and that writes its own name over it.
+    (["node", "/opt/lib/node_modules/pm2/lib/ProcessContainerFork.js"], "ProcessContainerFork.js"),
+    (["node /work/storefront/node_modules/.bin/vite"], "vite"),
+    // This only tells the daemon something, or shows what it says.
+    (["node", "/opt/bin/pm2", "logs"], "pm2"),
+  ])
+  func `neither what PM2 runs nor a command for it is PM2`(arguments: [String], label: String) {
+    #expect(program("/opt/bin/node", arguments).label == label)
+  }
+
   @Test func `a script of the person's own is not taken for a tool of the same name`() {
     let own = program("/opt/bin/node", ["node", "/work/storefront/tools/vite.mjs"])
 

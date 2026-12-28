@@ -34,6 +34,46 @@ struct AttributorGuardTests {
     #expect(result.unattributed.map(\.pid) == [401, 402])
   }
 
+  @Test func `nor is what hangs below that terminal, although it has none itself`() throws {
+    let multiplexer = ProcessRecord.make(400, parent: 1, path: "/opt/bin/mux", cwd: "/work/alpha")
+    let shell = ProcessRecord.make(
+      401, parent: 400, path: "/bin/zsh", cwd: "/work/alpha", terminal: true)
+    let detached = ProcessRecord.make(402, parent: 401, path: "/opt/bin/vite", cwd: "/work/alpha")
+    let marked = ProcessRecord.make(
+      403, parent: 401, path: "/opt/bin/vite", cwd: "/work/alpha", markers: ["ID": "gone"])
+    let below = ProcessRecord.make(404, parent: 403, path: "/opt/bin/worker", cwd: "/work/alpha")
+
+    // Whatever comes first in the list, the answer is the same.
+    for processes in [
+      [root, multiplexer, shell, detached, marked, below],
+      [below, marked, detached, shell, multiplexer, root],
+    ] {
+      let result = inventory(processes, sessions: [session])
+
+      // The marker is evidence of its own, and it reaches further down.
+      let loose = try #require(result.projects.first?.loose)
+      #expect(loose.map(\.process.pid) == [400, 403, 404])
+      #expect(loose.map(\.evidence) == [.inferred, .tagged, .tagged])
+      #expect(Set(result.unattributed.map(\.pid)) == [401, 402])
+    }
+  }
+
+  /// That is no inference: the Session has started it, and so has it all the rest.
+  @Test func `what a marked process has started is claimed wherever and however it runs`() throws {
+    let marked = ProcessRecord.make(
+      400, parent: 1, path: "/opt/bin/mux", cwd: "/work/alpha", markers: ["ID": "gone"])
+    let shell = ProcessRecord.make(
+      401, parent: 400, path: "/bin/zsh", cwd: "/work/elsewhere", terminal: true)
+    let detached = ProcessRecord.make(
+      402, parent: 401, path: "/opt/bin/vite", cwd: "/work/elsewhere")
+
+    let loose = try #require(
+      inventory([root, marked, shell, detached], sessions: [session]).projects.first?.loose)
+
+    #expect(loose.map(\.process.pid) == [400, 401, 402])
+    #expect(loose.allSatisfy { $0.evidence == .tagged })
+  }
+
   @Test func `what an inferred daemon starts in another directory is not claimed either`() throws {
     let daemon = ProcessRecord.make(400, parent: 1, path: "/opt/bin/mux", cwd: "/work/alpha")
     let stray = ProcessRecord.make(401, parent: 400, path: "/opt/bin/tool", cwd: "/work/elsewhere")

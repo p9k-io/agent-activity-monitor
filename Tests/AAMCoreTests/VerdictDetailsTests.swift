@@ -130,6 +130,45 @@ struct VerdictDetailsTests {
     #expect(scene.profile(of: 100)?.launchItem?.label == "com.example.sync")
   }
 
+  /// Whoever ends the Session would have to do so again and again.
+  @Test(arguments: [
+    Rules.unattended(Scene.item(pid: 100), Rules.importJob),
+    Rules.unattended(Scene.item(pid: 50), by: true, Rules.importJob),
+    // It carries the marker of the Session, and is an item of its own.
+    Scene.session(.idle, active: 30, .make(200, path: "/opt/bin/worker", markers: ["ID": "a"]))
+      .with { $0.launch = Scene.item() },
+  ])
+  func `an Idle session that launchd would start again has the command as well`(scene: Scene) {
+    #expect(
+      [100, 200].map { scene.verdict(of: $0)?.command } == [Self.switchOff, Self.switchOff])
+  }
+
+  @Test func `there is none to switch off what macOS runs, although it may start it again`() {
+    let cron = LaunchState(
+      readAt: Scene.now,
+      system: .init(
+        labelByPID: [50: "com.vix.cron"],
+        items: [
+          "com.vix.cron": LaunchItem(
+            label: "com.vix.cron", file: "/System/Library/LaunchDaemons/com.vix.cron.plist",
+            program: "/usr/sbin/cron", restart: .onCondition, isApple: true, isSystemWide: true)
+        ]))
+    let verdict = Rules.unattended(cron, by: true).verdict(of: 100)
+
+    #expect(
+      verdict?.reason
+        == "No activity for 1d 6h, but it belongs to a background item, which may start it again: "
+        + "com.vix.cron.")
+    #expect(verdict?.command == nil)
+  }
+
+  /// It would stop everything else that PM2 runs as well.
+  @Test func `the command that stops PM2 is not offered for what PM2 runs`() {
+    let scene = Scene.leftBehind(Rules.pm2, Rules.managed(by: 60))
+
+    #expect([60, 200].map { scene.verdict(of: $0)?.command } == ["pm2 kill", nil])
+  }
+
   /// A machine of Colima, the process that holds it, and one that holds another.
   static let colima: Scene = {
     let machine = BelongingTests.machine

@@ -197,6 +197,60 @@ struct VerdictOfFindingsTests {
     #expect(scene.findings.map(\.reason) == [.zombie(parent: 100)])
   }
 
+  // MARK: What is started again
+
+  /// A program that PM2 runs would be back at once. When PM2 ends as well, nobody brings it back.
+  @Test func `what PM2 starts again is no reason to keep PM2`() {
+    let server = Rules.managed(by: 60)
+    let scene = Scene.leftBehind(Rules.leftPM2, server)
+
+    #expect(Set(scene.findings.map { $0.processes.map(\.pid) }) == [[60], [200]])
+    #expect(canGo(scene) == [60])
+    let kept = scene.with { $0.kept = Rules.keeping(server) }
+    #expect(canGo(kept) == [])
+    #expect(
+      kept.verdict(of: 60)?.reason
+        == "Its Session ended 5h 2m ago, but vite runs in it and would end too.")
+  }
+
+  @Test func `whatever else speaks against something keeps the PM2 that runs a part of it`() {
+    let scene = Rules.partlyManaged
+    let comesBack = "Its Session ended 7h 0m ago, but PM2 starts it again."
+
+    #expect(Set(scene.findings.map { $0.processes.map(\.pid) }) == [[60], [200, 300]])
+    #expect(canGo(scene) == [60])
+    #expect([200, 300].map { scene.verdict(of: $0)?.reason } == [comesBack, comesBack])
+    // This is an objection of its own, although PM2 is told first.
+    let unwatched = scene.with { $0.idle[300] = .notWatched }
+    #expect(canGo(unwatched) == [])
+    #expect(unwatched.verdict(of: 300)?.reason == comesBack)
+  }
+
+  /// They only hand on what PM2 has told them to run.
+  @Test(arguments: [
+    "sh", "bash", "zsh", "dash", "ksh", "fish", "npm", "npx", "pnpm", "pnpx", "yarn", "bunx", "uv",
+    "uvx",
+  ])
+  func `PM2 starts something again through any shell and any package runner`(name: String) {
+    let runner = ProcessRecord.make(
+      61, parent: 60, path: "/opt/bin/\(name)", arguments: [name, "start"])
+    let scene = Scene.leftBehind(Rules.pm2, runner, Rules.managed(by: 61))
+
+    #expect(scene.verdict(of: 200)?.reason == "No CPU use for 3h 2m, but PM2 starts it again.")
+  }
+
+  @Test(arguments: [Rules.pm2, Rules.leftPM2])
+  func `what a server uses that comes back is needed again`(pm2: ProcessRecord) {
+    let scene = Scene.leftBehind(
+      pm2, Rules.managed(by: 60), Self.left(210, "/opt/bin/redis-server")
+    ).with { $0.sockets = .connecting([(200, 210)]) }
+
+    #expect(canGo(scene).isSubset(of: [60]))
+    #expect(
+      scene.verdict(of: 210)?.reason
+        == "Its Session ended 5h 2m ago, but vite is connected to it.")
+  }
+
   // MARK: Who uses whom
 
   /// A server, a browser that shows a page of it, and a script that drives the browser. Something

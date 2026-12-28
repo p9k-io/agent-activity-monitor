@@ -44,6 +44,12 @@ struct VerdictRulesTests {
   @Test(arguments: objections)
   func `what speaks against ending something Stale is told`(row: Case) { check(row) }
 
+  @Test(arguments: returning)
+  func `what would come back says who starts it, although it is Stale`(row: Case) { check(row) }
+
+  @Test(arguments: staying)
+  func `what nobody starts again can go`(row: Case) { check(row) }
+
   @Test(arguments: severalObjections)
   func `of several objections the one that says most is told`(row: Case) { check(row) }
 

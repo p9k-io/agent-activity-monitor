@@ -5,7 +5,7 @@
 extension ProgramCatalog {
   static let developerPrograms: [Entry] = [
     agents, interpreters, packageManagers, containers, databases, buildServers, builds, compilers,
-    models, languageServers, checks, webServers, tests, simulators, tools,
+    models, languageServers, checks, webServers, managers, tests, simulators, tools,
   ].flatMap { $0 }
 
   /// The commands whose `part` tells what they do with images and containers.

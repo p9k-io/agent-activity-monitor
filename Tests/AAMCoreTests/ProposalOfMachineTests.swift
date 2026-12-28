@@ -19,6 +19,12 @@ struct ProposalOfMachineTests {
     text: "Every container and image build inside it stops at once, as in a power cut. "
       + "This stops it in order:")
 
+  static func mayRun(in name: String) -> Caution {
+    Caution(
+      key: "containers",
+      text: "A virtual machine may run in \(name). If one does, everything in it stops.")
+  }
+
   // MARK: With an application
 
   /// What looks after Docker Desktop. The system does not take it for the application.
@@ -59,6 +65,14 @@ struct ProposalOfMachineTests {
     #expect(proposal.title == "Quit \"Docker Desktop\"?")
     #expect(proposal.cautions == [Self.containersStop])
     #expect(try self.proposal(Self.docker.with { $0.inducedLoad = [] }, ending: 60).cautions == [])
+  }
+
+  @Test func `a machine that has ended already does not stop with its application`() throws {
+    let scene = Self.docker.with {
+      $0.processes[0] = .make(200, path: Self.machine.executablePath, zombie: true)
+    }
+
+    #expect(try proposal(scene, ending: 60).cautions == [])
   }
 
   @Test func `a machine that works is work of its application`() throws {
@@ -132,15 +146,76 @@ struct ProposalOfMachineTests {
       ])
   }
 
+  /// An application that nobody knows for its virtual machines, and what it has started.
+  static func example(_ started: ProcessRecord..., mayRun: Int32? = nil) -> Scene {
+    Scene(
+      processes: [.make(60, path: "/Applications/Example.app/Contents/MacOS/Example")] + started,
+      mayRunMachines: Set([mayRun].compactMap(\.self)))
+  }
+
+  /// It may ask about unsaved work and stop its machine in order, so nobody speaks of a power cut.
+  @Test(arguments: [
+    (example(mayRun: 60), mayRun(in: "Example")),
+    (example(.make(200, parent: 60, path: "/opt/bin/sandbox"), mayRun: 200), mayRun(in: "sandbox")),
+    (example(.make(210, parent: 60, path: agent.executablePath)), containersStop),
+    // macOS lets it run one, and that is the one it keeps running.
+    (example(.make(210, parent: 60, path: agent.executablePath), mayRun: 210), containersStop),
+  ])
+  func `a machine in any application is told, and so is one that may run there`(
+    scene: Scene, caution: Caution
+  ) throws {
+    let proposal = try proposal(scene, ending: 60)
+
+    #expect(proposal.targets.isEmpty)
+    #expect(proposal.cautions == [caution])
+  }
+
+  @Test func `the machine of an application says enough about what else may run one in it`() throws
+  {
+    let scene = Self.docker.with {
+      $0.processes.append(
+        .make(62, parent: 60, path: "/Applications/Docker.app/Contents/MacOS/com.docker.example"))
+      $0.mayRunMachines = [60, 62, 200]
+    }
+
+    #expect(try proposal(scene).cautions == [Self.containersStop])
+    #expect(
+      try proposal(scene.with { $0.inducedLoad = [] }, ending: 60).cautions
+        == [Self.mayRun(in: "Docker Desktop and 1 more")])
+  }
+
+  @Test func `whoever ends a machine and the application of another one is told of both`() throws {
+    func cautions(_ machine: ProcessRecord, _ change: (inout Scene) -> Void = { _ in }) throws
+      -> [Caution]
+    {
+      let scene = Self.docker.with {
+        $0.processes.append(machine)
+        change(&$0)
+      }
+      let subject = CleanupSubject.processes([Self.supervisor.key, machine.key])
+      return try #require(scene.proposal(for: subject)).cautions.filter { $0.key == "containers" }
+    }
+    let vfkit = ProcessRecord.make(210, path: "/opt/bin/vfkit")
+    let sandbox = ProcessRecord.make(210, path: "/opt/bin/sandbox")
+
+    #expect(
+      try cautions(vfkit) == [
+        Caution(
+          key: "containers",
+          text: "Everything that runs in the virtual machine stops at once, as in a power cut."),
+        Self.containersStop,
+      ])
+    // Of two with containers the one that says more is enough.
+    #expect(try cautions(Self.agent) == [Self.powerCut])
+    #expect(
+      try cautions(sandbox) { $0.mayRunMachines = [210] }
+        == [Self.containersStop, Self.mayRun(in: "sandbox")])
+  }
+
   @Test func `a program that may run a machine is ended with a warning, and only then`() throws {
     let sandbox = VerdictRulesTests.sandbox
 
-    #expect(
-      try proposal(sandbox).cautions == [
-        Caution(
-          key: "containers",
-          text: "A virtual machine may run in sandbox. If one does, everything in it stops.")
-      ])
+    #expect(try proposal(sandbox).cautions == [Self.mayRun(in: "sandbox")])
     #expect(try proposal(sandbox.with { $0.mayRunMachines = [] }).cautions == [])
     // A person asked for it, and hears that nobody knows only about what the app has found.
     #expect(try proposal(sandbox.with { $0.mayRunMachines = nil }).cautions == [])

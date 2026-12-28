@@ -44,6 +44,10 @@ public struct ProgramCatalog: Sendable {
     "turbo daemon", "nx daemon", "adb server", "eslint_d", "git file watcher",
   ]
 
+  /// Programs that start another one again whenever it has ended, by `Program.name`. Others may do
+  /// so too, and about those nobody guesses.
+  public static let processManagers: Set<String> = ["PM2", "supervisord", "forever"]
+
   public static let standard = ProgramCatalog(system: systemPrograms, developer: developerPrograms)
 
   /// Programs of macOS. A file of the same name anywhere else is not one of them.

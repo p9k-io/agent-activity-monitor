@@ -22,6 +22,8 @@ struct CleanupInvariantTests {
     var working = 0
     var foreign = 0
     var machines = 0
+    var machinesOfApplications = 0
+    var possibleMachines = 0
   }
 
   /// One Mac when a dialog is made, and the same when a person says yes.
@@ -154,6 +156,37 @@ struct CleanupInvariantTests {
       }
     }
 
+    // MARK: Virtual machines
+
+    /// The machines a Cleanup stops by a signal, and that is a power cut for them.
+    func machinesCutOff(by proposal: CleanupProposal) -> [RandomMac.Spec] {
+      let signalled = Set(proposal.targets.map(\.id))
+      return now.specs.filter { $0.stopsMachine && signalled.contains($0.key) }
+    }
+
+    /// Those that stop with an application, which looks after them itself. Docker Desktop does so
+    /// also with what the system has started for it.
+    func machinesOfApplications(in proposal: CleanupProposal) -> [RandomMac.Spec] {
+      let left = Set(proposal.applications + proposal.leftToApplications.map(\.key))
+      return now.specs.filter { spec in
+        guard !spec.isZombie, spec.stopsMachine else { return false }
+        return left.contains(spec.key)
+          || applicationOfMachine(spec.key).map(left.contains) == true
+      }
+    }
+
+    /// What may run one of which nothing is known. The known one of an application that quits says
+    /// enough about everything in there.
+    func possibleMachines(in proposal: CleanupProposal) -> [RandomMac.Spec] {
+      let ending = Set(proposal.ending.map(\.id))
+      let known = now.machines.filter { !$0.isZombie }.compactMap { applicationOfMachine($0.key) }
+      let told = Set(known).intersection(ending)
+      return now.specs.filter { spec in
+        spec.mayRunMachine && ending.contains(spec.key)
+          && !([spec] + ancestors(of: spec)).contains { told.contains($0.key) }
+      }
+    }
+
     // MARK: What may go
 
     /// Who a process hangs below as far as an end reaches: an engine works for others as well, so
@@ -245,12 +278,31 @@ struct CleanupInvariantTests {
     where !row.shown.keys.contains(where: { $0.hasPrefix("foreign:") }) {
       fault(spec.pid, "belongs to somebody else and goes on, and the dialog did not say so")
     }
-    for target in confirmed.targets where !row.shown.keys.contains("containers") {
-      if row.now.spec(target.process.pid)?.stopsMachine == true {
-        fault(target.process.pid, "stops a virtual machine, and the dialog did not say so")
-      }
+    let machines =
+      row.machinesCutOff(by: confirmed) + row.machinesOfApplications(in: confirmed)
+      + row.possibleMachines(in: confirmed)
+    for spec in machines where !row.shown.keys.contains("containers") {
+      fault(spec.pid, "stops a virtual machine or may do so, and the dialog did not say so")
     }
     return faults
+  }
+
+  /// Everything wrong with the words of a dialog about virtual machines.
+  func faults(inWordsOf proposal: CleanupProposal, of row: Case) -> [String] {
+    let words = proposal.cautions.filter { $0.key == "containers" }.map(\.text)
+    func isTold(_ part: String) -> Bool { words.contains { $0.contains(part) } }
+    let cutOff = row.machinesCutOff(by: proposal)
+    let known = cutOff + row.machinesOfApplications(in: proposal)
+    let isCertain = isTold("container") || isTold("Everything that runs in the virtual machine")
+    let faults = [
+      cutOff.isEmpty == isTold("power cut") ? "is wrong about a power cut" : nil,
+      known.isEmpty == isCertain ? "is wrong about whether a machine stops" : nil,
+      known.contains(where: \.stopsContainers) == isTold("container")
+        ? nil : "is wrong about containers",
+      row.possibleMachines(in: proposal).isEmpty == isTold("may run in")
+        ? "is wrong about what may run a machine" : nil,
+    ]
+    return faults.compactMap(\.self).map { "seed \(row.seed), \(row.subject): \($0): \(words)" }
   }
 
   /// What has started since the dialog was made counts only when something that ended has started
@@ -296,6 +348,7 @@ struct CleanupInvariantTests {
     for seed in seeds {
       guard let row = makeCase(seed), let proposal = row.look.proposer.proposal(for: row.subject)
       else { continue }
+      faults += self.faults(inWordsOf: proposal, of: row)
       guard let confirmed = proposal.confirmed(as: row.shown) else {
         tally.stopped += 1
         continue
@@ -313,9 +366,9 @@ struct CleanupInvariantTests {
       if ending.count < proposal.ending.count { tally.changed += 1 }
       tally.working += row.now.specs.count { ending.contains($0.key) && row.now.works($0) }
       tally.foreign += row.foreign(below: confirmed.targets).count
-      tally.machines += confirmed.targets.count {
-        row.now.spec($0.process.pid)?.stopsMachine == true
-      }
+      tally.machines += row.machinesCutOff(by: confirmed).count
+      tally.machinesOfApplications += row.machinesOfApplications(in: confirmed).count
+      tally.possibleMachines += row.possibleMachines(in: confirmed).count
     }
     return (faults, tally)
   }
@@ -338,6 +391,8 @@ struct CleanupInvariantTests {
     #expect(tally.working > 5)
     #expect(tally.foreign > 3)
     #expect(tally.machines > 5)
+    #expect(tally.machinesOfApplications > 3)
+    #expect(tally.possibleMachines > 5)
   }
 }
 

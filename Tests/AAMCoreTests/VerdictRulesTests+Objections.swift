@@ -163,6 +163,24 @@ extension VerdictRulesTests {
         $0.mayRunMachines = [201]
       }),
     Case(
+      "a script that was left behind with an application in it that keeps one running", .yourCall,
+      "Its Session ended 5h 2m ago, but it keeps a virtual machine running, and nobody can tell "
+        + "whether something uses what runs in it.",
+      in: .leftBehind(
+        left, application(201), .make(202, parent: 201, path: "/opt/bin/limactl"))),
+    Case(
+      "a script that was left behind with an application in it that may run one", .yourCall,
+      "Its Session ended 5h 2m ago, but a virtual machine may run in it, and nobody can tell "
+        + "whether something uses that.",
+      in: Scene.leftBehind(left, application(201)).with { $0.mayRunMachines = [201] }),
+    Case(
+      "a script that was left behind with an application whose helper may run one", .yourCall,
+      "Its Session ended 5h 2m ago, but a virtual machine may run in it, and nobody can tell "
+        + "whether something uses that.",
+      in: Scene.leftBehind(
+        left, application(201), .make(202, parent: 201, path: "/opt/bin/worker")
+      ).with { $0.mayRunMachines = [202] }),
+    Case(
       "a leftover that keeps the Mac awake", .yourCall,
       "Its Session ended 5h 2m ago, but it keeps this Mac awake.",
       in: Scene.leftBehind(.make(200, path: "/usr/bin/caffeinate", markers: ofGone)).with {
@@ -331,6 +349,20 @@ extension VerdictRulesTests {
         left, .make(201, parent: 200, path: "/Applications/Example.app/Contents/MacOS/Example"),
         sudo(202, in: 200))),
     Case(
+      "something runs in it as root, and launchd starts it again", .yourCall,
+      "No activity for 1d 6h, but sudo runs in it as root, and nobody can tell whether that still "
+        + "works.", of: 100, in: unattended(Scene.item(pid: 100), sudo)),
+    Case(
+      "launchd starts it again, and nobody has watched it", .yourCall,
+      "No activity for 1d 6h, but a background item starts it again: com.example.sync.", of: 100,
+      in: unattended(Scene.item(pid: 100)).with { $0.idle[100] = .notWatched }),
+    Case(
+      "PM2 starts it again, and nobody has watched it", .yourCall,
+      "Its Session ended 5h 2m ago, but PM2 starts it again.",
+      in: Scene.leftBehind(
+        pm2, .make(200, parent: 60, path: node, arguments: left.arguments, markers: ofGone)
+      ).with { $0.idle[200] = .notWatched }),
+    Case(
       "something runs in it as root, and nobody has watched the rest", .yourCall,
       "Its Session ended 5h 2m ago, but sudo runs in it as root, and nobody can tell whether "
         + "that still works.",
@@ -376,6 +408,11 @@ extension VerdictRulesTests {
 
   private static func sudo(_ pid: Int32, in parent: Int32) -> ProcessRecord {
     .make(pid, parent: parent, path: "/usr/bin/sudo", user: 0)
+  }
+
+  /// One that the script which was left behind has started.
+  private static func application(_ pid: Int32) -> ProcessRecord {
+    .make(pid, parent: 200, path: "/Applications/Example.app/Contents/MacOS/Example")
   }
 
   /// A program that was left behind and that macOS lets run virtual machines.
