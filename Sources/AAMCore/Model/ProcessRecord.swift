@@ -65,6 +65,12 @@ public struct ProcessRecord: Sendable, Equatable, Identifiable {
   public let countsChildrenTwice: Bool
   /// Whether it is an application with an icon in the Dock.
   public let isInDock: Bool
+  /// Whether macOS lists it among the running applications. Besides those in the Dock it lists what
+  /// has only a menu, or waits for a key to be pressed anywhere.
+  public let isListedAsApplication: Bool
+  /// Whether somebody has stopped it for the time being, as Ctrl-Z does in a terminal. It does
+  /// nothing then, and hears of nothing it is told before it goes on.
+  public let isSuspended: Bool
 
   public init(
     pid: Int32,
@@ -85,7 +91,9 @@ public struct ProcessRecord: Sendable, Equatable, Identifiable {
     disk: DiskBytes? = nil,
     ignoresPoliteRequest: Bool = false,
     countsChildrenTwice: Bool = false,
-    isInDock: Bool = false
+    isInDock: Bool = false,
+    isListedAsApplication: Bool = false,
+    isSuspended: Bool = false
   ) {
     self.pid = pid
     self.parentPID = parentPID
@@ -106,6 +114,8 @@ public struct ProcessRecord: Sendable, Equatable, Identifiable {
     self.ignoresPoliteRequest = ignoresPoliteRequest
     self.countsChildrenTwice = countsChildrenTwice
     self.isInDock = isInDock
+    self.isListedAsApplication = isListedAsApplication
+    self.isSuspended = isSuspended
   }
 
   public var key: Key { Key(pid: pid, startedAt: startedAt) }

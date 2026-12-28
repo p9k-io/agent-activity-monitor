@@ -27,7 +27,9 @@ extension ProcessRecord {
     markers: [String: String] = [:],
     ignoresPoliteRequest: Bool = false,
     countsChildrenTwice: Bool = false,
-    inDock: Bool = false
+    inDock: Bool = false,
+    listed: Bool = false,
+    suspended: Bool = false
   ) -> ProcessRecord {
     ProcessRecord(
       pid: pid,
@@ -48,7 +50,9 @@ extension ProcessRecord {
       disk: disk,
       ignoresPoliteRequest: ignoresPoliteRequest,
       countsChildrenTwice: countsChildrenTwice,
-      isInDock: inDock
+      isInDock: inDock,
+      isListedAsApplication: inDock || listed,
+      isSuspended: suspended
     )
   }
 }
@@ -56,20 +60,23 @@ extension ProcessRecord {
 extension Reading {
   /// What a look at these processes finds when an adapter found these Sessions and engines.
   ///
-  /// - Parameter parents: What works for another process than the one that started it.
+  /// - Parameters:
+  ///   - awake: How long the Mac had been awake by then, where it has slept in between.
+  ///   - parents: What works for another process than the one that started it.
   static func of(
-    _ processes: [ProcessRecord], at now: Date = epoch, sessions: [Session] = [],
-    engines: [Engine] = [], memory: Memory = .empty, parents: [Int32: Int32] = [:],
-    unknownMarkers: [String: Set<String>] = [:]
+    _ processes: [ProcessRecord], at now: Date = epoch, awake: Duration? = nil,
+    sessions: [Session] = [], engines: [Engine] = [], memory: Memory = .empty,
+    parents: [Int32: Int32] = [:], unknownMarkers: [String: Set<String>] = [:],
+    catalog: ProgramCatalog = .standard
   ) -> Reading {
-    let snapshot = Snapshot(takenAt: now, processes: processes)
+    let snapshot = Snapshot(takenAt: now, processes: processes, awake: awake)
     let tree = ProcessTree(
       processes, engines: Set(engines.map(\.root.pid)), parents: parents)
     return Reading(
       snapshot: snapshot, tree: tree, sessions: sessions,
       inventory: Attributor().inventory(
         of: snapshot, in: tree, sessions: sessions, engines: engines, memory: memory,
-        unknownMarkers: unknownMarkers),
+        unknownMarkers: unknownMarkers, catalog: catalog),
       unknownMarkers: unknownMarkers)
   }
 }

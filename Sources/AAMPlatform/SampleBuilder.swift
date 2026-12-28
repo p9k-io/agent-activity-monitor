@@ -31,6 +31,8 @@ struct SampleBuilder {
   private var signed: [String: CodeSignature] = [:]
   /// The processes of that look, each with its program.
   private var signedFor: [ProcessRecord.Key: String] = [:]
+  /// What tells whether the processes a Cleanup rule watches are at rest, at the latest look.
+  private(set) var stillnessSigns: StillnessSigns?
 
   init(
     observer: Observer, sockets: (any SocketSource)?, stillness: (any StillnessSource)?,
@@ -47,12 +49,19 @@ struct SampleBuilder {
   /// What can be found out about the Mac at once. It is about the same moment as the snapshot
   /// only when nothing comes between the two. What takes longer is up to whoever looks: what
   /// launchd runs, the ports of others, and signatures nobody has read yet.
-  mutating func facts(for snapshot: Snapshot, detail: SampleDetail) -> MachineFacts {
+  ///
+  /// - Parameter watched: The processes a Cleanup rule watches. It cannot tell anything about them
+  ///   without the sockets, whether anybody else has asked for those or not.
+  mutating func facts(
+    for snapshot: Snapshot, detail: SampleDetail, watching watched: [Int32] = []
+  ) -> MachineFacts {
     var facts = MachineFacts()
     defer { catalog.learn(snapshot.processes) }
-    if detail.contains(.sockets) {
+    stillnessSigns = nil
+    if detail.contains(.sockets) || !watched.isEmpty {
       facts.sockets = sockets?.table(of: snapshot.pids(of: ownUser))
-      facts.keepAwake = stillness?.signs(of: [])?.keepAwake
+      stillnessSigns = stillness?.signs(of: watched)
+      facts.keepAwake = stillnessSigns?.keepAwake
       facts.mayRunMachines = machineRights?.holders(
         among: snapshot.processes.filter { $0.userID == ownUser })
     }
@@ -108,21 +117,25 @@ struct SampleBuilder {
       ownUser: ownUser, thresholds: look.thresholds, catalog: catalog
     )
     .judge(reading, memory: look.memory, launch: facts.launch, now: now)
-    var profiles: [ProcessProfile] = []
-    if detail.contains(.profiles) {
-      profiles = ProcessProfiler(
-        reading: reading, usage: usage, memory: look.memory, findings: stale.findings,
-        facts: facts,
-        planner: CleanupPlanner(ownUser: ownUser, protectingAppIn: reading.tree), now: now,
-        catalog: catalog, projects: observer.projects, places: places
-      ).profiles()
-    }
-
-    let sample = Sample(
+    var sample = Sample(
       observation: reading, usage: usage, memory: look.memory, groups: groups,
       culprits: tracker.track(ranker.culprits(among: groups), at: now), findings: stale.findings,
-      facts: facts, profiles: profiles, machine: load, recent: recent, overload: overloads.current)
+      facts: facts, machine: load, recent: recent, overload: overloads.current)
+    if detail.contains(.profiles) {
+      let profiler = profiler(of: sample)
+      sample.profiles = profiler.profiles()
+      sample.canGo = profiler.canGo
+    }
     return (sample, stale.needsYoungerLaunchState)
+  }
+
+  /// Knows everything there is to say about the processes of a look.
+  func profiler(of sample: Sample) -> ProcessProfiler {
+    ProcessProfiler(
+      reading: sample.observation, usage: sample.usage, memory: sample.memory,
+      findings: sample.findings, facts: sample.facts,
+      planner: CleanupPlanner(ownUser: ownUser, protectingAppIn: sample.observation.tree),
+      now: sample.takenAt, catalog: catalog, projects: observer.projects, places: places)
   }
 
   /// Adds the load since the look before, and lets go of what is not from the last ten minutes.

@@ -122,6 +122,33 @@ struct SystemProcessSourceTests {
     #expect(zombie?.memoryBytes == 0)
   }
 
+  /// Ctrl-Z in a terminal does the same.
+  @Test func `a process that somebody has suspended is told as that until it goes on`() throws {
+    let child = try Helper.sleeping()
+    let pid = child.processIdentifier
+    defer {
+      // It would not hear of its end before that.
+      child.resume()
+      child.terminate()
+    }
+    func wait(until change: Int32) {
+      var info = siginfo_t()
+      #expect(waitid(P_PID, id_t(pid), &info, change | WNOWAIT) == 0)
+    }
+
+    #expect(source.record(for: pid)?.isSuspended == false)
+    #expect(child.suspend())
+    wait(until: WSTOPPED)
+    #expect(source.record(for: pid)?.isSuspended == true)
+    let processes = source.snapshot(refreshingOtherUsers: false).processes
+    #expect(processes.filter(\.isSuspended).map(\.pid).contains(pid))
+    #expect(processes.first { $0.pid == getpid() }?.isSuspended == false)
+
+    #expect(child.resume())
+    wait(until: WCONTINUED)
+    #expect(source.record(for: pid)?.isSuspended == false)
+  }
+
   @Test func `processes of other users come along with their path, memory and CPU time`() throws {
     let launchd = try #require(source.snapshot().processes.first { $0.pid == 1 })
 
@@ -164,6 +191,22 @@ struct SystemProcessSourceTests {
     #expect(source.record(for: finder.pid)?.isInDock == true)
     #expect(processes.first { $0.pid == getpid() }?.isInDock == false)
     #expect(source.record(for: getpid())?.isInDock == false)
+  }
+
+  /// The Dock has no icon in itself, and a person uses it all the same.
+  @Test(.enabled(if: hasFinder, "needs a person's desktop"))
+  func `an application without an icon in the Dock is told from an ordinary program`() throws {
+    let child = try Helper.sleeping()
+    defer { child.terminate() }
+    let processes = source.snapshot(refreshingOtherUsers: false).processes
+    let dock = try #require(processes.first { $0.name == "Dock" && $0.userID == getuid() })
+    let helper = try #require(processes.first { $0.pid == child.processIdentifier })
+
+    #expect(dock.isListedAsApplication && !dock.isInDock)
+    #expect(source.record(for: dock.pid)?.isListedAsApplication == true)
+    #expect(!helper.isListedAsApplication)
+    #expect(source.record(for: helper.pid)?.isListedAsApplication == false)
+    #expect(!processes.contains { $0.isInDock && !$0.isListedAsApplication })
   }
 
   @Test func `no process is listed twice`() {

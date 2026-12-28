@@ -43,6 +43,14 @@ public struct ProcessProfiler {
     look.tree.process(pid).map(profile)
   }
 
+  /// What the app offers a person to clean up at this look: the findings nothing speaks against. A
+  /// Cleanup rule ends nothing else, and a reminder counts nothing else.
+  public var canGo: [StaleFinding] {
+    findings.findings(with: look.reading.snapshot.processes).filter { finding in
+      finding.processes.allSatisfy { findings.canGo($0.pid) }
+    }
+  }
+
   private func profile(of process: ProcessRecord) -> ProcessProfile {
     let judged = JudgedProcess(process, in: look, findings: findings)
     let facts = look.facts

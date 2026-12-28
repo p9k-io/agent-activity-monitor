@@ -37,7 +37,7 @@ public final class SystemProcessSource: ProcessSource {
       refreshingOtherUsers
       ? PsRunner.facts(
         ofUsers: Set(KernelProcessTable.read().lazy.map(\.userID).filter { $0 != me })) : nil
-    let inDock = Self.applicationsInDock()
+    let applications = Self.applications()
     let takenAt = Date()
     let awake = Duration.nanoseconds(Int64(clock_gettime_nsec_np(CLOCK_UPTIME_RAW)))
     // When a child ends, its parent is handed all the CPU time it ever used. A child read before
@@ -71,7 +71,7 @@ public final class SystemProcessSource: ProcessSource {
           remembered.origins[key] = (entry.shortName, origin)
         }
         return Self.record(
-          entry, vitals: vitals, origin: origin, isInDock: inDock.contains(entry.pid))
+          entry, vitals: vitals, origin: origin, application: applications[entry.pid])
       }
       remembered.origins = remembered.origins.filter { alive.contains($0.key) }
       return records
@@ -91,19 +91,26 @@ public final class SystemProcessSource: ProcessSource {
     var buffer = [UInt8](repeating: 0, count: libproc.argumentBufferSize)
     return Self.record(
       entry, vitals: vitals, origin: libproc.origin(of: pid, buffer: &buffer),
-      isInDock: NSRunningApplication(processIdentifier: pid).map(Self.isInDock) ?? false)
+      application: NSRunningApplication(processIdentifier: pid).map(Application.init))
   }
 
-  // MARK: The Dock
+  // MARK: Applications
+
+  /// What macOS says about a process it lists among the running applications.
+  private struct Application {
+    let isInDock: Bool
+
+    init(_ application: NSRunningApplication) {
+      isInDock = application.activationPolicy == .regular
+    }
+  }
 
   /// AppKit keeps this up to date through the run loop of the main thread. The app has one. A
   /// command that stays open without one goes on seeing the applications it saw first.
-  private static func applicationsInDock() -> Set<Int32> {
-    Set(NSWorkspace.shared.runningApplications.lazy.filter(isInDock).map(\.processIdentifier))
-  }
-
-  private static func isInDock(_ application: NSRunningApplication) -> Bool {
-    application.activationPolicy == .regular
+  private static func applications() -> [Int32: Application] {
+    Dictionary(
+      NSWorkspace.shared.runningApplications.map { ($0.processIdentifier, Application($0)) },
+      uniquingKeysWith: { first, _ in first })
   }
 
   // MARK: Records
@@ -112,9 +119,10 @@ public final class SystemProcessSource: ProcessSource {
   ///   - vitals: What libproc says, for a process of the current user.
   ///   - origin: The same. A zombie has none any more.
   ///   - facts: What `ps` says, for a process of another user.
+  ///   - application: What macOS says when it lists the process among the running applications.
   private static func record(
     _ entry: KernelProcess, vitals: Libproc.Vitals? = nil, origin: Libproc.Origin? = nil,
-    facts: PsFacts? = nil, isInDock: Bool = false
+    facts: PsFacts? = nil, application: Application? = nil
   ) -> ProcessRecord {
     ProcessRecord(
       pid: entry.pid,
@@ -136,7 +144,9 @@ public final class SystemProcessSource: ProcessSource {
       disk: vitals?.disk,
       ignoresPoliteRequest: entry.ignoresPoliteRequest,
       countsChildrenTwice: entry.countsChildrenTwice,
-      isInDock: isInDock
+      isInDock: application?.isInDock == true,
+      isListedAsApplication: application != nil,
+      isSuspended: entry.isSuspended
     )
   }
 }

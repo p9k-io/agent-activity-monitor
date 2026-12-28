@@ -1,8 +1,10 @@
 import AAMCore
+import Darwin
 import Foundation
 import IOKit.pwr_mgt
 
-/// Who keeps this Mac awake, as macOS tells everybody.
+/// Who keeps this Mac awake, as macOS tells everybody, and how often some processes have called the
+/// system.
 public struct SystemStillness: StillnessSource {
   /// The kinds of requests to stay awake that macOS documents.
   private static let kinds = [
@@ -17,8 +19,29 @@ public struct SystemStillness: StillnessSource {
     Self.keepAwake(
       requests: Self.answer(to: IOPMCopyAssertionsByProcess),
       levels: Self.answer(to: IOPMCopyAssertionsStatus)
-    ).map { StillnessSigns(keepAwake: $0) }
+    ).map { keepAwake in
+      let calls = pids.compactMap { pid in Self.calls(of: pid).map { (pid, $0) } }
+      return StillnessSigns(
+        calls: Dictionary(calls, uniquingKeysWith: { $1 }), keepAwake: keepAwake)
+    }
   }
+
+  // MARK: Calls
+
+  private static func calls(of pid: Int32) -> Int? {
+    var info = proc_taskinfo()
+    let size = Int32(MemoryLayout<proc_taskinfo>.size)
+    guard proc_pidinfo(pid, PROC_PIDTASKINFO, 0, &info, size) == size else { return nil }
+    return calls(in: info.pti_syscalls_unix)
+  }
+
+  /// - Parameter counter: What the system has counted since the process started. It stops at the
+  ///   largest number there is room for, and then nobody can tell.
+  static func calls(in counter: Int32) -> Int? {
+    (0..<Int32.max).contains(counter) ? Int(counter) : nil
+  }
+
+  // MARK: Staying awake
 
   private static func answer(
     to question: (UnsafeMutablePointer<Unmanaged<CFDictionary>?>?) -> IOReturn

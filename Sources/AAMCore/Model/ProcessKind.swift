@@ -15,6 +15,7 @@ public enum ProcessKind: String, Sendable, Codable, CaseIterable {
   /// A command that builds images or controls containers. What runs inside may outlive it, and
   /// nobody can tell from here who uses it.
   case container
+  /// Keeps data or messages that other programs come back for.
   case database
   /// Waits for the next build to make it faster.
   case buildServer
@@ -96,9 +97,36 @@ extension ProcessClassifier {
     },
     rule(.database) {
       $0.executables = [
-        "postgres", "mysqld", "mariadbd", "redis-server", "valkey-server", "mongod",
+        "postgres", "mysqld", "mariadbd", "redis-server", "valkey-server", "mongod", "minio",
+        "memcached", "etcd", "influxd", "influxdb3", "meilisearch", "typesense-server", "qdrant",
+        "weaviate", "nats-server", "mosquitto",
       ]
-      $0.hosted = ["org.elasticsearch"]
+      // A test that brings its own has it in a file with the version in its name.
+      $0.namePrefixes = ["weaviate-"]
+      $0.hosted = [
+        "org.elasticsearch", "org.opensearch", "org.neo4j", "com.neo4j", "CassandraDaemon",
+        "kafka.Kafka", "QuorumPeerMain", "DynamoDBLocal", "cloud-firestore-emulator",
+        "firebase-database-emulator",
+      ]
+    },
+    // The same program is also the command that talks to a server.
+    rule(.database) {
+      $0.programs = ["clickhouse-server", "clickhouse-keeper"]
+      $0.arguments = ["server", "--server", "keeper", "--keeper"]
+      $0.argumentsRequireProgram = ["clickhouse"]
+    },
+    rule(.database) {
+      $0.arguments = ["start", "start-single-node", "demo"]
+      $0.argumentsRequireProgram = ["cockroach"]
+    },
+    rule(.database) {
+      $0.arguments = ["emulators:start", "emulators:exec"]
+      $0.argumentsRequireProgram = ["firebase"]
+    },
+    // Erlang runs RabbitMQ: `beam.smp … -s rabbit boot`.
+    rule(.database) {
+      $0.arguments = ["rabbit"]
+      $0.argumentsRequireProgram = ["beam.smp"]
     },
     rule(.buildServer) {
       $0.executables = ["VBCSCompiler"]

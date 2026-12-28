@@ -183,7 +183,9 @@ extension CommandShape {
     if let package {
       let inner = package.folders.filter { !Self.genericFolders.contains($0) }.map(String.init)
       keys = [([package.name] + inner + [base]).joined(separator: "/"), package.name]
-    } else if ending == nil || ending == ".jar" || ending == ".dll" || Self.isInstalled(folders) {
+    } else if ending == ".jar" {
+      keys = [base, ProgramCatalog.withoutVersion(base)]
+    } else if ending == nil || ending == ".dll" || Self.isInstalled(folders) {
       keys = [base]
     }
     let owner = package?.name ?? folders.last { !Self.genericFolders.contains($0) }.map(String.init)

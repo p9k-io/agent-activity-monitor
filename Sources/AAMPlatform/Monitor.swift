@@ -117,6 +117,7 @@ public struct Monitor: Sendable {
         second.flatMap { MachineLoad(previous: first, current: $0) }
       }
       facts = builder.facts(for: snapshot, detail: detail)
+      facts.kept = (try? store?.kept(in: snapshot)) ?? []
     }
 
     let snapshot = after.observation.snapshot

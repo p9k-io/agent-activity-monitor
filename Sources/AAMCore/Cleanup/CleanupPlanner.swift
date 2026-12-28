@@ -191,7 +191,8 @@ public struct CleanupPlanner: Sendable {
 
   func mayEnd(_ process: ProcessRecord) -> Bool { refusal(of: process) == nil }
 
-  private func refusal(of process: ProcessRecord) -> CleanupPlan.Reason? {
+  /// Why a process may not be ended. Nil for one that may.
+  func refusal(of process: ProcessRecord) -> CleanupPlan.Reason? {
     if process.pid <= 1 || protection(of: process) != nil { return .protected }
     if process.userID != ownUser { return .notYours }
     if process.isZombie { return .zombie }

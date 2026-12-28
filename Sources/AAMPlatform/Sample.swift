@@ -36,7 +36,10 @@ public struct Sample: Sendable {
   /// What the look found out about the Mac besides its processes.
   public let facts: MachineFacts
   /// One for each process, from the oldest. Empty when nobody asked for them.
-  public let profiles: [ProcessProfile]
+  public var profiles: [ProcessProfile]
+  /// The findings that can go, as the app offers them to a person. It takes the sockets to tell.
+  /// Nil when nobody asked for profiles.
+  public var canGo: [StaleFinding]?
   /// What the whole Mac did since the look before. Nil on the first look, and when the system
   /// does not tell.
   public let machine: MachineLoad?
@@ -51,6 +54,9 @@ public struct Sample: Sendable {
   public let untracedDisk: Double
   /// Nil when the Mac is not overloaded.
   public let overload: Overload?
+  /// What the Cleanup rules a person has switched on may end, and what they leave. Only a Sampler
+  /// looks for long enough to tell.
+  public var cleanup = AutomaticCleanup.Judgement()
 
   public init(
     observation: Reading, usage: Usage, memory: Memory, groups: [LoadGroup],

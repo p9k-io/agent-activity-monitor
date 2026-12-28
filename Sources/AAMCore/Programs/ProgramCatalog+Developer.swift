@@ -5,7 +5,8 @@
 extension ProgramCatalog {
   static let developerPrograms: [Entry] = [
     agents, interpreters, packageManagers, containers, databases, buildServers, builds, compilers,
-    models, languageServers, checks, webServers, managers, tests, simulators, tools,
+    models, languageServers, checks, webServers, managers, tests, simulators, tools, dataServers,
+    keepers,
   ].flatMap { $0 }
 
   /// The commands whose `part` tells what they do with images and containers.
@@ -64,7 +65,7 @@ extension ProgramCatalog {
 
   private static let interpreters: [Entry] = [
     interpreter("node", runs: "a program written in JavaScript"),
-    interpreter("bun", runs: "a program written in JavaScript or TypeScript"),
+    interpreter("bun", runs: "a program written in JavaScript or TypeScript").calling(4),
     interpreter("Deno", files: ["deno"], runs: "a program written in JavaScript or TypeScript"),
     interpreter("tsx", runs: "a program written in TypeScript"),
     interpreter("ts-node", runs: "a program written in TypeScript"),

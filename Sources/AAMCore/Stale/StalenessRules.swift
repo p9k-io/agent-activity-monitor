@@ -34,10 +34,7 @@ public struct StalenessRules: Sendable {
     _ reading: Reading, memory: Memory, launch: LaunchState?, now: Date
   ) -> (findings: [StaleFinding], needsYoungerLaunchState: Bool) {
     let inventory = reading.inventory
-    var pass = Pass(
-      ownUser: ownUser, thresholds: thresholds, inventory: inventory, memory: memory, now: now,
-      tree: reading.tree, catalog: catalog,
-      background: BackgroundWork(tree: reading.tree, launch: launch))
+    var pass = pass(over: reading, memory: memory, launch: launch, now: now)
     var findings: [StaleFinding] = []
     for project in inventory.projects {
       for group in project.sessions {
@@ -53,24 +50,71 @@ public struct StalenessRules: Sendable {
       findings += pass.looseFindings(in: project)
     }
     findings += pass.idleHelpers(besides: findings)
-    findings.sort {
+    return (Self.sorted(findings), pass.needsYoungerLaunchState)
+  }
+
+  /// What the Cleanup rules that are on have to watch, so that they can tell how long it has done
+  /// nothing.
+  ///
+  /// A rule measures the time itself, from the first quiet moment. So nothing here waits for a
+  /// threshold, and a server that only its folder is known by does not wait until its Project is
+  /// quiet: every message there would begin its time anew. Whether something may go, what is told
+  /// a person decides, and that waits for all of this. Of a live Session there is only what a
+  /// person is told about, because a rule never ends that and only says why.
+  public func candidates(
+    for rules: Set<CleanupRule>, in reading: Reading, memory: Memory, launch: LaunchState?,
+    now: Date
+  ) -> (findings: [StaleFinding], needsYoungerLaunchState: Bool) {
+    guard !rules.isEmpty else { return ([], false) }
+    var pass = pass(over: reading, memory: memory, launch: launch, now: now)
+    var early = pass
+    early.thresholds.orphan = .zero
+    early.thresholds.idleDevServer = .zero
+    early.waitsForProject = false
+    var found: [StaleFinding] = []
+    for project in reading.inventory.projects {
+      for group in project.sessions where pass.idleSession(group) == nil {
+        found += pass.idleDevServers(in: group)
+      }
+      found += early.looseFindings(in: project)
+    }
+    return (
+      Self.sorted(found.filter { CleanupRule(for: $0).map(rules.contains) == true }),
+      early.needsYoungerLaunchState
+    )
+  }
+
+  private func pass(
+    over reading: Reading, memory: Memory, launch: LaunchState?, now: Date
+  ) -> Pass {
+    Pass(
+      ownUser: ownUser, thresholds: thresholds, inventory: reading.inventory, memory: memory,
+      now: now, tree: reading.tree, catalog: catalog,
+      background: BackgroundWork(tree: reading.tree, launch: launch))
+  }
+
+  /// What holds most memory comes first.
+  private static func sorted(_ findings: [StaleFinding]) -> [StaleFinding] {
+    findings.sorted {
       ($1.memoryBytes, $0.processes.first?.pid ?? 0)
         < ($0.memoryBytes, $1.processes.first?.pid ?? 0)
     }
-    return (findings, pass.needsYoungerLaunchState)
   }
 }
 
 /// One run of the rules over an Inventory.
 private struct Pass {
   let ownUser: UInt32
-  let thresholds: StaleThresholds
+  var thresholds: StaleThresholds
   let inventory: Inventory
   let memory: Memory
   let now: Date
   let tree: ProcessTree
   let catalog: ProgramCatalog
   let background: BackgroundWork
+  /// Whether a server that only its folder is known by is in use for as long as somebody works in
+  /// its Project.
+  var waitsForProject = true
 
   /// Whether something was left out only because launchd may run it.
   private(set) var needsYoungerLaunchState = false
@@ -179,7 +223,9 @@ private struct Pass {
     // A dev server is judged by whether anything still uses it, Orphan or not.
     for server in servers {
       let attributed = loose.first { $0.process.pid == server.pid }
-      guard attributed?.isOrphan == true || !mayHaveSessions || quietSince(project) != nil
+      guard
+        attributed?.isOrphan == true || !mayHaveSessions || !waitsForProject
+          || quietSince(project) != nil
       else { continue }
       let idle = idleDevServer(server, within: members, project: project.project, session: nil)
       if let idle, isNobodysItem(server) { findings.append(idle) }

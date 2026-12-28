@@ -39,6 +39,9 @@ import IOKit.pwr_mgt
 //                                            the port and the client's process identifier
 //   aam-test-helper listen-unix <path>       the same with a Unix socket, which has no port
 //   aam-test-helper open-udp <address>       the same with a UDP port
+//   aam-test-helper answer <address>         listens there, prints the port, and answers whoever
+//                                            connects
+//   aam-test-helper ask <address and port>   sends that one a request and waits for the answer
 //   aam-test-helper open-many <count>        opens that many descriptors and then a UDP port,
 //                                            which it prints
 

@@ -10,6 +10,8 @@ public struct KernelProcess: Sendable, Equatable {
   public let startedAt: Date
   /// Ended, but not yet collected by its parent.
   public let isZombie: Bool
+  /// Stopped for the time being, until somebody lets it go on.
+  public let isSuspended: Bool
   public let hasTerminal: Bool
   /// The first characters of the program's name. It changes when the process replaces its
   /// program.
@@ -24,6 +26,7 @@ public struct KernelProcess: Sendable, Equatable {
 /// Reads the kernel's process table. It is readable for every process, whoever owns it, and
 /// holds identity only: no CPU time, no memory, no path.
 public enum KernelProcessTable {
+  private static let suspendedStatus: Int8 = 4
   private static let zombieStatus: Int8 = 5
   private static let noTerminal: Int32 = -1
   /// Signal 15, the polite request to end, as a member of a set of signals.
@@ -62,6 +65,7 @@ public enum KernelProcessTable {
       startedAt: Date(
         timeIntervalSince1970: Double(started.tv_sec) + Double(started.tv_usec) / 1_000_000),
       isZombie: entry.kp_proc.p_stat == zombieStatus,
+      isSuspended: entry.kp_proc.p_stat == suspendedStatus,
       hasTerminal: entry.kp_eproc.e_tdev != noTerminal,
       shortName: withUnsafeBytes(of: entry.kp_proc.p_comm) {
         String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self)

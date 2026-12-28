@@ -53,7 +53,7 @@ final class LookIndex {
     folders.keep(only: reading.snapshot.processes)
   }
 
-  private static func places(in inventory: Inventory) -> [Int32: Place] {
+  static func places(in inventory: Inventory) -> [Int32: Place] {
     var places: [Int32: Place] = [:]
     for project in inventory.projects {
       for group in project.sessions {
@@ -205,25 +205,7 @@ final class LookIndex {
   /// - Parameter startsSentence: Whether nothing comes before it. The name of a program is
   ///   written as it is all the same.
   func connection(by clients: Peers, startsSentence: Bool = false) -> String? {
-    guard !clients.isEmpty else { return nil }
-    var parties: [String] = []
-    for client in clients.pids.sorted().compactMap(tree.process) {
-      let name = names.program(of: client).name
-      if !parties.contains(name) { parties.append(name) }
-    }
-    let isNamed = !parties.isEmpty
-    if clients.unknown > 0 || clients.pids.contains(where: { tree.process($0) == nil }) {
-      parties.append("something on this Mac")
-    }
-    if clients.outsideThisMac > 0 { parties.append("something outside this Mac") }
-    guard let first = parties.first else { return nil }
-    let text =
-      switch parties.count {
-      case 1: "\(first) is connected to it"
-      case 2: "\(first) and \(parties[1]) are connected to it"
-      default: "\(first) and \(parties.count - 1) others are connected to it"
-      }
-    return startsSentence && !isNamed ? text.prefix(1).uppercased() + text.dropFirst() : text
+    clients.connection(in: tree, startsSentence: startsSentence) { names.program(of: $0).name }
   }
 
   // MARK: Sessions
@@ -277,4 +259,37 @@ final class LookIndex {
     }
     return ports
   }()
+}
+
+extension Peers {
+  /// Who of them is connected to something, each program once: "Example Browser is connected to it".
+  /// Nil when it is nobody.
+  ///
+  /// - Parameters:
+  ///   - startsSentence: Whether nothing comes before it. The name of a program is written as it is
+  ///     all the same.
+  ///   - name: What the program of a process is called.
+  func connection(
+    in tree: ProcessTree, startsSentence: Bool = false, naming name: (ProcessRecord) -> String
+  ) -> String? {
+    guard !isEmpty else { return nil }
+    var parties: [String] = []
+    for client in pids.sorted().compactMap(tree.process) {
+      let name = name(client)
+      if !parties.contains(name) { parties.append(name) }
+    }
+    let isNamed = !parties.isEmpty
+    if unknown > 0 || pids.contains(where: { tree.process($0) == nil }) {
+      parties.append("something on this Mac")
+    }
+    if outsideThisMac > 0 { parties.append("something outside this Mac") }
+    guard let first = parties.first else { return nil }
+    let text =
+      switch parties.count {
+      case 1: "\(first) is connected to it"
+      case 2: "\(first) and \(parties[1]) are connected to it"
+      default: "\(first) and \(parties.count - 1) others are connected to it"
+      }
+    return startsSentence && !isNamed ? text.prefix(1).uppercased() + text.dropFirst() : text
+  }
 }

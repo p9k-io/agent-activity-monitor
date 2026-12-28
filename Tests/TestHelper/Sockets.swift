@@ -19,6 +19,11 @@ func runSocketMode(_ mode: String, _ argument: String) -> Bool {
     // Nobody notices when a UDP socket gets connected, so it has to say something.
     must(Int32(send(connect(SOCK_DGRAM, to: argument), "!", 1, 0)))
     waitForByte()
+  case "answer":
+    waitForByte()
+    answer(on: argument)
+  case "ask":
+    workWhenAsked { ask(argument) }
   case "open-many":
     workWhenAsked { openDescriptors(UInt64(argument) ?? 0) }
   default:
@@ -52,6 +57,32 @@ private func listen(on address: String) {
     close(server)
   }
   exit(77)
+}
+
+/// Listens on a port of the address and gives everybody who connects back what they have sent,
+/// until standard input closes.
+private func answer(on address: String) {
+  let (server, place) = makeSocket(SOCK_STREAM, for: address)
+  must(bind(server, place.ai_addr, place.ai_addrlen))
+  must(listen(server, 1))
+  print(port(of: server))
+  print("done")
+  fflush(stdout)
+  var watched = [STDIN_FILENO, server].map { pollfd(fd: $0, events: Int16(POLLIN), revents: 0) }
+  while poll(&watched, 2, -1) > 0, watched[0].revents == 0 {
+    let client = must(accept(server, nil, nil))
+    var byte: UInt8 = 0
+    must(Int32(read(client, &byte, 1)))
+    must(Int32(write(client, &byte, 1)))
+    must(close(client))
+  }
+}
+
+/// Sends one request to a server, and waits until it was answered.
+private func ask(_ target: String) {
+  let server = connect(SOCK_STREAM, to: target)
+  must(Int32(send(server, "?", 1, 0)))
+  waitForEnd(of: server)
 }
 
 /// The same with a Unix socket. The path is short enough only when it starts in this directory.

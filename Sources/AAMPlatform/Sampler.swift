@@ -21,10 +21,19 @@ public actor Sampler {
     public var thresholds: StaleThresholds
     /// CPU use, in percent of one core, from which something counts as a Culprit.
     public var culpritThreshold: Double
+    /// What is cleaned up without asking each time.
+    public var cleanupRules: CleanupRules
+    /// Whether macOS shows what the app has to say. Until it does, no rule ends anything.
+    public var canNotify: Bool
 
-    public init(thresholds: StaleThresholds = StaleThresholds(), culpritThreshold: Double = 25) {
+    public init(
+      thresholds: StaleThresholds = StaleThresholds(), culpritThreshold: Double = 25,
+      cleanupRules: CleanupRules = CleanupRules(), canNotify: Bool = false
+    ) {
       self.thresholds = thresholds
       self.culpritThreshold = culpritThreshold
+      self.cleanupRules = cleanupRules
+      self.canNotify = canNotify
     }
   }
 
@@ -46,16 +55,17 @@ public actor Sampler {
   private let sockets: (any SocketSource)?
   private let signatures: (any SignatureSource)?
   let store: Store?
-  private let ownUser: UInt32
+  let ownUser: UInt32
   private let refreshOthersEvery: Int
 
-  private var settings: Settings
+  private(set) var settings: Settings
   private var memory: Memory
   /// What attribution looks up in `memory`.
   private var index = AttributionIndex(memory: .empty)
   private var meter = UsageMeter(cores: ProcessInfo.processInfo.processorCount)
   private var activityWatch = ActivityWatch()
-  private var builder: SampleBuilder
+  private(set) var builder: SampleBuilder
+  var cleanup = AutomaticCleanup()
   var history = HistoryRecorder()
   var programHistory = ProgramHistory()
   private var ticks = 0
@@ -150,7 +160,7 @@ public actor Sampler {
     let now = snapshot.takenAt
     // Right after the processes, so that everything is about the same moment.
     let load = measureMachine()
-    var facts = builder.facts(for: snapshot, detail: detail)
+    var facts = builder.facts(for: snapshot, detail: detail, watching: cleanup.watching)
     // Most looks find the Sessions of the look before, and building an index takes longer than
     // the look itself.
     if index.revision != memory.sessionsRevision {
@@ -177,6 +187,7 @@ public actor Sampler {
         let limit = now.addingTimeInterval(-Self.retention)
         try? store?.joinMinutes(before: now.addingTimeInterval(-Self.minuteRetention))
         try? store?.prune(before: limit)
+        try? store?.pruneCleanup(before: limit, running: Set(snapshot.processes.map(\.key)))
         memory.forget(sessionsEndedBefore: limit)
       }
     }
@@ -188,12 +199,15 @@ public actor Sampler {
     }
     facts.foreign = foreign
     facts.launch = launch
+    let kept = try? store?.kept(in: snapshot)
+    facts.kept = kept ?? []
     let look = Look(
       observation: observation, memory: memory, usage: usage, thresholds: settings.thresholds)
-    let (sample, needsYoungerLaunchState) = builder.sample(
+    var (sample, needsYoungerLaunchState) = builder.sample(
       from: look, facts: facts, load: load, detail: detail)
     keepHistory(of: sample, programs: builder.programs)
-    findOut(for: sample, detail: detail, needsYoungerLaunchState: needsYoungerLaunchState)
+    let wanted = detail.union(judgeCleanup(at: &sample, kept: kept))
+    findOut(for: sample, detail: wanted, needsYoungerLaunchState: needsYoungerLaunchState)
     return sample
   }
 

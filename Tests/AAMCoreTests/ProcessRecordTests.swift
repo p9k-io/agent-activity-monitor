@@ -23,6 +23,8 @@ struct ProcessRecordTests {
     #expect(!process.ignoresPoliteRequest)
     #expect(!process.countsChildrenTwice)
     #expect(!process.isInDock)
+    #expect(!process.isListedAsApplication)
+    #expect(!process.isSuspended)
   }
 }
 

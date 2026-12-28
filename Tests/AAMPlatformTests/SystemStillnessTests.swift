@@ -23,6 +23,60 @@ struct SystemStillnessTests {
     #expect(after?.keepAwake.contains(helper.pid) == true)
   }
 
+  // MARK: How often a process has called the system
+
+  /// How often a process has called it once it has nothing to do any more.
+  private func calls(of pid: Int32) throws -> Int {
+    var before: Int?
+    for _ in 1...100 {
+      let calls = SystemStillness().signs(of: [pid])?.calls[pid]
+      if let calls, calls == before { return calls }
+      before = calls
+      usleep(20_000)
+    }
+    throw NeverStill()
+  }
+
+  private struct NeverStill: Error {}
+
+  @Test func `a server makes more calls for one request than for a moment of rest`() throws {
+    let helper = try WorkingHelper("answer", "127.0.0.1")
+    defer { helper.letGo() }
+    let port = try #require(try helper.work().first)
+
+    let before = try calls(of: helper.pid)
+    usleep(200_000)
+    let rested = try calls(of: helper.pid)
+    let client = try WorkingHelper("ask", "127.0.0.1 \(port)")
+    defer { client.letGo() }
+    _ = try client.work()
+    let asked = try calls(of: helper.pid)
+
+    // It has to accept, read, write and close. At rest it may still have to begin to wait.
+    #expect(asked - rested >= 4)
+    #expect(rested - before <= 1)
+  }
+
+  @Test func `calls are counted for whoever was asked about and can be read`() throws {
+    let helper = try WorkingHelper("allocate", 1)
+    defer { helper.letGo() }
+    _ = try helper.work()
+
+    let signs = try #require(SystemStillness().signs(of: [helper.pid, 1, .max]))
+
+    // The first process of the system belongs to somebody else, and the last one does not exist.
+    #expect(Set(signs.calls.keys) == [helper.pid])
+    #expect(SystemStillness().signs(of: [])?.calls == [:])
+  }
+
+  /// The system goes no further than the largest number there is room for.
+  @Test(arguments: [(0, 0), (7, 7), (Int32.max - 1, Int(Int32.max) - 1)])
+  func `a count is as good as it gets until it is full`(counter: Int32, calls: Int) {
+    #expect(SystemStillness.calls(in: counter) == calls)
+    #expect(SystemStillness.calls(in: .max) == nil)
+    #expect(SystemStillness.calls(in: -1) == nil)
+  }
+
   // MARK: What macOS answers
 
   /// What each kind of request adds up to when nobody has made one.

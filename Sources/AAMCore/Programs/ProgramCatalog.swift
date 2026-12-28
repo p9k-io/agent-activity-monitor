@@ -16,6 +16,8 @@ public struct ProgramCatalog: Sendable {
     /// Whether it may also be what an interpreter or a package runner was asked to run.
     public let isScript: Bool
     public let note: ProgramNote
+    /// How often in half a minute it calls the system although it has nothing to do.
+    var callsAtRest = 0
 
     init(
       _ name: String, part: String? = nil, files: [String]? = nil, commands: Set<String> = [],
@@ -56,7 +58,7 @@ public struct ProgramCatalog: Sendable {
   public let developer: [Entry]
 
   private let systemByFile: [String: Entry]
-  private let programs: [String: [Entry]]
+  let programs: [String: [Entry]]
   private let scripts: [String: [Entry]]
   /// What was worked out beforehand.
   private var learned: [ProcessRecord.Key: ProgramFacts] = [:]
@@ -264,7 +266,7 @@ extension ProgramCatalog {
 
   private func identify(_ shape: CommandShape, itself reading: CommandShape.Reading) -> Identity {
     let name = Self.name(ofFile: shape.process.executablePath)
-    if let entry = entry(for: [name], in: programs, reading) {
+    if let entry = entry(for: [name, Self.withoutVersion(name)], in: programs, reading) {
       return Identity(entry, part: Self.containerCommand(entry, reading))
     }
     // These are recognised by a rule and not by a name.
