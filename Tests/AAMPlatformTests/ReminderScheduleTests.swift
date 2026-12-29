@@ -69,6 +69,30 @@ final class ReminderScheduleTests {
     #expect(isTime(24 * 60 + 1))
   }
 
+  /// In May Lisbon is an hour ahead of GMT. Even midnight can come twice on the same Monday.
+  @Test(arguments: ReminderSettings.Frequency.allCases, [0, 9])
+  func `travelling west does not bring the same reminder twice`(
+    frequency: ReminderSettings.Frequency, hour: Int
+  ) throws {
+    let chosen = ReminderSettings(isOn: true, frequency: frequency, hour: hour)
+    let monday = try #require(
+      calendar.date(from: DateComponents(year: 2030, month: 5, day: 13, hour: hour)))
+    #expect(schedule.isTime(chosen, canNotify: true, launch: Self.launch, now: monday))
+    #expect(schedule.remind(of: leftovers(5), now: monday) != nil)
+
+    var west = calendar
+    west.timeZone = .gmt
+    let restarted = ReminderSchedule(in: defaults, calendar: west)
+    func due(_ date: Date) -> Bool {
+      restarted.isTime(chosen, canNotify: true, launch: Self.launch, now: date)
+    }
+    let repeated = monday + 3600
+    #expect(!due(repeated + 3600))
+    let next = repeated + (frequency == .daily ? 1 : 7) * 86400
+    #expect(!due(next - 1))
+    #expect(due(next))
+  }
+
   /// Otherwise every look of that day would have to find out what can go.
   @Test func `when there is too little to say it does not ask again that day`() {
     #expect(schedule.remind(of: leftovers(1), now: nine + 60) == nil)

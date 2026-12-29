@@ -8,6 +8,7 @@ import Foundation
 /// has a place of its own in the app's preferences.
 public struct ReminderSchedule {
   private static let key = "lastReminderAt"
+  private static let offsetKey = "lastReminderSecondsFromGMT"
   /// When a person was told something the last time. After that they may have chosen another hour.
   private static let shownKey = "lastReminderShownAt"
 
@@ -34,6 +35,12 @@ public struct ReminderSchedule {
     guard canNotify == true, launch != nil,
       let due = reminder.due(settings, lastSentAt: last, now: now, calendar: calendar)
     else { return false }
+    if let last, last <= now, let offset = defaults.object(forKey: Self.offsetKey) as? Int {
+      // Travelling west can bring the same hour round again. Compare the two local clock
+      // readings, including the hour: a late reminder after midnight still leaves today's due.
+      let difference = Double(offset) - Double(calendar.timeZone.secondsFromGMT(for: due))
+      if last + difference >= due { return false }
+    }
     return !hasMoved(to: due, since: last)
   }
 
@@ -53,7 +60,10 @@ public struct ReminderSchedule {
   public func didChoose(
     _ new: ReminderSettings, insteadOf old: ReminderSettings, now: Date
   ) {
-    if new != old { defaults.set(now, forKey: Self.key) }
+    if new != old {
+      defaults.set(now, forKey: Self.key)
+      defaults.removeObject(forKey: Self.offsetKey)
+    }
   }
 
   /// What a person is told now. It is not time again until the next one is due, also when there was
@@ -64,6 +74,7 @@ public struct ReminderSchedule {
   public func remind(of canGo: [StaleFinding]?, now: Date) -> (title: String, text: String)? {
     guard let canGo else { return nil }
     defaults.set(now, forKey: Self.key)
+    defaults.set(calendar.timeZone.secondsFromGMT(for: now), forKey: Self.offsetKey)
     guard let text = reminder.text(for: canGo) else { return nil }
     defaults.set(now, forKey: Self.shownKey)
     return (reminder.title(for: canGo), text)
