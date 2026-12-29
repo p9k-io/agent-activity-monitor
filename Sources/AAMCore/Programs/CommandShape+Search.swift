@@ -57,7 +57,7 @@ extension CommandShape {
         return arguments.first?.hasPrefix("-") == true ? .end(nil) : .goOn
       }
       if word == "-" || word.isEmpty { return .end(nil) }
-      if grammar.isOption(word) {
+      if grammar.isOption(word), !(said.first == "python" && word.hasPrefix("+")) {
         // Nobody can tell where its value ends in a title.
         return isTitle ? .end(nil) : step(overOption: word)
       }

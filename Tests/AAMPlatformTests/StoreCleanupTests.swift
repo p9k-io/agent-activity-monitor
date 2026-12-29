@@ -40,6 +40,18 @@ struct StoreCleanupTests {
 
   // MARK: The file
 
+  @Test(arguments: [
+    (["node", "/opt/project/bin/tsx", "Hidden"], "node"),
+    (["node", "/work/node_modules/pnpm/bin/pnpx.cjs", "tsx", "job.ts"], "tsx"),
+    (["python3", "node", "-m", "private-mcp"], "Python"),
+  ])
+  func `Keep remembers the interpreter behind a file`(words: [String], name: String) throws {
+    let child = ProcessRecord.make(200, path: "/opt/bin/" + words[0], arguments: words)
+    let marks = Kept.marks(on: [child], in: ProcessTree([child]), since: epoch, catalog: .standard)
+    try Store(url: url).keep(marks)
+    #expect(try Store(url: url).kept().map(\.name) == [name])
+  }
+
   /// Version 1 of the file knew neither of them.
   @Test(arguments: [1, 2])
   func `both are in the file, whichever version of the app has made it`(version: Int) throws {

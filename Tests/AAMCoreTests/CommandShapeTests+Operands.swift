@@ -2,6 +2,35 @@ import AAMCore
 import Testing
 
 extension CommandShapeTests {
+  @Test(
+    arguments: [
+      "/opt/project/bin", "/usr/local/project/bin", "/opt/../work/project/bin",
+      "/work/.nvm/../project/bin", "/work/.volta/project/bin", "/work/.asdf/bin",
+      "/opt/homebrew/project/libexec", "/work/../opt/bin", "/work/../node_modules/.bin",
+    ], ["tsx", "npx"])
+  func `a project file with a runner name keeps its arguments private`(
+    folder: String, file: String
+  ) {
+    let result = program("/opt/bin/node", ["node", folder + "/" + file, "Hidden"])
+    #expect(result.label == file)
+    #expect(result.recordedName == "node")
+  }
+
+  @Test(arguments: [
+    ["node"], ["--", "node"], ["-W", "ignore", "node"], ["-m", "node"],
+    ["-c", "pass"], ["-"], ["-X", "dev", "-m", "node"], ["-u", "+node"],
+  ])
+  func `Python only takes a module from its own options`(prefix: [String]) {
+    let result = program("/opt/bin/python3", ["python3"] + prefix + ["-m", "private-mcp"])
+    #expect(result.recordedName == "Python")
+  }
+
+  @Test func `a plus sign begins a Python file name even after options`() {
+    let result = program("/opt/bin/python3", ["python3", "-u", "+node", "Hidden"])
+    #expect(result.label == "+node")
+    #expect(result.recordedName == "Python")
+  }
+
   @Test(arguments: ["node", "-node", "+node", "npx", "-npx"])
   func `a private argument cannot turn a shell script into an MCP server`(file: String) {
     let result = program("/bin/zsh", ["zsh", "--", file, "private-mcp"])
@@ -61,6 +90,10 @@ extension CommandShapeTests {
 
   @Test(arguments: [
     (["node", "/opt/bin/npx", "tsx", "build.ts"], "build.ts", "tsx"),
+    (["node", "/work/node_modules/pnpm/bin/pnpx.cjs", "tsx", "job.ts"], "job.ts", "tsx"),
+    (["node", "/usr/local/bin/tsx", "job.ts"], "job.ts", "tsx"),
+    (["node", "/opt/homebrew/bin/tsx", "job.ts"], "job.ts", "tsx"),
+    (["node", "/Users/me/.nvm/versions/node/v22.1.0/bin/tsx", "job.ts"], "job.ts", "tsx"),
     (["node", "/work/node_modules/ts-node/dist/bin.js", "build.ts"], "build.ts", "ts-node"),
     (["node", "/work/node_modules/pnpm/bin/pnpm.cjs", "run", "dev"], "pnpm dev", "pnpm"),
     (["bun", "x", "tsx", "build.ts"], "build.ts", "tsx"),

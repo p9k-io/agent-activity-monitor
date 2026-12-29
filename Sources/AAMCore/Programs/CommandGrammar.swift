@@ -185,6 +185,7 @@ extension CommandGrammar {
   /// only as it is written here, because somebody may have a script called `r`.
   private static let aliases = [
     "nodejs": "node", "npm-cli": "npm", "npx-cli": "npx", "npm/npx-cli": "npx",
+    "pnpm/pnpx": "pnpx",
     "corepack/npm": "npm", "corepack/pnpm": "pnpm", "corepack/yarn": "yarn", "yarnpkg": "yarn",
     "R": "R", "Rscript": "Rscript", "dartvm": "dart",
   ]

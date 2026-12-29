@@ -90,22 +90,24 @@ extension CommandShape {
         || path.containsBytes(of: ".yarn/releases/") || path.containsBytes(of: "libexec/")
     else { return false }
     let parts = path.split(separator: "/")
-    guard let file = parts.last else { return false }
+    // A parent reference may cross a symbolic link. Neither spelling proves an installation.
+    guard let file = parts.last, !parts.contains(".."), !path.hasSuffix("/") else { return false }
     let folder = parts.dropLast().last
-    let installed =
-      path.hasPrefix("/opt/") || path.hasPrefix("/usr/")
-      || parts.contains(".nvm") || parts.contains(".volta") || parts.contains(".asdf")
-    if installed && (folder == "bin" || folder == "libexec")
-      || folder == ".bin" && parts.dropLast(2).last == "node_modules"
-    {
-      if ["npm", "npx", "pnpm", "pnpx", "yarn", "yarnpkg", "tsx", "ts-node"].contains(file) {
-        return true
-      }
+    if ["npm", "npx", "pnpm", "pnpx", "yarn", "yarnpkg", "tsx", "ts-node"].contains(file) {
+      if folder == ".bin" { return parts.dropLast(2).last == "node_modules" }
+      guard folder == "bin", path.hasPrefix("/") else { return false }
+      return isNodePrefix(parts.dropLast(2))
     }
     if folder == "releases", parts.dropLast(2).last == ".yarn", file.hasPrefix("yarn-") {
       return file.hasSuffix(".cjs") || file.hasSuffix(".js")
     }
-    if folder == "bin", file == "yarn.js", parts.contains("Cellar") { return true }
+    if file == "yarn.js", parts.suffix(3) == ["libexec", "bin", "yarn.js"],
+      path.hasPrefix("/"), let version = parts.dropLast(3).last, isVersion(version),
+      parts.dropLast(4) == ["opt", "homebrew", "Cellar", "yarn"]
+        || parts.dropLast(4) == ["usr", "local", "Cellar", "yarn"]
+    {
+      return true
+    }
     guard let index = parts.lastIndex(of: "node_modules") else { return false }
     switch parts[(index + 1)...].joined(separator: "/") {
     case "npm/bin/npm-cli.js", "npm/bin/npx-cli.js", "pnpm/bin/pnpm.cjs", "pnpm/bin/pnpx.cjs",
@@ -114,6 +116,20 @@ extension CommandShape {
       return true
     default: return false
     }
+  }
+
+  private static func isNodePrefix(_ prefix: ArraySlice<Substring>) -> Bool {
+    if prefix == ["usr"] || prefix == ["usr", "local"] || prefix == ["opt"]
+      || prefix == ["opt", "homebrew"] || prefix == ["opt", "local"]
+    {
+      return true
+    }
+    guard prefix.first == "Users", prefix.count >= 3 else { return false }
+    let manager = prefix.dropFirst(2)
+    if manager == [".volta"] { return true }
+    guard let version = manager.last, isVersion(version) else { return false }
+    return manager.dropLast() == [".nvm", "versions", "node"]
+      || manager.dropLast() == [".asdf", "installs", "nodejs"]
   }
 
   /// `mix phx.server`. The task may come with any package, so where the script lies says nothing.

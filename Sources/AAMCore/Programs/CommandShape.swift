@@ -82,10 +82,12 @@ struct CommandShape {
       var search = Search(for: self, in: trailing, ofTitle: false, by: grammar, of: head)
       if search.script() != nil { return search.arguments.startIndex - 1 }
     }
-    if head.hasPrefix("python"), let module = trailing.firstIndex(of: "-m"),
-      trailing.indices.contains(module + 1)
+    // A later -m may belong to a file, a module or code given with -c.
+    if head.hasPrefix("python"), trailing.first?.hasPrefix("-") == true,
+      let grammar = CommandGrammar.of("python")
     {
-      return module + 1
+      var search = Search(for: self, in: trailing, ofTitle: false, by: grammar, of: "python")
+      return search.script() == nil ? nil : search.arguments.startIndex - 1
     }
     return trailing.firstIndex { argument in
       !argument.hasPrefix("-")
