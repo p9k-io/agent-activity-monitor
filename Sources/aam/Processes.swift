@@ -9,7 +9,7 @@ struct Processes: ParsableCommand {
 
   @OptionGroup var output: OutputOptions
 
-  @Flag(name: .long, help: "Also list the processes that belong to no Session.")
+  @Flag(name: .long, help: "Also list the processes that belong to no Project.")
   var all = false
 
   func run() throws {

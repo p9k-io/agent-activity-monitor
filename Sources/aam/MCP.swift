@@ -17,8 +17,8 @@ struct MCP: ParsableCommand {
     MCPServer(
       name: "agent-activity-monitor", version: AAM.version,
       instructions: """
-        Shows which processes exist because of AI coding agent sessions on this Mac, what \
-        uses CPU right now and what is no longer needed. You cannot end a process with it. \
+        Shows what loads this Mac, which AI coding agent session a process is there for, which \
+        ports are taken and what is no longer needed. You cannot end a process with it. \
         When something you started is no longer needed, call request_cleanup with its \
         process identifiers: a person approves or denies the request in the Agent Activity \
         Monitor app, and get_request tells you what was decided.
@@ -83,9 +83,9 @@ enum MCPTools {
       MCPTool(
         name: "machine_load",
         description: "Tell what this Mac is busy with: CPU, memory and disk of the whole Mac, the "
-          + "ten Sessions, applications and programs that take the most of it, and what none of "
-          + "all that run accounts for. CPU use is in percent of one core, only that of the Mac "
-          + "is in percent of all. Every group has a Verdict on what ending it would come to; "
+          + "ten Sessions, applications and programs that take the most of it, and what no "
+          + "program accounts for. CPU use is in percent of one core, only that of the Mac is in "
+          + "percent of all. Every group has a Verdict on what ending it would come to; "
           + "explain_process gives the reason for one of its pids. Measures for one second, up to "
           + "three when macOS has no new figures.",
         inputSchema: schema([

@@ -47,12 +47,12 @@ func failure(_ reason: String) -> ExitCode {
 
 /// Memory, or a dash when it is not known.
 func memory(_ bytes: UInt64?) -> String {
-  bytes.map(Format.memory) ?? "-"
+  bytes.map(Format.memory) ?? "–"
 }
 
 /// How long ago `date` was, or a dash when it is not known.
 func age(of date: Date?, now: Date) -> String {
-  date.map { Format.span(from: $0, to: now) } ?? "-"
+  date.map { Format.span(from: $0, to: now) } ?? "–"
 }
 
 extension SessionsReport {
@@ -63,7 +63,7 @@ extension SessionsReport {
         [
           row.project, row.harness, row.state,
           row.state == "working" ? "now" : age(of: row.lastActivityAt, now: now),
-          String(row.processCount), memory(row.memoryBytes), row.title ?? "-",
+          String(row.processCount), memory(row.memoryBytes), row.title ?? "–",
         ]
       })
   }
@@ -102,7 +102,7 @@ extension ProcessesReport {
 
   private static func table(_ processes: [ProcessRow]) -> String {
     let rows = processes.map { process in
-      ["    \(process.pid)", process.evidence ?? "-", process.label, memory(process.memoryBytes)]
+      ["    \(process.pid)", process.evidence ?? "–", process.label, memory(process.memoryBytes)]
     }
     return columns(["    PID", "EVIDENCE", "NAME", "MEMORY"], rows)
   }
@@ -136,9 +136,9 @@ extension CulpritsReport {
 extension CulpritRow.Owner {
   var label: String {
     switch kind {
-    case "session": "Session in \(project.map(lastComponent) ?? "-")"
-    case "project": "Project \(project.map(lastComponent) ?? "-")"
-    default: "-"
+    case "session": "Session in \(project.map(lastComponent) ?? "–")"
+    case "project": "Project \(project.map(lastComponent) ?? "–")"
+    default: "–"
     }
   }
 
@@ -157,7 +157,7 @@ extension MineReport {
     ]
     let rows = processes.map { process in
       [
-        String(process.pid), process.evidence ?? "-", process.label, memory(process.memoryBytes),
+        String(process.pid), process.evidence ?? "–", process.label, memory(process.memoryBytes),
       ]
     }
     return
@@ -174,7 +174,7 @@ extension StaleReport {
         ["KIND", "WHAT", "PROJECT", "WHY", "PROCS", "MEMORY"],
         findings.map { row in
           [
-            row.kindLabel, row.title, row.project.isEmpty ? "-" : row.project, row.reasonText,
+            row.kindLabel, row.title, row.project.isEmpty ? "–" : row.project, row.reasonText,
             String(row.pids.count), memory(row.memoryBytes),
           ]
         })
@@ -198,10 +198,10 @@ extension RequestsReport {
       requests.map { row in
         [
           row.id, row.status, "\(age(of: row.createdAt, now: now)) ago",
-          row.requester ?? row.engine.map { HarnessID(rawValue: $0).ownServer } ?? "-",
+          row.requester ?? row.engine.map { HarnessID(rawValue: $0).ownServer } ?? "–",
           String(row.pids.count),
-          row.outcome?.text ?? "-",
-          row.reason.isEmpty ? "-" : row.reason,
+          row.outcome?.text ?? "–",
+          row.reason.isEmpty ? "–" : row.reason,
         ]
       })
   }

@@ -36,7 +36,8 @@ struct RequestCleanup: ParsableCommand {
       try printJSON(RequestRow(filed.request, refused: filed.refused))
     } else {
       print(
-        "Filed Cleanup request \(filed.request.id) for \(filed.request.targets.count) processes.")
+        "Filed Cleanup request \(filed.request.id) for "
+          + "\(Format.processes(filed.request.targets.count)).")
       for refusal in filed.refused {
         print("Left out \(refusal.process.pid): \(refusal.reason.explanation)")
       }

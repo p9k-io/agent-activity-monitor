@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds the app and runs it from the build folder. Arguments are passed on to the app:
-#   scripts/run-app.sh -showWindow YES -section stale
+#   scripts/run-app.sh -showWindow YES -section cleanup
 set -eu
 cd "$(dirname "$0")/.."
 

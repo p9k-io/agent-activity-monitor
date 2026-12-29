@@ -8,7 +8,7 @@ struct Report: ParsableCommand {
     abstract: "Show where CPU time went over the last days, per Session and Project.",
     discussion: """
       History is recorded while the Agent Activity Monitor app is running, and kept for 30 \
-      days. What uses less than 1 % of one core is not counted.
+      days. What a Session or a Project uses below 1 % of one core is not counted.
 
       With --programs it is about everything on the Mac, whoever it belongs to. Small programs \
       share one row there, and what no program accounts for has another. Of what is older than a \
@@ -118,7 +118,7 @@ struct UsageRows: Encodable {
       sessions.map { row in
         [
           Format.cpuTime(row.cpuSeconds), memory(row.peakMemoryBytes), row.project, row.title,
-          row.byKind.first.flatMap { ProcessKind(rawValue: $0.kind)?.label } ?? "-",
+          row.byKind.first.flatMap { ProcessKind(rawValue: $0.kind)?.label } ?? "–",
         ]
       })
     return table + "\n\n\(Format.cpuTime(cpuSeconds)) of CPU time in the last \(days) days."

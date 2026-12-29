@@ -58,7 +58,7 @@ struct CulpritsReportTests {
   @Test func `the table says so in the last column`() {
     let lines = report().table.split(separator: "\n")
 
-    let last = ["BELONGS TO", "Session in alpha", "Project alpha", "-", "-", "-"]
+    let last = ["BELONGS TO", "Session in alpha", "Project alpha", "–", "–", "–"]
     #expect(lines.count == last.count)
     #expect(zip(lines, last).allSatisfy { $0.hasSuffix("  \($1)") })
   }

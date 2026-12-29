@@ -5,10 +5,11 @@ import ArgumentParser
 struct AAMCommand: ParsableCommand {
   static let configuration = CommandConfiguration(
     commandName: "aam",
-    abstract: "Shows which processes exist because of AI coding agent sessions.",
+    abstract:
+      "Shows what loads this Mac, which AI coding agent session it is for, and what can go.",
     discussion: """
-      aam only reads. It never ends a process: a Cleanup is carried out by the \
-      Agent Activity Monitor app after a person confirms it.
+      aam only reads and never ends a process. The Agent Activity Monitor app does that, and only \
+      when a person has approved it: in its dialog, or by switching on a Cleanup rule.
       """,
     version: AAM.version,
     subcommands: [

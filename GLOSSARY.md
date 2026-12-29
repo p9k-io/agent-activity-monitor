@@ -1,6 +1,6 @@
 # Agent Activity Monitor
 
-Shows which processes exist because of AI coding agent sessions, what is heating the machine right now, and what can safely go.
+Shows what loads a Mac right now, which AI coding agent session it is there for, and what can safely go.
 
 ## Language
 
@@ -104,7 +104,7 @@ What ending a process would come to, together with everything it has started, an
 _Avoid_: status, recommendation, safe to kill
 
 **Oddity**:
-Something about a Program or a Background item that a person may want to look at, such as a missing signature or an item whose last run failed. It is no Verdict: most of what is odd is harmless. The app shows it as "Worth a look".
+Something about a Program or a Background item that a person may want to look at, such as a missing signature or an item whose last run failed. It is no Verdict: most of what is odd is harmless. The app shows it as "Worth a look", and items whose last run failed in a list of their own.
 _Avoid_: threat, warning, suspicious
 
 **Stale**:
@@ -155,7 +155,7 @@ How long the app has seen something do nothing at all, which is what a Cleanup r
 _Avoid_: idle, still
 
 **Keep**:
-To say that a process stays although it may look like nobody needs it, with everything that runs in it. Kept holds for as long as the process runs: the Verdict on all of it is Your call, and no Cleanup rule ends any of it.
+To say that a process stays although it may look like nobody needs it, with everything that runs in it and everything it starts later. Kept holds for as long as each of them runs: the Verdict on all of it is Your call, and no Cleanup rule ends any of it.
 _Avoid_: pin, ignore, protect, whitelist
 
 **Resume command**:

@@ -50,7 +50,7 @@ struct StaleReportTests {
     #expect(row["reason"]?["since"] != nil)
     #expect(row["reasonText"] == .string("no work for 0s, the next build starts it"))
     let line = report.text(now: epoch).split(separator: "\n").first { $0.contains("Gradle") }
-    #expect(line?.split(separator: " ", omittingEmptySubsequences: true).contains("-") == true)
+    #expect(line?.split(separator: " ", omittingEmptySubsequences: true).contains("–") == true)
   }
 
   @Test func `a person is told when no dev server or helper could be judged, and only then`() {

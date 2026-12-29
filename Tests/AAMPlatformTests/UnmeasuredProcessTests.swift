@@ -78,8 +78,8 @@ struct UnmeasuredProcessTests {
     func memory(of pid: Int32) -> Set<String> {
       Set(cells.filter { $0.first == "\(pid)" }.compactMap(\.last))
     }
-    #expect(memory(of: 102) == ["-"])
-    #expect(memory(of: 300) == ["-"])
+    #expect(memory(of: 102) == ["–"])
+    #expect(memory(of: 300) == ["–"])
     #expect(memory(of: 103) == [Format.memory(0)])
     #expect(memory(of: 100) == [Format.memory(400 << 20)])
   }

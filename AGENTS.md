@@ -1,6 +1,6 @@
 # Agent Activity Monitor
 
-A native macOS app, a command line tool (`aam`) and an MCP server that show which processes exist because of AI coding agent sessions, what is heating the machine right now, and what can safely go. This repository is public.
+A native macOS app, a command line tool (`aam`) and an MCP server that show what loads a Mac right now, which AI coding agent session it is there for, and what can safely go. This repository is public.
 
 ## Read first
 
@@ -9,9 +9,9 @@ A native macOS app, a command line tool (`aam`) and an MCP server that show whic
 
 ## Layout
 
-- `Sources/AAMCore/`: the domain with no I/O. Model, Attribution, Stale rules, Culprit ranking, Cleanup proposals, history and reports.
-- `Sources/AAMPlatform/`: macOS adapters. Process sources, Harness adapters, Host adapters, the store, the Sampler, the MCP server.
-- `Sources/AAMCleanup/`: the only code that ends processes. Only the app links it.
+- `Sources/AAMCore/`: the domain with no I/O. Attribution, Groups, Verdicts, Stale and Cleanup rules, Proposals, ports, Oddities, history, and the words the app and `aam` have for all of it.
+- `Sources/AAMPlatform/`: macOS adapters. Processes, the whole Mac, launchd, signatures, Harnesses, Hosts, the store, the Sampler, the MCP server.
+- `Sources/AAMCleanup/`: the only code that acts on processes: it ends them, asks applications to quit and slows work down. Only the app links it.
 - `Sources/AAMUpdates/`: updates through Sparkle. Only the app links it. Sparkle is declared in `Package.swift`, not in the app's project, so that there is one `Package.resolved`.
 - `Sources/aam/`: the command line tool, including `aam mcp`.
 - `App/`: the SwiftUI app. `App/project.yml` is an XcodeGen spec; the Xcode project is generated and not committed. The app holds views and their model only; anything worth a test belongs in the package.
@@ -26,25 +26,28 @@ A native macOS app, a command line tool (`aam`) and an MCP server that show whic
 - `swift format --in-place --recursive Package.swift Sources Tests App/Sources` formats. CI runs the same paths with `lint --strict`.
 - `xcodegen generate --spec App/project.yml` generates `App/AgentActivityMonitor.xcodeproj`.
 - `scripts/run-app.sh` builds the app and runs it. The app lives in the menu bar; these arguments make it easier to look at:
-  - `-showWindow YES` opens the main window at launch, `-section projects` or `-section stale` chooses what it shows.
+  - `-showWindow YES` opens the main window at launch, `-section <name>` chooses what it shows: `overview`, `processes`, `ports`, `projects`, `cleanup`, `requests` or `history`.
   - `-showPanel YES` (debug builds only) shows the menu bar panel in an ordinary window.
-  - `-demo YES` (debug builds only) shows a made-up Mac on an ordinary busy evening instead of the machine. Nothing real is read, and a Cleanup confirmed in this mode ends only what is made up. Use it to look at Cleanup dialogs and to take screenshots.
+  - `-demo YES` (debug builds only) shows a made-up Mac on an ordinary busy evening instead of the machine. Nothing real is read, and a Cleanup, a Cleanup rule and Slow Down act only on what is made up. Use it to look at Cleanup dialogs and to take screenshots.
   - `-scene <name>[,<name>…]` makes the demo another Mac: `bare` shows every empty state, `cases` everything a Cleanup dialog can say, `overloaded` a CPU that is almost full, `first-day` the card a new person sees. `DemoData.Name` lists them all.
   - `kill -USR1 <pid>` of a demo takes the next step of its scene, to see what a dialog does when something changes while it is open. The terminal says what has happened.
+- Set `AAM_ONLY_END` to the path of a program when you start a build that looks at your own Mac. It then ends, asks to quit and slows down nothing but that program.
+- `scripts/measure-usage.sh <pid> <minutes>` measures what a running app uses. [docs/RELEASING.md](docs/RELEASING.md) has the limits.
 
 ## Rules
 
-- **Only the app acts on processes** ([ADR 0001](docs/adr/0001-only-the-app-terminates-processes.md)). The command line tool and the MCP server read and file Cleanup requests. Nothing else. `scripts/check-boundaries.sh` enforces it.
+- **Only the app acts on processes** ([ADR 0001](docs/adr/0001-only-the-app-terminates-processes.md)). Only `AAMCleanup` ends them or changes how fast they run. The command line tool and the MCP server read and file Cleanup requests. Nothing else. `scripts/check-boundaries.sh` enforces it.
+- **launchd is only asked what it runs**, and only in `Sources/AAMPlatform/Launch`. A command that changes something there is for a person to copy. `scripts/check-boundaries.sh` enforces that too.
 - **Nothing leaves this Mac but the question whether there is an update**, and only `AAMUpdates` asks it. `scripts/check-boundaries.sh` enforces that as well. It lists the modules, packages and programs in use: add a new one there only after you have looked at what it does.
 - **Tests never signal a process they did not start themselves.** No test may touch a real Session.
-- **Never confirm a Cleanup of something real while checking the app.** Look at Cleanup dialogs in demo mode. To check a Cleanup end to end, start `aam-test-helper`, file a request for it against a scratch store (`AAM_STORE`), and confirm only after reading that the dialog lists nothing but that helper. Address buttons by their accessibility identifier, never by position.
+- **Never confirm a Cleanup of something real while checking the app.** Look at Cleanup dialogs in demo mode. To check a Cleanup end to end, start `aam-test-helper`, then the app with `AAM_ONLY_END` set to the helper's path and `AAM_STORE` to a scratch file. File a request for the helper in the same store, and confirm only after reading that the dialog lists nothing but that helper. Address buttons by their accessibility identifier, never by position.
 - **A build you try out never opens the store of the installed app.** A newer version changes its tables, and from then on the installed app saves nothing. A debug build has a store and settings of its own; start a release build with `AAM_STORE` set to a scratch file.
 - **Fixtures are synthetic.** No real project names, paths, user names, Session identifiers or command lines from anyone's machine.
 - **Never store or log command lines, environment values or transcript content.** Environment variables are read by name from an explicit list.
 - **`AAMCore` does no I/O.** Files, processes, the clock and the database are reached through protocols implemented in `AAMPlatform`. Mock only at that boundary.
 - **Harness adapters degrade to unknown** when a file is missing or has an unexpected shape ([ADR 0002](docs/adr/0002-passive-observation-of-harness-files.md)). They never throw into the sampler.
 - **Public system interfaces only** ([ADR 0003](docs/adr/0003-public-apis-only.md)).
-- **The app runs all the time, so a look must stay cheap** ([ADR 0004](docs/adr/0004-always-running-sampler-with-lineage.md)). The budget is under 1 % of one core on average. What does not change is read once and kept; what is expensive is done every few looks. Measure before and after a change to the Sampler or to anything it calls.
+- **The app runs all the time, so a look must stay cheap** ([ADR 0004](docs/adr/0004-always-running-sampler-with-lineage.md)). The budget is 0.5 % of one core without a window and 8 % with Processes open. What does not change is read once and kept; what is expensive is done every few looks. Measure before and after a change to the Sampler or to anything it calls.
 - **No look waits for somebody who may hang.** Start other programs with `ToolRunner`, which gives up on them after a while. What may take seconds is done beside the looks, and the last answer holds until then.
 - Check a change to the app by looking at it: run it, capture the window, compare what it shows with `aam … --json`.
 - **Cells of a `Table` get what they show handed to them** and never read `AppModel` from the environment. SwiftUI draws the cells of a line once more after the line has gone, without the environment, and the app crashes.
