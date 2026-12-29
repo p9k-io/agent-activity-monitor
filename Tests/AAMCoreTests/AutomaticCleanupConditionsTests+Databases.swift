@@ -34,6 +34,16 @@ extension AutomaticCleanupConditionsTests {
     ("/opt/bin/node", ["node", "/work/storefront/node_modules/.bin/tsx", "watch", "cache.ts"]),
     ("/opt/bin/node", ["node", "event-store.js"]),
     ("/opt/bin/node", ["npm run storage"]),
+    // At the end of a longer one, as most databases have it.
+    ("/opt/bin/tidb-server", ["tidb-server", "--store", "unistore"]),
+    ("/opt/bin/node", ["node", "/work/node_modules/questdb-local/index.js"]),
+    ("/work/storefront/target/debug/OrdersDB", []),
+    ("/opt/bin/tikv-server", []),
+    ("/opt/jdk/bin/java", ["java", "-cp", "lib/*", "org.apache.rocketmq.broker.BrokerStartup"]),
+    // Known ones that have none of these words in their name.
+    ("/opt/bin/arangod", ["arangod", "--server.endpoint", "tcp://localhost:8529"]),
+    ("/opt/bin/tarantool", ["tarantool", "init.lua"]),
+    ("/opt/bin/node", ["node", "/work/node_modules/elasticsearch-local/bin/start.js"]),
     // It waits for files to change, and what it runs meanwhile may keep everything in memory.
     ("/opt/bin/node", ["node", "--watch", "tools/mock-db.mjs"]),
   ]
@@ -94,6 +104,8 @@ extension AutomaticCleanupConditionsTests {
     ("/opt/bin/node", ["node", "jobs/cached.mjs"]),
     ("/opt/bin/dbus-monitor", []),
     ("/opt/bin/adb-lite", []),
+    ("/opt/bin/gdb", ["gdb", "--batch", "storefront"]),
+    ("/opt/bin/python3", ["python3", "-m", "pdb", "jobs/import.py"]),
     ("/opt/bin/node", ["node", "/work/db/redis/import.mjs"]),
     ("/opt/bin/node", ["node", "jobs/import.mjs", "--from", "redis://localhost/db"]),
     ("/opt/bin/node", ["npm run import -- postgres://localhost/db"]),

@@ -44,6 +44,8 @@ public struct ProcessClassifier: Sendable {
     public var nameContains: [String] = []
     /// A whole word in the executable name or in the name of the script being run.
     public var words: [String] = []
+    /// The same, and also the end of a longer word: `db` in `questdb`.
+    public var wordEndings: [String] = []
     /// Any text in the executable name or in the name of the script being run.
     public var textContains: [String] = []
     /// An argument after the program.
@@ -240,15 +242,19 @@ extension ProcessClassifier {
   private static let soundingLikeDatabase = rule(.database) {
     $0.textContains = [
       "sql", "pglite", "redis", "mongo", "postgres", "mariadb", "memcache", "rabbit", "kafka",
-      "dynamo", "firestore", "database", "emulator",
+      "dynamo", "firestore", "database", "emulator", "arango", "cassandra", "clickhouse",
+      "cockroach", "couchbase", "elastic", "hazelcast", "memgraph", "milvus", "neo4j",
+      "opensearch", "scylla", "tarantool", "tigerbeetle", "zookeeper",
     ]
-    $0.words = ["db", "kv", "mq", "queue", "broker", "cache", "store", "storage"]
+    $0.wordEndings = ["db", "kv", "mq"]
+    $0.words = ["queue", "broker", "cache", "store", "storage"]
   }
 
-  /// Tools that are called after what they work with, and keep nothing: `postgres-mcp`.
+  /// Tools that are called after what they work with, and keep nothing: `postgres-mcp`. Debuggers
+  /// only end in the same letters.
   private static let calledAfterDatabase = rule(.other) {
     $0.textContains = ["modelcontextprotocol", "language-server", "langserver"]
-    $0.words = ["mcp", "lsp"]
+    $0.words = ["mcp", "lsp", "adb", "gdb", "ipdb", "lldb", "pdb"]
   }
 
   /// Whether something of a kind may be a database, by the names of its program, its script and

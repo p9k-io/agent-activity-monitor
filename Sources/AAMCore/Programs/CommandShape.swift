@@ -103,6 +103,7 @@ struct CommandShape {
   private static func says(_ text: String, _ rule: ProcessClassifier.Rule) -> Bool {
     rule.textContains.contains(where: text.containsBytes)
       || rule.words.contains { contains(word: $0, in: text) }
+      || rule.wordEndings.contains { contains(word: $0, in: text, orAtItsEnd: true) }
   }
 
   /// `mockDb` and `KVStore` as `mock-db` and `kv-store`.
@@ -136,14 +137,18 @@ struct CommandShape {
   }
 
   /// Whether `word` occurs in `text` with no letter or digit right before or after it.
-  private static func contains(word: String, in text: String) -> Bool {
+  ///
+  /// - Parameter orAtItsEnd: Whether it may also be the end of a longer word.
+  private static func contains(
+    word: String, in text: String, orAtItsEnd: Bool = false
+  ) -> Bool {
     guard text.containsBytes(of: word) else { return false }
     var search = text[...]
     while let range = search.range(of: word) {
       let before =
         range.lowerBound > text.startIndex ? text[text.index(before: range.lowerBound)] : nil
       let after = range.upperBound < text.endIndex ? text[range.upperBound] : nil
-      if !isWordCharacter(before), !isWordCharacter(after) { return true }
+      if orAtItsEnd || !isWordCharacter(before), !isWordCharacter(after) { return true }
       search = search[range.upperBound...]
     }
     return false
