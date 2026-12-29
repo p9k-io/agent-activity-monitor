@@ -6,13 +6,13 @@ import Testing
 /// What a person has chosen in the app. It decides what ends by itself, so whatever cannot be read
 /// must not switch anything on.
 final class AppSettingsTests {
-  /// Nobody else has settings by this name.
-  private let suite = "aam-tests-\(UUID().uuidString)"
+  private let scratch: TemporaryDirectory
   private let defaults: UserDefaults
 
-  init() throws { defaults = try #require(UserDefaults(suiteName: suite)) }
-
-  deinit { UserDefaults.standard.removePersistentDomain(forName: suite) }
+  init() throws {
+    scratch = try TemporaryDirectory()
+    defaults = try scratch.defaults()
+  }
 
   /// What version 0.1.1 writes. Every value is another one than the default.
   static let saved = """

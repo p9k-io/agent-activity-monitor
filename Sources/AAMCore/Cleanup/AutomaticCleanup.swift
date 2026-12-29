@@ -35,7 +35,7 @@ public struct AutomaticCleanup: Sendable {
   public enum Pause: Sendable, Equatable {
     /// Nobody would learn what was ended.
     case notificationsOff
-    /// Nobody can tell what a person has chosen to keep.
+    /// Nobody can tell what a person has chosen to keep, or what did not exit when it was asked to.
     case dataUnavailable
   }
 
@@ -157,7 +157,12 @@ public struct AutomaticCleanup: Sendable {
 
   /// What was asked to exit and did not. It is left to a person from now on.
   public mutating func didCarryOut(_ order: Order, left: Set<ProcessRecord.Key>) {
-    stubborn.formUnion(left)
+    leaveToPerson(left)
+  }
+
+  /// The same for what did not exit before the app was started again.
+  public mutating func leaveToPerson(_ processes: Set<ProcessRecord.Key>) {
+    stubborn.formUnion(processes)
   }
 
   // MARK: What has been going on

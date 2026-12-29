@@ -36,6 +36,8 @@ struct CleanupInvariantTests {
     var users = 0
     var readers = 0
     var fed = 0
+    var kept = 0
+    var keptStarters = 0
   }
 
   /// One Mac when a dialog is made, and the same when a person says yes.
@@ -448,6 +450,8 @@ struct CleanupInvariantTests {
     #expect(tally.users > 20)
     #expect(tally.readers > 10)
     #expect(tally.fed > 0)
+    #expect(tally.kept > 2)
+    #expect(tally.keptStarters > 2)
   }
 }
 

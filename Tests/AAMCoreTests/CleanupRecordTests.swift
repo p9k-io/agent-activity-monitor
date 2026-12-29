@@ -51,6 +51,27 @@ struct CleanupRecordTests {
     #expect(CleanupTotal(of: [], since: epoch) == CleanupTotal(cleanups: 0, heldBytes: 0))
   }
 
+  /// What ends minutes after its Cleanup was over is written down then, and another one may have
+  /// come in between.
+  @Test func `a journal has the latest first, and each Cleanup once`() {
+    func record(_ id: String, _ secondsAgo: TimeInterval, _ bytes: UInt64) -> CleanupRecord {
+      CleanupRecord(
+        id: id, at: epoch - secondsAgo, cause: .person, things: 1, programs: [],
+        outcome: CleanupRequest.Outcome(ended: 1, endedByForce: 0, survived: 0, refused: 0),
+        heldBytes: bytes, usedBefore: nil, usedAfter: nil)
+    }
+    var journal: [CleanupRecord] = []
+
+    for entry in [record("a", 90, 1), record("c", 10, 3), record("b", 60, 2)] {
+      journal.write(entry)
+    }
+    #expect(journal.map(\.id) == ["c", "b", "a"])
+
+    journal.write(record("b", 60, 5))
+    #expect(journal.map(\.id) == ["c", "b", "a"])
+    #expect(journal.map(\.heldBytes) == [3, 5, 1])
+  }
+
   @Test func `no more than twenty programs are named`() {
     let ended = (1...30).map { Self.tool($0, "/opt/bin/tool-\($0)", UInt64($0)) }
 

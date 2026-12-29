@@ -26,7 +26,8 @@ extension AppModel {
 
   /// Why the rules that are on end nothing right now. Nil when they do, and when none is on.
   var rulesPause: AutomaticCleanup.Pause? {
-    settings.cleanupRules.pause(canNotify: canNotify, hasData: mac.store != nil)
+    settings.cleanupRules.pause(
+      canNotify: canNotify, hasData: mac.store != nil, judged: sample?.cleanup.pause)
   }
 
   /// What stands below the switch of a rule. Nil for one that is off, and before the first look.

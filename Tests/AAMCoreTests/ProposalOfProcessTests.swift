@@ -246,7 +246,9 @@ struct ProposalOfProcessTests {
 
     #expect(
       try proposal(scene, ending: 201).cautions == [
-        Caution(key: "kept:node", text: "You chose to keep node.")
+        Caution(
+          key: "keptAbove:node",
+          text: "You chose to keep node. It started this and may end with it.")
       ])
   }
 

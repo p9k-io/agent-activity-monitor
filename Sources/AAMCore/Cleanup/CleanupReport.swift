@@ -1,7 +1,7 @@
 import Foundation
 
 /// What became of a Cleanup a person has confirmed.
-public struct CleanupReport: Sendable, Equatable {
+public struct CleanupReport: Sendable, Equatable, FinishedCleanup {
   /// An application that was asked to quit.
   public struct Application: Sendable, Equatable, Identifiable {
     /// Its main process.
@@ -41,10 +41,8 @@ public struct CleanupReport: Sendable, Equatable {
   public private(set) var startedMeanwhile: [Newcomer]
 
   private let asked: [Application]
-  private var exited: Set<ProcessRecord.Key>
+  var exits: CleanupExits
   private let endedByForce: Set<ProcessRecord.Key>
-  /// What was to end and still runs.
-  private var running: Set<ProcessRecord.Key>
   private let leftAlone: Set<ProcessRecord.Key>
   /// Whether the tool that shuts down simulators has done so.
   let hasShutDown: Bool
@@ -68,11 +66,12 @@ public struct CleanupReport: Sendable, Equatable {
     endedAt = after.takenAt
     self.usedBefore = usedBefore
     self.hasShutDown = hasShutDown
-    exited = Set(ended)
     self.endedByForce = Set(endedByForce)
     leftAlone = Set(refused.filter { !$0.reason.isOver }.map(\.process))
-    running = Set(confirmed.ending.map(\.id)).subtracting(exited).subtracting(self.endedByForce)
-      .subtracting(refused.map(\.process))
+    exits = CleanupExits(
+      exited: Set(ended),
+      running: Set(confirmed.ending.map(\.id)).subtracting(ended).subtracting(endedByForce)
+        .subtracting(refused.map(\.process)))
 
     let names = ProcessNames(inducedLoad: facts.inducedLoad, catalog: catalog)
     let untouched = Set(refused.map(\.process))
@@ -96,18 +95,16 @@ public struct CleanupReport: Sendable, Equatable {
   /// whatever was started meanwhile can end by itself. Whoever has started since then does not
   /// matter here.
   ///
+  /// - Parameter others: What another Cleanup is ending right now.
   /// - Returns: Whether more of what was to end has done so. Then there is more to write down, and
   ///   the memory in use has to be measured again.
   @discardableResult
-  public mutating func follow(_ snapshot: Snapshot) -> Bool {
-    // The system could not list them. That does not mean that everybody has ended.
-    guard !snapshot.processes.isEmpty else { return false }
-    let still = Set(snapshot.processes.lazy.filter { !$0.isZombie }.map(\.key))
+  public mutating func follow(
+    _ snapshot: Snapshot, besides others: Set<ProcessRecord.Key> = []
+  ) -> Bool {
+    guard let still = snapshot.stillRunning else { return false }
     startedMeanwhile.removeAll { !still.contains($0.id) }
-    let gone = running.subtracting(still)
-    running.subtract(gone)
-    exited.formUnion(gone)
-    return !gone.isEmpty
+    return exits.follow(still, besides: others)
   }
 
   // MARK: Writing it down
@@ -128,6 +125,10 @@ public struct CleanupReport: Sendable, Equatable {
   }
 
   // MARK: What it comes to
+
+  private var exited: Set<ProcessRecord.Key> { exits.exited }
+  /// What was to end and still runs.
+  private var running: Set<ProcessRecord.Key> { exits.running }
 
   /// Whatever has ended because of the Cleanup, as it was at the look on confirmation.
   public var ended: [ProcessRecord] {

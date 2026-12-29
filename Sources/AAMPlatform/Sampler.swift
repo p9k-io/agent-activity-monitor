@@ -63,6 +63,8 @@ public actor Sampler {
   private var activityWatch = ActivityWatch()
   private(set) var builder: SampleBuilder
   var cleanup = AutomaticCleanup()
+  /// Whether the rules know what did not exit when an earlier run of the app has asked it to.
+  var knowsWhatIsLeft = false
   var oddities = OddityMemory()
   var slowdowns = SlowdownWatch()
   var history = HistoryRecorder()

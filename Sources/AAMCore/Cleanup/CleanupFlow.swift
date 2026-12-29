@@ -78,6 +78,19 @@ public struct CleanupFlow: Sendable, Equatable, Identifiable {
   /// Shows what became of it. It can be told again when there is more to say.
   public mutating func finish(with report: CleanupReport) { stage = .finished(report) }
 
+  /// Goes by what runs now. What is on show has to stay true for as long as somebody reads it, also
+  /// when it is too late to write any of it down.
+  public mutating func follow(_ snapshot: Snapshot) {
+    guard case .finished(var report) = stage else { return }
+    report.follow(snapshot)
+    stage = .finished(report)
+  }
+
+  /// What ends right now, because the person has said yes to it.
+  public var underWay: Set<ProcessRecord.Key> {
+    stage == .running ? Set(proposal?.ending.map(\.id) ?? []) : []
+  }
+
   /// The Cleanup request it is about, as it is to be written down when nothing of it runs any more.
   /// Nobody has to decide about it then. Nil while somebody has to.
   public func settledRequest(at date: Date) -> CleanupRequest? {

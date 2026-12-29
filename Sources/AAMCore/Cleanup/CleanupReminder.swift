@@ -54,8 +54,9 @@ public struct CleanupReminder: Sendable {
   /// soon as it is awake, unless the next one is near.
   ///
   /// - Parameter lastSentAt: When the last one was due and seen to, also if there was too little to
-  ///   tell then: otherwise every look of that day would be asked again. Nil when there was none
-  ///   yet. Then one that was due today still comes, and nothing from before.
+  ///   tell then: otherwise every look of that day would be asked again. Whatever was due before a
+  ///   person has chosen all this counts as seen to as well. Nil when nobody can tell. Then one that
+  ///   was due today still comes, and nothing from before.
   public func isTime(
     _ settings: ReminderSettings, lastSentAt: Date?, now: Date, calendar: Calendar
   ) -> Bool {

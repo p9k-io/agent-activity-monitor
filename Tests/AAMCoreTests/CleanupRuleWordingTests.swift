@@ -94,6 +94,26 @@ struct CleanupRuleWordingTests {
     #expect(on.pause(canNotify: nil, hasData: false) == .dataUnavailable)
   }
 
+  /// The app has opened its data when it was started, and cannot read them any more.
+  @Test func `a pause that has begun meanwhile is told as well`() {
+    let on = CleanupRules(enabled: [.leftovers])
+
+    #expect(
+      on.pause(canNotify: true, hasData: true, judged: .dataUnavailable) == .dataUnavailable)
+    #expect(
+      on.pause(canNotify: false, hasData: true, judged: .dataUnavailable) == .dataUnavailable)
+    #expect(
+      CleanupRules().pause(canNotify: true, hasData: true, judged: .dataUnavailable) == nil)
+  }
+
+  /// The person may have switched them on since that look.
+  @Test func `whether notifications are off is up to what macOS has answered last`() {
+    let on = CleanupRules(enabled: [.leftovers])
+
+    #expect(on.pause(canNotify: true, hasData: true, judged: .notificationsOff) == nil)
+    #expect(on.pause(canNotify: nil, hasData: true, judged: .notificationsOff) == nil)
+  }
+
   // MARK: What a rule leaves
 
   /// Leftovers of a Session, each with so many megabytes, that have only just been seen.

@@ -140,7 +140,7 @@ struct ProgramCatalogEntriesTests {
     for rule in ProcessClassifier.standard.rules {
       // `dev` is the name many projects give to a script of their own.
       let names = rule.programs.union(rule.executables).union(rule.hosted)
-        .union(rule.argumentsRequireProgram).subtracting(["dev"])
+        .union(rule.argumentsRequireProgram).union(rule.jobs.keys).subtracting(["dev"])
       #expect(names.filter { !known.contains($0.lowercased()) } == [], "\(rule.kind)")
     }
   }

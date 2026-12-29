@@ -259,7 +259,8 @@ struct CandidateIndex {
       return place?.session == nil && place?.engine == nil
         && (kind(of: process) == .harness || Self.harnesses.contains(name(of: process)))
     }
-    return harness.map { .harness(name: name(of: $0)) }
+    if let harness { return .harness(name: name(of: harness)) }
+    return members.contains { catalog.facts(about: $0).soundsLikeDatabase } ? .mayBeDatabase : nil
   }
 
   private func devServer(

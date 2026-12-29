@@ -14,8 +14,8 @@ public struct CleanupList: Sendable, Equatable {
     public var memory: String { Format.memory(finding.memoryBytes) }
   }
 
-  /// What a person has chosen to keep with one click. That marks processes, and the finding they
-  /// were in may have come apart since, or be none any more.
+  /// What a person has chosen to keep with one click, with everything that runs in it. That marks
+  /// processes, and the finding they were in may have come apart since, or be none any more.
   public struct KeptThing: Sendable, Equatable, Identifiable {
     public let name: String
     public let detail: String
@@ -49,9 +49,9 @@ public struct CleanupList: Sendable, Equatable {
       uniquingKeysWith: { first, _ in first })
     let wording = Wording(profiles: known, now: now)
 
-    let keys = Set(running.map(\.key))
+    let marks = KeptProcesses(running, in: tree)
     let (free, going) = (
-      findings.filter { keys.isDisjoint(with: $0.processes) }, Set(canGo.map(\.id))
+      findings.filter { marks.reasons(for: $0).isEmpty }, Set(canGo.map(\.id))
     )
     self.canGo = free.filter { going.contains($0.id) }.largestFirst { $0 }.map {
       Row(finding: $0, detail: wording.detail(of: $0))
@@ -59,13 +59,12 @@ public struct CleanupList: Sendable, Equatable {
     yourCall = free.filter { !going.contains($0.id) }.largestFirst { $0 }.map {
       Row(finding: $0, detail: wording.detail(of: $0, objection: wording.objection(to: $0)))
     }
-    self.kept = Dictionary(grouping: running, by: \.since).values
-      .map { together in
-        let keys = Set(together.map(\.key))
+    self.kept = Dictionary(grouping: running, by: \.since)
+      .map { since, together in
+        let held = findings.filter { marks.reasons(for: $0).contains { $0.since == since } }
         return KeptThing(
-          together,
-          in: findings.filter { !keys.isDisjoint(with: $0.processes) }.largestFirst { $0 },
-          tree: tree, wording: wording, calendar: calendar, locale: locale)
+          together, holding: held.largestFirst { $0 }, tree: tree, wording: wording,
+          calendar: calendar, locale: locale)
       }
       .sorted { $0.since > $1.since }
   }
@@ -89,24 +88,28 @@ extension Sequence {
 }
 
 extension CleanupList.KeptThing {
-  /// - Parameter findings: Those that one of the processes is in, the largest first.
+  /// - Parameters:
+  ///   - together: What was marked with that click and still runs.
+  ///   - held: The findings that stay because of it, the largest first.
   fileprivate init(
-    _ together: [Kept], in findings: [StaleFinding], tree: ProcessTree, wording: Wording,
+    _ together: [Kept], holding held: [StaleFinding], tree: ProcessTree, wording: Wording,
     calendar: Calendar, locale: Locale
   ) {
     processes = together.map(\.key)
     since = together[0].since
-    let found = Set(findings.flatMap(\.processes))
-    let others = processes.filter { !found.contains($0) }
-    let marked = Set(others.map(\.pid))
-    let tops = others.filter { key in
-      !tree.starters(of: key.pid).contains { marked.contains($0.pid) }
-    }
-    .compactMap { tree.process($0.pid) }
-    .sorted { ($1.memoryBytes, $0.pid) < ($0.memoryBytes, $1.pid) }
-    name = Format.names(findings.map(\.title) + tops.map(wording.name))
-    let held = found.union(others).compactMap { tree.process($0.pid)?.memoryBytes }
-    memory = Format.memory(held.reduce(0, +))
+    // It goes by what is on top. Whatever runs below that is a part of it.
+    let marked = Set(processes.map(\.pid))
+    let tops = Set(
+      processes.filter { key in
+        !tree.starters(of: key.pid).contains { marked.contains($0.pid) }
+      })
+    let findings = held.filter { !tops.isDisjoint(with: $0.processes) }
+    let others = tops.subtracting(findings.flatMap(\.processes))
+      .compactMap { tree.process($0.pid) }
+      .sorted { ($1.memoryBytes, $0.pid) < ($0.memoryBytes, $1.pid) }
+    name = Format.names(findings.map(\.title) + others.map(wording.name))
+    let all = Set(processes + held.flatMap(\.processes))
+    memory = Format.memory(all.compactMap { tree.process($0.pid)?.memoryBytes }.reduce(0, +))
     let what =
       switch findings.count {
       case 0: "Not Stale right now"

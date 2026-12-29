@@ -55,11 +55,13 @@ struct SamplerCleanupTests {
 
   /// A Mac that is looked at once a minute. A Session is open at the first look and gone at all the
   /// others, and the script goes on.
+  ///
+  /// - Parameter first: The minute this run of the app begins with.
   func sampler(
-    store: Store?, settings: Sampler.Settings = rules, looks count: Int = 40
+    store: Store?, settings: Sampler.Settings = rules, from first: Int = 0, looks count: Int = 40
   ) -> Sampler {
     let source = ScriptedSource(
-      (0...count).map { minute in
+      (first...first + count).map { minute in
         Snapshot(
           takenAt: epoch.addingTimeInterval(Double(minute) * 60),
           processes: minute == 0 ? [Self.claude] + Self.script(below: 100) : Self.script())
@@ -238,6 +240,22 @@ struct SamplerCleanupTests {
     #expect(samples.last?.cleanup.held.map(\.obstacles) == [[.didNotExit]])
   }
 
+  /// It would be asked once more after every start of the app otherwise.
+  @Test func `what did not exit stays left to a person after the app was started again`()
+    async throws
+  {
+    let earlier = sampler(store: store)
+    let order = try #require(await look(Self.looksUntilOrder, with: earlier).last?.cleanup.order)
+    await earlier.didCarryOut(order, left: [order.targets[0].key])
+    await earlier.flush()
+
+    let samples = await look(
+      60, with: sampler(store: store, from: Self.looksUntilOrder, looks: 60))
+
+    #expect(samples.allSatisfy { $0.cleanup.order == nil })
+    #expect(samples.last?.cleanup.held.map(\.obstacles) == [[.didNotExit]])
+  }
+
   @Test func `a rule begins to watch when a person switches it on`() async {
     let sampler = sampler(store: store, settings: Sampler.Settings(), looks: 80)
     await look(20, with: sampler)
@@ -283,6 +301,23 @@ struct SamplerCleanupTests {
     // The time has stood still meanwhile. The first look that can tell does not count either.
     let samples = await look(2, with: sampler)
     #expect(samples.map { $0.cleanup.order != nil } == [false, true])
+  }
+
+  /// It might be asked once more.
+  @Test func `no rule ends anything before it could be read what did not exit earlier`()
+    async throws
+  {
+    let sampler = sampler(store: store, looks: 80)
+    let file = try Database(url: scratch.url.appendingPathComponent("aam.sqlite"))
+    try file.execute("ALTER TABLE meta RENAME TO lost")
+
+    let blind = await look(40, with: sampler)
+    #expect(blind.allSatisfy { $0.cleanup.order == nil })
+    #expect(blind.allSatisfy { $0.cleanup.pause == .dataUnavailable })
+
+    try file.execute("ALTER TABLE lost RENAME TO meta")
+    let samples = await look(40, with: sampler)
+    #expect(samples.contains { $0.cleanup.order != nil })
   }
 
   // MARK: Keep

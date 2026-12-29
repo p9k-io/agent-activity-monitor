@@ -65,6 +65,7 @@ struct DialogAgreesWithVerdictTests {
   /// What the Verdict says of each objection, and the caution that tells the same.
   static let told: [(words: String, key: String)] = [
     ("You chose to keep it", "kept:"),
+    ("You chose to keep npm, which started it", "keptAbove:npm"),
     ("it is still working", "busy:"),
     ("it worked", "recent:"),
     ("connected to it", "client:"),

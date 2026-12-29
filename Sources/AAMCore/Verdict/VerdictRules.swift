@@ -51,10 +51,13 @@ enum VerdictRules {
   // MARK: What is Stale
 
   private static func isKept(_ judged: JudgedProcess) -> Verdict? {
-    guard
-      judged.look.kept.contains(judged.process.key) || judged.findings.isKept(judged.process)
-    else { return nil }
-    return verdict(.yourCall, "You chose to keep it.", onFindingOf: judged)
+    let process = judged.process
+    if judged.look.kept.contains(process.key) || judged.findings.isKept(process) {
+      return verdict(.yourCall, "You chose to keep it.", onFindingOf: judged)
+    }
+    return judged.findings.keptStarter(of: process).map {
+      verdict(.yourCall, "You chose to keep \($0.name), which started it.", onFindingOf: judged)
+    }
   }
 
   private static func isStaleButStays(_ judged: JudgedProcess) -> Verdict? {

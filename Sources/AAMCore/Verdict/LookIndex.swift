@@ -30,7 +30,7 @@ final class LookIndex {
   let now: Date
   let names: ProcessNames
   let background: BackgroundWork
-  let kept: Set<ProcessRecord.Key>
+  let kept: KeptProcesses
 
   private let places: [Int32: Place]
   private let resolver: any ProjectResolver
@@ -49,7 +49,7 @@ final class LookIndex {
     folders = places
     names = ProcessNames(inducedLoad: facts.inducedLoad, catalog: catalog)
     background = BackgroundWork(tree: reading.tree, launch: facts.launch)
-    kept = Set(facts.kept.map(\.key))
+    kept = KeptProcesses(facts.kept, in: reading.tree)
     self.places = Self.places(in: reading.inventory)
     folders.keep(only: reading.snapshot.processes)
   }

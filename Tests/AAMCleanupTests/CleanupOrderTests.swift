@@ -1,5 +1,6 @@
 import AAMPlatform
 import Foundation
+import Synchronization
 import Testing
 
 @testable import AAMCleanup
@@ -24,6 +25,20 @@ struct CleanupOrderTests {
     throw RunningHelper.Missing()
   }
 
+  /// The app carries out what the rules want to end at a look.
+  ///
+  /// - Parameters:
+  ///   - path: The only program it may touch.
+  ///   - seconds: How long after the look.
+  ///   - isHeard: What macOS answers when it is asked whether it shows notifications.
+  func carryOut(
+    _ look: Sample, onlyEnd path: String? = nil, after seconds: TimeInterval = 1,
+    isHeard: Bool = true
+  ) async -> CleanupOrderReport? {
+    await scene.control(onlyEnd: path).carryOutOrder(
+      on: look, of: scene.sampler, ifHeard: { isHeard }, at: { look.takenAt + seconds })
+  }
+
   /// What the rules leave to a person at the next look, and why.
   func obstacles() async -> [AutomaticCleanup.Obstacle] {
     let cleanup = await scene.look().cleanup
@@ -39,8 +54,7 @@ struct CleanupOrderTests {
     let look = try await lookWithOrder()
     let child = try await scene.key(helper.work())
 
-    let report = await scene.control().carryOutOrder(
-      on: look, of: scene.sampler, at: look.takenAt + 1)
+    let report = await carryOut(look)
 
     #expect(!Helper.isRunning(key))
     #expect(Helper.isRunning(child))
@@ -55,12 +69,11 @@ struct CleanupOrderTests {
     let key = try await scene.key(helper.pid)
     let look = try await lookWithOrder()
 
-    let report = try #require(
-      await scene.control().carryOutOrder(on: look, of: scene.sampler, at: look.takenAt + 1))
+    let report = try #require(await carryOut(look))
 
     #expect(Helper.isRunning(key))
     #expect(report.text == nil)
-    #expect(report.records(at: look.takenAt) { "c1" }.isEmpty)
+    #expect(report.records.isEmpty)
     #expect(await obstacles().contains(.didNotExit))
   }
 
@@ -69,8 +82,7 @@ struct CleanupOrderTests {
     let key = try await scene.key(scene.start("sleep").pid)
     let look = try await lookWithOrder()
 
-    let report = await scene.control(onlyEnd: "/opt/bin/not-there").carryOutOrder(
-      on: look, of: scene.sampler, at: look.takenAt + 1)
+    let report = await carryOut(look, onlyEnd: "/opt/bin/not-there")
 
     #expect(Helper.isRunning(key))
     #expect(report != nil)
@@ -86,12 +98,64 @@ struct CleanupOrderTests {
     let key = try await scene.key(scene.start("sleep").pid)
     let look = try await lookWithOrder()
 
-    let report = await scene.control().carryOutOrder(
-      on: look, of: scene.sampler, at: look.takenAt + age)
+    let report = await carryOut(look, after: age)
 
     #expect(report == nil)
     #expect(Helper.isRunning(key))
     #expect(try await lookWithOrder().cleanup.order?.targets.map(\.key) == [key])
+  }
+
+  // MARK: Who would hear of it
+
+  /// macOS does not say when a person has switched notifications off.
+  @Test func `nothing ends when nobody would hear of it, and the order can be given again`()
+    async throws
+  {
+    let key = try await scene.key(scene.start("sleep").pid)
+    let look = try await lookWithOrder()
+
+    let report = await carryOut(look, isHeard: false)
+
+    #expect(report == nil)
+    #expect(Helper.isRunning(key))
+    #expect(try await lookWithOrder().cleanup.order?.targets.map(\.key) == [key])
+  }
+
+  @Test func `macOS is asked only when something is to end`() async throws {
+    let key = try await scene.key(scene.start("sleep").pid)
+    let asked = Mutex(0)
+    var looks = [await scene.look()]
+    while looks.last?.cleanup.order == nil, looks.count < 20 { looks.append(await scene.look()) }
+
+    for look in looks {
+      #expect(asked.withLock(\.self) == 0)
+      _ = await scene.control().carryOutOrder(
+        on: look, of: scene.sampler,
+        ifHeard: {
+          asked.withLock { $0 += 1 }
+          return Helper.isRunning(key)
+        }, at: { look.takenAt })
+    }
+
+    #expect(asked.withLock(\.self) == 1)
+    #expect(!Helper.isRunning(key))
+  }
+
+  /// macOS can take its time to answer, and the Mac may even have slept meanwhile.
+  @Test func `an order that has grown old while macOS was asked ends nothing`() async throws {
+    let key = try await scene.key(scene.start("sleep").pid)
+    let look = try await lookWithOrder()
+    let now = Mutex(look.takenAt)
+
+    let report = await scene.control().carryOutOrder(
+      on: look, of: scene.sampler,
+      ifHeard: {
+        now.withLock { $0 += 6 }
+        return true
+      }, at: { now.withLock(\.self) })
+
+    #expect(report == nil)
+    #expect(Helper.isRunning(key))
   }
 
   // MARK: What is told
@@ -123,8 +187,7 @@ struct CleanupOrderTests {
         .idleDevServers: targets.dropFirst().map { Self.finding(.idleDevServer, $0) },
       ], targets: targets)
 
-    let report = try #require(
-      await scene.control().carryOutOrder(on: look, of: scene.sampler, at: look.takenAt))
+    let report = try #require(await carryOut(look))
 
     #expect(targets.map(\.key).allSatisfy { !Helper.isRunning($0) })
     let held = Format.memory(targets.reduce(0) { $0 + $1.memoryBytes })
@@ -132,7 +195,8 @@ struct CleanupOrderTests {
       report.text
         == "1 leftover of an ended Session and 2 dev servers are gone: 3 processes. "
         + "They held \(held).")
-    let entries = report.records(at: look.takenAt) { "c1" }
+    let entries = report.records
+    #expect(entries.map(\.at) == [look.takenAt + 1, look.takenAt + 1])
     #expect(entries.map(\.cause) == [.rule(.leftovers), .rule(.idleDevServers)])
     #expect(entries.map(\.things) == [1, 2])
     #expect(entries.map(\.outcome.ended) == [1, 2])

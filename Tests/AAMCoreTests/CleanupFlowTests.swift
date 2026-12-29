@@ -177,6 +177,40 @@ struct CleanupFlowTests {
     #expect(flow.start() == nil)
   }
 
+  /// It can still quit once the person has answered it, and that may be an hour later.
+  @Test func `what is on show goes on telling who still runs`() throws {
+    var flow = flow()
+    _ = flow.start()
+    flow.finish(
+      with: try CleanupReportTests.report(
+        ending: [70], in: CleanupReportOfOthersTests.withBrowser, staying: [70, 71]))
+
+    flow.follow(Snapshot(takenAt: Scene.now + 3600, processes: [Scene.terminal]))
+
+    #expect(flow.report?.applications.map(\.hasQuit) == [true])
+  }
+
+  @Test func `until it is over nothing is told about who runs`() {
+    var flow = flow()
+    let before = flow
+
+    flow.follow(Snapshot(takenAt: Scene.now + 5, processes: [Scene.terminal]))
+
+    #expect(flow == before)
+  }
+
+  /// Whatever ends meanwhile counts for this Cleanup and for no other one.
+  @Test func `what a person has said yes to is under way until that is over`() throws {
+    var flow = flow()
+    #expect(flow.underWay.isEmpty)
+
+    _ = flow.start()
+    #expect(flow.underWay == Set(Self.tree.processes.map(\.key)))
+
+    flow.finish(with: try CleanupReportTests.report())
+    #expect(flow.underWay.isEmpty)
+  }
+
   @Test func `everything may have ended while a person was reading`() {
     var flow = flow()
     _ = flow.start()

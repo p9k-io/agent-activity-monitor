@@ -66,10 +66,15 @@ extension CleanupRules {
   ///
   /// - Parameters:
   ///   - canNotify: Whether macOS shows what the app has to say. Nil until it has answered.
-  ///   - hasData: Whether the app can read what a person has chosen to keep.
-  public func pause(canNotify: Bool?, hasData: Bool) -> AutomaticCleanup.Pause? {
+  ///   - hasData: Whether the app could open its data when it was started.
+  ///   - judged: Why the rules have ended nothing at the latest look. Nil when nothing was in their
+  ///     way, and before the first one.
+  public func pause(
+    canNotify: Bool?, hasData: Bool, judged: AutomaticCleanup.Pause? = nil
+  ) -> AutomaticCleanup.Pause? {
     if enabled.isEmpty { return nil }
-    if !hasData { return .dataUnavailable }
+    if !hasData || judged == .dataUnavailable { return .dataUnavailable }
+    // macOS may have given another answer about notifications since that look.
     return canNotify == false ? .notificationsOff : nil
   }
 }

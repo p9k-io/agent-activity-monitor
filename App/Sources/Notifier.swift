@@ -6,7 +6,7 @@ protocol Notifying {
   /// Whether macOS shows what the app has to say. Nobody is asked for it.
   func isAllowed() async -> Bool
 
-  /// Asks for permission to notify, once. Returns whether it is granted.
+  /// Asks for permission to notify, once. Returns whether macOS shows notifications then.
   func askPermission() async -> Bool
 
   /// - Parameters:
@@ -19,13 +19,15 @@ protocol Notifying {
 /// Sends the notifications a person asked for. None is sent unless they have switched it on.
 struct SystemNotifier: Notifying {
   func isAllowed() async -> Bool {
-    await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
-      == .authorized
+    let settings = await UNUserNotificationCenter.current().notificationSettings()
+    return NotificationPermission(settings).isSeen
   }
 
+  /// Who has granted it and shows them nowhere has to be told as well, so the answer alone is not
+  /// enough.
   func askPermission() async -> Bool {
-    (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert]))
-      ?? false
+    _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert])
+    return await isAllowed()
   }
 
   func post(_ text: String, title: String, id: String, opening section: MainSection) {
@@ -35,6 +37,17 @@ struct SystemNotifier: Notifying {
     content.userInfo = NotificationDestination.userInfo(opening: section.rawValue)
     UNUserNotificationCenter.current().add(
       UNNotificationRequest(identifier: id, content: content, trigger: nil))
+  }
+}
+
+extension NotificationPermission {
+  fileprivate init(_ settings: UNNotificationSettings) {
+    var places: Set<Place> = []
+    // A person can let the app show alerts and choose none as their style.
+    if settings.alertSetting == .enabled, settings.alertStyle != .none { places.insert(.desktop) }
+    if settings.notificationCenterSetting == .enabled { places.insert(.notificationCenter) }
+    if settings.lockScreenSetting == .enabled { places.insert(.lockScreen) }
+    self.init(isGranted: settings.authorizationStatus == .authorized, places: places)
   }
 }
 

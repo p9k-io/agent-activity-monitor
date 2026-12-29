@@ -101,11 +101,14 @@ public struct ProgramCatalog: Sendable {
   func facts(about process: ProcessRecord) -> ProgramFacts {
     if let known = known(process) { return known }
     let identity = identify(process)
+    let kind = ProcessClassifier.standard.kind(of: process)
+    let script = identity.reading?.script
     return ProgramFacts(
-      process, program: identity.program, note: identity.note,
-      kind: ProcessClassifier.standard.kind(of: process),
+      process, program: identity.program, note: identity.note, kind: kind,
+      soundsLikeDatabase: ProcessClassifier.soundsLikeDatabase(
+        kind, called: [process.name] + (script.map { [$0.name] + $0.keys } ?? [])),
       application: SystemPlaces.application(of: process.executablePath),
-      interpreter: identity.reading?.interpreter, script: identity.reading?.script?.path,
+      interpreter: identity.reading?.interpreter, script: script?.path,
       isForMacOS: SystemPlaces.isForMacOS(process))
   }
 

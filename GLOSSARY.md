@@ -155,7 +155,7 @@ How long the app has seen something do nothing at all, which is what a Cleanup r
 _Avoid_: idle, still
 
 **Keep**:
-To say that a process stays although it may look like nobody needs it. Kept holds for as long as the process runs: its Verdict is Your call, and no Cleanup rule ends it.
+To say that a process stays although it may look like nobody needs it, with everything that runs in it. Kept holds for as long as the process runs: the Verdict on all of it is Your call, and no Cleanup rule ends any of it.
 _Avoid_: pin, ignore, protect, whitelist
 
 **Resume command**:

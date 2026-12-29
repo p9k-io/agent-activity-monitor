@@ -128,7 +128,7 @@ struct RandomMac {
   /// Whether macOS says who keeps the Mac awake, and who may run virtual machines.
   private(set) var tellsAwake = true
   private(set) var tellsMachines = true
-  private var kept: [Kept] = []
+  private(set) var kept: [Kept] = []
   private(set) var requests: [CleanupRequest] = []
   /// What a dialog is about. Most of what changes later happens there.
   var focus: Set<Int32> = []
@@ -149,9 +149,16 @@ struct RandomMac {
         id: "r1", createdAt: epoch, requester: sessions.randomElement(using: &random)?.id,
         reason: "", targets: pick(upTo: 4))
     ]
+    // What a person keeps has seldom started anything, so on every fifth Mac it has.
+    let last = specs.last { spec($0.parent) != nil }
+    if seed.isMultiple(of: 5), let starter = last.flatMap({ spec($0.parent) }) { keep(starter) }
   }
 
   func spec(_ pid: Int32) -> Spec? { specs.first { $0.pid == pid } }
+
+  private mutating func keep(_ spec: Spec) {
+    kept.append(Kept(key: spec.key, name: spec.record.name, since: VerdictScene.now))
+  }
 
   /// Whether a process is known to work right now. Nobody watches those of somebody else.
   func works(_ spec: Spec) -> Bool {
@@ -300,9 +307,7 @@ struct RandomMac {
       if random.hits(30), let client = specs.randomElement(using: &random) {
         connections = random.hits(10) ? nil : [(client.pid, spec.pid)]
       }
-      if random.hits(10) {
-        kept.append(Kept(key: spec.key, name: spec.record.name, since: VerdictScene.now))
-      }
+      if random.hits(10) { keep(spec) }
     case .open: if spec.isWindow { open(spec) }
     case .state:
       guard let place = sessions.indices.randomElement(using: &random) else { return }

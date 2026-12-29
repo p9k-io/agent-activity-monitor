@@ -34,6 +34,11 @@ public struct ProcessClassifier: Sendable {
     /// What Java or .NET was asked to run: a class, a library, or the first two parts of a
     /// class's package, `org.elasticsearch`.
     public var hosted: Set<String> = []
+    /// What the command line runs, by the name a person would know it by: a program, the package a
+    /// script came with, a class. With it come the commands that make it one of this kind, such as
+    /// `dev` for `prisma dev`, and none when it always is one. A command counts only where the
+    /// program looks for it, so `prisma migrate dev` is something else.
+    public var jobs: [String: Set<String>] = [:]
     public var pathContains: [String] = []
     public var namePrefixes: [String] = []
     public var nameContains: [String] = []
@@ -99,10 +104,11 @@ extension ProcessClassifier {
       $0.executables = [
         "postgres", "mysqld", "mariadbd", "redis-server", "valkey-server", "mongod", "minio",
         "memcached", "etcd", "influxd", "influxdb3", "meilisearch", "typesense-server", "qdrant",
-        "weaviate", "nats-server", "mosquitto",
+        "weaviate", "nats-server", "mosquitto", "sqld", "rqlited", "keydb-server", "rustfs", "nsqd",
+        "beanstalkd", "lavinmq", "convex-local-backend", "fake-gcs-server",
       ]
       // A test that brings its own has it in a file with the version in its name.
-      $0.namePrefixes = ["weaviate-"]
+      $0.namePrefixes = ["weaviate-", "mongod-"]
       $0.hosted = [
         "org.elasticsearch", "org.opensearch", "org.neo4j", "com.neo4j", "CassandraDaemon",
         "kafka.Kafka", "QuorumPeerMain", "DynamoDBLocal", "cloud-firestore-emulator",
@@ -122,6 +128,36 @@ extension ProcessClassifier {
     rule(.database) {
       $0.arguments = ["emulators:start", "emulators:exec"]
       $0.argumentsRequireProgram = ["firebase"]
+    },
+    // What a program is written against on this Mac. Many of these keep everything in memory unless
+    // they are told where to put it.
+    rule(.database) {
+      $0.jobs = [
+        "pglite-server": [], "@electric-sql/pglite-socket": [], "prisma": ["dev"],
+        // What Prisma leaves in the background.
+        "@prisma/dev": [], "@prisma/composer-prisma-cloud/postgres-main": [],
+        "@prisma/composer-prisma-cloud/buckets-main": [],
+        "surreal": ["start"], "turso": ["dev"], "dolt": ["sql-server"], "pocketbase": ["serve"],
+        "chroma": ["run"], "chromadb": ["run"], "spacetimedb-standalone": ["start"],
+        "weed": ["server", "mini", "master", "volume", "filer", "s3"], "garage": ["server"],
+        "vault": ["server"], "bao": ["server"], "consul": ["agent"],
+      ]
+    },
+    // Messages, and work that waits for somebody to do it.
+    rule(.database) {
+      $0.jobs = [
+        "temporal": ["server"], "inngest": ["dev", "start"], "inngest-cli": ["dev", "start"],
+        "restate-server": [], "@restatedev/restate-server": [], "activemq": ["start"],
+        "Artemis": ["run"], "PulsarStandaloneStarter": [], "PulsarBrokerStarter": [],
+      ]
+    },
+    // What stands in for a service somewhere else.
+    rule(.database) {
+      $0.jobs = [
+        "azurite": [], "azurite-blob": [], "azurite-queue": [], "azurite-table": [],
+        "moto_server": [], "localstack": ["start"], "dynalite": [], "kinesalite": [],
+        "elasticmq-server": [],
+      ]
     },
     // Erlang runs RabbitMQ: `beam.smp … -s rabbit boot`.
     rule(.database) {
@@ -197,6 +233,30 @@ extension ProcessClassifier {
   /// The same for a container command, where `-w` is the folder to run something in.
   private static let watchingForContainers = rule(.devServer) {
     $0.arguments = ["--watch", "watch"]
+  }
+
+  /// What sounds like a database although no rule knows it. Anybody can write a server that keeps
+  /// everything in memory, so no list of programs is ever complete.
+  private static let soundingLikeDatabase = rule(.database) {
+    $0.textContains = [
+      "sql", "pglite", "redis", "mongo", "postgres", "mariadb", "memcache", "rabbit", "kafka",
+      "dynamo", "firestore", "database", "emulator",
+    ]
+    $0.words = ["db", "kv", "mq", "queue", "broker", "cache", "store", "storage"]
+  }
+
+  /// Tools that are called after what they work with, and keep nothing: `postgres-mcp`.
+  private static let calledAfterDatabase = rule(.other) {
+    $0.textContains = ["modelcontextprotocol", "language-server", "langserver"]
+    $0.words = ["mcp", "lsp"]
+  }
+
+  /// Whether something of a kind may be a database, by the names of its program, its script and
+  /// its package. A name proves nothing, so the kind stays what it is.
+  static func soundsLikeDatabase(_ kind: ProcessKind, called names: [String]) -> Bool {
+    [.other, .devServer].contains(kind)
+      && names.contains { CommandShape.isCalled($0, like: soundingLikeDatabase) }
+      && !names.contains { CommandShape.isCalled($0, like: calledAfterDatabase) }
   }
 
   /// Whether a process of the kind `virtualMachine` only starts a machine, keeps it alive or

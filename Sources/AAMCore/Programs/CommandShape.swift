@@ -79,17 +79,11 @@ struct CommandShape {
     if !rule.programs.isDisjoint(with: programs) { return true }
     if rule.executables.contains(name) { return true }
     if !rule.hosted.isEmpty, hosts(rule.hosted) { return true }
+    if !rule.jobs.isEmpty, does(rule.jobs) { return true }
     if rule.pathContains.contains(where: process.executablePath.containsBytes(of:)) { return true }
     if rule.namePrefixes.contains(where: name.hasPrefix) { return true }
     if rule.nameContains.contains(where: name.containsBytes(of:)) { return true }
-    if rule.textContains.contains(where: { text in texts.contains { $0.containsBytes(of: text) } })
-    {
-      return true
-    }
-    if rule.words.contains(where: { word in texts.contains { Self.contains(word: word, in: $0) } })
-    {
-      return true
-    }
+    if texts.contains(where: { Self.says($0, rule) }) { return true }
     let allowed =
       rule.argumentsRequireProgram.isEmpty
       || !rule.argumentsRequireProgram.isDisjoint(with: programs)
@@ -97,6 +91,41 @@ struct CommandShape {
     guard allowed else { return false }
     return trailing.contains { argument in
       rule.arguments.contains(argument) || rule.argumentPrefixes.contains(where: argument.hasPrefix)
+    }
+  }
+
+  /// Whether a name alone would make something one of a kind. It can be written as programs are,
+  /// `mock-db`, or as code is, `mockDb` and `KVStore`.
+  static func isCalled(_ name: String, like rule: ProcessClassifier.Rule) -> Bool {
+    says(name.lowercased(), rule) || says(inWords(name), rule)
+  }
+
+  private static func says(_ text: String, _ rule: ProcessClassifier.Rule) -> Bool {
+    rule.textContains.contains(where: text.containsBytes)
+      || rule.words.contains { contains(word: $0, in: text) }
+  }
+
+  /// `mockDb` and `KVStore` as `mock-db` and `kv-store`.
+  private static func inWords(_ name: String) -> String {
+    let letters = Array(name)
+    var words = ""
+    for (place, letter) in letters.enumerated() {
+      let isLastCapital = letters.dropFirst(place + 1).first?.isLowercase == true
+      if place > 0, letter.isUppercase, !letters[place - 1].isUppercase || isLastCapital {
+        words += "-"
+      }
+      words.append(letter)
+    }
+    return words.lowercased()
+  }
+
+  /// Whether the command line asks one of these programs for one of its jobs.
+  private func does(_ jobs: [String: Set<String>]) -> Bool {
+    let reading = reading
+    let names = reading.interpreter == nil ? [name] : reading.script?.keys ?? []
+    return names.contains { name in
+      guard let commands = jobs[name] else { return false }
+      return commands.isEmpty || reading.command(among: commands) != nil
     }
   }
 

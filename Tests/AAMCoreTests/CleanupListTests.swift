@@ -276,6 +276,66 @@ struct CleanupListTests {
     #expect(list.kept.map(\.processes) == [[two.key], [one.key, worker.key]])
   }
 
+  /// It has the name of the row a person has clicked, and one more click gives all of it back.
+  @Test func `what runs in something kept is a part of it`() throws {
+    let scene = KeptTests.left.with {
+      $0.kept = KeptTests.marks(on: KeptTests.npm, in: KeptTests.left)
+    }
+    let list = Self.list(scene)
+
+    #expect(list.canGo.isEmpty)
+    #expect(list.yourCall.isEmpty)
+    #expect(list.kept.map(\.name) == ["npm run dev"])
+    #expect(list.kept.map(\.memory) == [Format.memory(710 * Self.megabyte)])
+    #expect(
+      list.kept.map { Set($0.processes) }
+        == [[KeptTests.npm.key, KeptTests.server.key, KeptTests.helper.key]])
+    #expect(
+      try #require(list.kept.first).detail.hasPrefix(
+        "Ownerless leftover · storefront, its Session ended 5h 2m ago · kept since today "))
+  }
+
+  /// Nobody has marked the new server, and it stays for as long as npm is kept.
+  @Test func `what something kept has started since is a part of it as well`() {
+    let list = Self.list(KeptTests.restarted)
+
+    #expect(list.canGo.isEmpty)
+    #expect(list.yourCall.isEmpty)
+    #expect(list.kept.map(\.name) == ["npm run dev"])
+    #expect(list.kept.map(\.memory) == [Format.memory(710 * Self.megabyte)])
+    #expect(list.kept.map(\.processes) == [[KeptTests.npm.key]])
+    #expect(Self.list(KeptTests.restarted.with { $0.kept = [] }).canGo.count == 2)
+  }
+
+  /// The shell above it was kept earlier and by itself.
+  @Test func `it is a part of the nearest thing above it`() {
+    let shell = ProcessRecord.make(90, path: "/bin/zsh", footprint: 3 * Self.megabyte)
+    let list = Self.list(
+      KeptTests.restarted.with {
+        $0.processes.append(shell)
+        $0.parents = [200: 90]
+        $0.kept.append(KeptTests.mark(shell, "zsh", hoursAgo: 2))
+      })
+
+    #expect(list.kept.map(\.name) == ["npm run dev", "zsh"])
+    #expect(
+      list.kept.map(\.memory) == [710, 3].map { Format.memory($0 * Self.megabyte) })
+  }
+
+  /// npm works again. The server below it is Stale all the same, and nobody has asked about that.
+  @Test func `what is not Stale itself does not go by what is below it`() throws {
+    let scene = KeptTests.left.with {
+      $0.kept = KeptTests.marks(on: KeptTests.npm, in: KeptTests.left)
+    }
+    let below = scene.findings.filter { !$0.processes.contains(KeptTests.npm.key) }
+    let thing = try #require(Self.list(scene, of: below).kept.first)
+
+    #expect(below.count == 1)
+    #expect(thing.name == "npm run dev")
+    #expect(thing.detail.hasPrefix("Not Stale right now · kept since today "))
+    #expect(thing.memory == Format.memory(710 * Self.megabyte))
+  }
+
   @Test func `a kept finding says what it is and since when it is kept`() throws {
     let scene = Scene.leftBehind(Rules.leftServer).with {
       $0.kept = Self.keep(Rules.leftServer, since: Scene.ago(hours: 1))

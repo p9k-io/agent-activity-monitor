@@ -48,6 +48,7 @@ struct AutomaticCleanupObstacleTests {
     (.notOffered, "The app does not offer it to you right now either."),
     (.terminal, "It runs in a terminal."),
     (.kind(.database), "It keeps data for other programs."),
+    (.mayBeDatabase, "It may be a database, and what it has only in memory would be gone."),
     (.onlyInMemory, "What it has in memory would be gone."),
     (.kind(.container), "It runs a container."),
     (.kind(.virtualMachine), "It is a virtual machine."),

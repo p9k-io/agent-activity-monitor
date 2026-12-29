@@ -23,7 +23,10 @@ struct JudgedFindings {
     let work: RecentWork
     let clients: LookIndex.Clients
     let comeback: Comeback?
+    /// Whether a person has chosen to keep something in it.
     let isKept: Bool
+    /// What they have chosen to keep that has started it.
+    let keptStarter: Kept?
   }
 
   private let look: LookIndex
@@ -44,7 +47,7 @@ struct JudgedFindings {
         index: index, finding: finding, targets: targets, pids: pids,
         work: look.work(of: targets), clients: look.clients(of: pids),
         comeback: look.comeback(of: targets, endingWith: pids),
-        isKept: !look.kept.isDisjoint(with: finding.processes))
+        isKept: !look.kept.marks(in: finding).isEmpty, keptStarter: look.kept.starter(of: finding))
     }
     self.entries = entries
     places = Dictionary(
@@ -52,7 +55,7 @@ struct JudgedFindings {
         entries[index].finding.processes.map { ($0.pid, [index]) }
       }, uniquingKeysWith: +)
 
-    free = Set(entries.indices.filter { !entries[$0].isKept })
+    free = Set(entries.indices.filter { !entries[$0].isKept && entries[$0].keptStarter == nil })
     free = free.filter { objection(to: entries[$0], among: known + unknown) == nil }
     // Those that use each other go together. So all were taken to go, and now whatever hangs on
     // one that cannot is taken out as well, until nothing changes any more.
@@ -73,10 +76,16 @@ struct JudgedFindings {
     findings(of: process).contains { entries[$0].isKept }
   }
 
+  /// What a person has chosen to keep that has started the finding a process is in. They have said
+  /// nothing about the finding itself, and both may end together.
+  func keptStarter(of process: ProcessRecord) -> Kept? {
+    findings(of: process).lazy.compactMap { self.entries[$0].keptStarter }.first
+  }
+
   /// What a person has chosen to keep in the findings that some processes are in.
   func kept(with processes: [ProcessRecord]) -> Set<ProcessRecord.Key> {
-    let found = Set(processes.flatMap(findings)).map { entries[$0] }
-    return Set(found.filter(\.isKept).flatMap(\.finding.processes)).intersection(look.kept)
+    let found = Set(processes.flatMap(findings)).map { entries[$0].finding }
+    return Set(found.flatMap(look.kept.marks).map(\.key))
   }
 
   /// Why the finding of a process cannot go, as a sentence. Nil when it can, and when there is

@@ -23,6 +23,8 @@ final class AppModel {
   @ObservationIgnored private(set) var proposerNow: CleanupProposer?
   /// The Cleanup a person is looking at, from the question to what became of it.
   var cleanup: CleanupFlow?
+  /// The Cleanups that are over while something they have asked to exit still runs.
+  @ObservationIgnored var followed = FollowedCleanups()
   /// Why nothing came of what a person has just asked for. Nil when there is nothing to say.
   var notice: Notice?
   /// Whether macOS shows what the app has to say. Nil until it has answered. What a person has
@@ -41,6 +43,7 @@ final class AppModel {
     didSet {
       guard settings != oldValue else { return }
       settings.save(to: mac.defaults)
+      reminders.didChoose(settings.reminder, insteadOf: oldValue.reminder, now: mac.now())
       let needsPermission = settings.needsPermission(since: oldValue)
       Task {
         await updateSampler()
@@ -157,7 +160,12 @@ final class AppModel {
   // MARK: Notifications
 
   /// Finds out whether macOS shows what the app has to say. Nobody is asked for it.
-  func checkNotifications() async { await setCanNotify(mac.notifier.isAllowed()) }
+  @discardableResult
+  func checkNotifications() async -> Bool {
+    let isAllowed = await mac.notifier.isAllowed()
+    await setCanNotify(isAllowed)
+    return isAllowed
+  }
 
   /// Asks for permission to notify. macOS puts the question to a person only once, and goes by
   /// their answer from then on.
@@ -170,7 +178,7 @@ final class AppModel {
   }
 
   /// macOS does not say when a person has changed it. They do that in System Settings, and then
-  /// they come back.
+  /// they come back. Before a rule ends something the app asks again.
   private func checkNotificationsWhenActive() {
     NotificationCenter.default.addObserver(
       forName: NSApplication.didBecomeActiveNotification, object: nil, queue: nil
@@ -235,8 +243,7 @@ final class AppModel {
   }
 
   private func takeLook(_ detail: SampleDetail, isRoutine: Bool) async -> Sample {
-    let isReminderDue =
-      isRoutine && reminders.isTime(settings.reminder, canNotify: canNotify, now: mac.now())
+    let isReminderDue = isRoutine && isTimeToRemind
     var detail = detail
     if watchers > 0 { detail.formUnion(section.detail) }
     if isReminderDue { detail.formUnion([.profiles, .sockets]) }
@@ -246,10 +253,19 @@ final class AppModel {
       requests = found
     }
     show(sample)
+    await followCleanups(in: sample)
     alert(about: sample)
     // After an order what could go has changed. The next look follows at once and reminds of that.
-    if isRoutine, await !carryOutOrder(of: sample), isReminderDue { remind(of: sample) }
+    // Before an order macOS was asked, and nobody may see a reminder any more.
+    if isRoutine, await !carryOutOrder(of: sample), isReminderDue, isTimeToRemind {
+      remind(of: sample)
+    }
     return sample
+  }
+
+  private var isTimeToRemind: Bool {
+    reminders.isTime(
+      settings.reminder, canNotify: canNotify, launch: sample?.facts.launch, now: mac.now())
   }
 
   private func show(_ sample: Sample) {
@@ -258,7 +274,6 @@ final class AppModel {
     let status = MenuBarStatus(machine: sample.machine, overload: sample.overload)
     if status != menuBarStatus { menuBarStatus = status }
     proposerNow = CleanupProposer(of: sample, requests: requests)
-    followCleanup(in: sample)
   }
 
   /// Tells about load that has gone on for too long and about an overload, when the person asked
@@ -306,11 +321,7 @@ final class AppModel {
   /// this one.
   func record(_ done: CleanupRecord) async {
     await save { try $0.add(done) }
-    if let index = journal.firstIndex(where: { $0.id == done.id }) {
-      journal[index] = done
-    } else {
-      journal.insert(done, at: 0)
-    }
+    journal.write(done)
   }
 
   /// Writes something into the store for a person, and tells them when that has failed.

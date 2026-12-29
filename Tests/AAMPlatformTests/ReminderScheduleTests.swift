@@ -5,7 +5,7 @@ import Testing
 
 /// That a reminder comes once when it is due, and that this outlasts the app.
 final class ReminderScheduleTests {
-  private let suite = "aam-tests-\(UUID().uuidString)"
+  private let scratch: TemporaryDirectory
   private let defaults: UserDefaults
   /// 9 o'clock on a day somewhere, and a reminder that is due then.
   private let nine: Date
@@ -13,15 +13,14 @@ final class ReminderScheduleTests {
   private let settings = ReminderSettings(isOn: true, frequency: .daily, hour: 9)
 
   init() throws {
-    defaults = try #require(UserDefaults(suiteName: suite))
+    scratch = try TemporaryDirectory()
+    defaults = try scratch.defaults()
     var calendar = Calendar(identifier: .gregorian)
     calendar.timeZone = try #require(TimeZone(identifier: "Europe/Lisbon"))
     self.calendar = calendar
     nine = try #require(
       calendar.date(from: DateComponents(year: 2030, month: 5, day: 7, hour: 9)))
   }
-
-  deinit { UserDefaults.standard.removePersistentDomain(forName: suite) }
 
   /// The schedule as the app has it after it was started again.
   private var schedule: ReminderSchedule { ReminderSchedule(in: defaults, calendar: calendar) }
@@ -36,8 +35,25 @@ final class ReminderScheduleTests {
     }
   }
 
-  private func isTime(_ minutes: Double, canNotify: Bool? = true) -> Bool {
-    schedule.isTime(settings, canNotify: canNotify, now: nine + minutes * 60)
+  /// What the latest look has known of launchd.
+  private static let launch = LaunchState(readAt: Date(timeIntervalSince1970: 0))
+
+  /// - Parameters:
+  ///   - minutes: Since 9 o'clock.
+  ///   - other: What the person has chosen instead.
+  private func isTime(
+    _ minutes: Double, for other: ReminderSettings? = nil, canNotify: Bool? = true,
+    launch: LaunchState? = launch
+  ) -> Bool {
+    schedule.isTime(
+      other ?? settings, canNotify: canNotify, launch: launch, now: nine + minutes * 60)
+  }
+
+  /// A person changes what they have chosen, so many minutes after 9 o'clock.
+  private func choose(
+    _ new: ReminderSettings, insteadOf old: ReminderSettings, at minutes: Double
+  ) {
+    schedule.didChoose(new, insteadOf: old, now: nine + minutes * 60)
   }
 
   @Test func `it comes once when it is due, and again the next day`() throws {
@@ -78,6 +94,77 @@ final class ReminderScheduleTests {
   @Test func `it never comes when nobody has asked for it`() {
     let off = ReminderSettings(isOn: false, frequency: .daily, hour: 9)
 
-    #expect(!schedule.isTime(off, canNotify: true, now: nine + 60))
+    #expect(!isTime(1, for: off))
+  }
+
+  /// Without that nothing can go. It would find nothing to say, and it would be gone for that day.
+  @Test func `it waits until a look has heard from launchd`() {
+    #expect(!isTime(1, launch: nil))
+
+    #expect(isTime(2))
+  }
+
+  // MARK: From when on it counts
+
+  /// They have asked for one at 9 o'clock every day, and not for one now.
+  @Test func `one that is switched on after its hour comes the next day`() {
+    choose(settings, insteadOf: ReminderSettings(isOn: false, hour: 9), at: 6 * 60)
+
+    #expect(!isTime(6 * 60 + 1))
+    #expect(!isTime(14 * 60))
+    #expect(isTime(24 * 60))
+  }
+
+  @Test func `one that is switched on before its hour comes the same day`() {
+    choose(settings, insteadOf: ReminderSettings(isOn: false, hour: 9), at: -1)
+
+    #expect(!isTime(-0.5))
+    #expect(isTime(0))
+  }
+
+  @Test func `another hour brings no second one on the same day`() {
+    let ten = ReminderSettings(isOn: true, hour: 10)
+    choose(settings, insteadOf: ReminderSettings(), at: -60)
+    _ = schedule.remind(of: leftovers(5), now: nine)
+
+    choose(ten, insteadOf: settings, at: 5 * 60)
+
+    #expect(!isTime(5 * 60 + 1, for: ten))
+    #expect(!isTime(24 * 60 + 59, for: ten))
+    #expect(isTime(25 * 60, for: ten))
+  }
+
+  /// That day was a Tuesday, and the last one of a week would have been due the day before.
+  @Test func `how often it comes counts from that moment as well`() {
+    let mondays = ReminderSettings(isOn: true, frequency: .everyMonday, hour: 9)
+    _ = schedule.remind(of: leftovers(5), now: nine - 2 * 24 * 3600)
+
+    choose(mondays, insteadOf: settings, at: 5 * 60)
+
+    #expect(!isTime(5 * 60 + 1, for: mondays))
+    #expect(isTime(6 * 24 * 60, for: mondays))
+  }
+
+  /// Every change of the settings gets here, and most are about something else.
+  @Test func `what has nothing to do with the reminder does not put it off`() {
+    choose(settings, insteadOf: settings, at: 1)
+
+    #expect(isTime(2))
+  }
+
+  /// The Mac has slept, or the app did not run.
+  @Test func `one that was missed since it was chosen still comes`() {
+    choose(settings, insteadOf: ReminderSettings(), at: -60)
+
+    #expect(isTime(5 * 60))
+  }
+
+  /// The person is asked for permission right after they have switched it on, and takes their time.
+  @Test func `one that had to wait for macOS comes when notifications are let through`() {
+    choose(settings, insteadOf: ReminderSettings(), at: -10)
+
+    #expect(!isTime(1, canNotify: nil))
+    #expect(!isTime(20, canNotify: false))
+    #expect(isTime(30))
   }
 }

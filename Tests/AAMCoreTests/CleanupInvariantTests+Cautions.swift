@@ -30,6 +30,20 @@ extension CleanupInvariantTests.Case {
     return !proposal.ending.contains { $0.id == nearest.key }
   }
 
+  /// What a person keeps that has started something that ends, and does not end itself.
+  func keptStarters(in proposal: CleanupProposal) -> [Kept] {
+    let ending = Set(proposal.ending.map(\.id))
+    let above = now.specs.filter { ending.contains($0.key) }.flatMap(ancestors).map(\.key)
+    return now.kept.filter { above.contains($0.key) && !ending.contains($0.key) }
+  }
+
+  /// Whether a person keeps something of a finding, or something that has started it.
+  func isKept(_ finding: StaleFinding) -> Bool {
+    let specs = now.specs.filter { finding.processes.contains($0.key) }
+    let around = Set((specs + specs.flatMap(ancestors)).map(\.key))
+    return now.kept.contains { around.contains($0.key) }
+  }
+
   /// The engines that are not ended and may end all the same, because whoever has started them does.
   /// A shell is only there to hand on what it was told, so whatever it runs ends with it, and it ends
   /// with whoever has told it. The one all windows share goes on without the window that has started
@@ -150,6 +164,12 @@ extension CleanupInvariantTests {
     if engines.isEmpty == proposal.keys.contains("mayEnd:opencode") {
       faults.append("is wrong about whether the engines \(engines.map(\.pid)) may end")
     }
+    let keptStarters = row.keptStarters(in: proposal)
+    tally.keptStarters += keptStarters.count
+    for kept in keptStarters
+    where !texts.contains("You chose to keep \(kept.name). It started this and may end with it.") {
+      faults.append("does not say that \(kept.key.pid) is kept and has started it")
+    }
     faults += doubts(inCautionsOf: proposal, of: row, tally: &tally)
     return faults.map { "seed \(row.seed), \(row.subject): \($0): \(texts)" }
   }
@@ -245,10 +265,12 @@ extension CleanupInvariantTests {
         let verdict = profiler.profile(of: first.pid)?.verdict, verdict.kind != .leaveIt
       else { return nil }
       let agrees: Bool
+      let isKept = row.isKept(finding)
+      if isKept { tally.kept += 1 }
       if verdict.kind == .canGo {
         tally.goes += 1
         agrees =
-          dialog.canProceed && !dialog.keys.contains("comesBack")
+          !isKept && dialog.canProceed && !dialog.keys.contains("comesBack")
           && DialogAgreesWithVerdictTests().objections(dialog).isEmpty
       } else {
         // About what has to stay there is nothing to say.

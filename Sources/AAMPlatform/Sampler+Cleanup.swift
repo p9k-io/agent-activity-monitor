@@ -11,6 +11,7 @@ extension Sampler {
   /// - Returns: What the looks after this one should know because of that. Something new may be
   ///   there at every look, so the rules hear from launchd no sooner than whoever shows it.
   func judgeCleanup(at sample: inout Sample, kept: [Kept]?) -> SampleDetail {
+    recallWhatIsLeft()
     let reading = sample.observation
     let rules = settings.cleanupRules
     let candidates = StalenessRules(
@@ -25,18 +26,29 @@ extension Sampler {
       candidates.findings, offered: Set(canGo.flatMap(\.processes)),
       thresholds: settings.thresholds, rules: rules, reading: reading, memory: sample.memory,
       sockets: sample.facts.sockets, stillness: builder.stillnessSigns,
-      kept: kept.map { Set($0.map(\.key)) },
+      kept: knowsWhatIsLeft ? kept.map { Set($0.map(\.key)) } : nil,
       planner: CleanupPlanner(ownUser: ownUser, protectingAppIn: reading.tree),
       canNotify: settings.canNotify, now: sample.takenAt, catalog: builder.catalog)
     return candidates.needsYoungerLaunchState ? .launchItems : []
   }
 
+  /// Reads once what did not exit before the app was started again. For as long as that cannot be
+  /// read, the rules end nothing, as when nobody can tell what a person keeps: they would ask it a
+  /// second time.
+  private func recallWhatIsLeft() {
+    guard !knowsWhatIsLeft, let left = try? store?.leftToPerson() else { return }
+    cleanup.leaveToPerson(left)
+    knowsWhatIsLeft = true
+  }
+
   /// - Parameters:
   ///   - order: What the app has carried out of a look.
-  ///   - left: What was asked to exit and did not. It is left to a person from now on.
+  ///   - left: What was asked to exit and did not. It is left to a person from now on, also after the
+  ///     app was started again.
   public func didCarryOut(
     _ order: AutomaticCleanup.Order, left: Set<ProcessRecord.Key>
   ) {
     cleanup.didCarryOut(order, left: left)
+    if !left.isEmpty { try? store?.leaveToPerson(left) }
   }
 }

@@ -22,7 +22,7 @@ extension RestlessMac {
       case .openSession, .engine, .ownerUnknown, .unseenSession: [.owner]
       case .application, .dockIcon, .listedAsApplication: [.application]
       case .starter: [.starter]
-      case .kind, .harness: [.kind]
+      case .kind, .harness, .mayBeDatabase: [.kind]
       case .onlyInMemory: [.memory]
       case .terminal: [.terminal]
       case .datagramPort: [.openPort]

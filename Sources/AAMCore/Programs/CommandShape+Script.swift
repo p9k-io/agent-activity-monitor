@@ -22,8 +22,8 @@ extension CommandShape {
     fileprivate var arguments: ArraySlice<String>
 
     /// The command given to the program, `build` in `docker --context example build .`, when it
-    /// is one of `known`. Words in `passed` may stand before it.
-    func command(among known: Set<String>, passing passed: Set<String> = []) -> String? {
+    /// is one of `known`. Words in `passed` may stand before it, as in `surreal db start`.
+    func command(among known: Set<String>, passing passed: Set<String> = ["db"]) -> String? {
       var mayBeValue = false
       for word in arguments {
         if known.contains(word) { return word }

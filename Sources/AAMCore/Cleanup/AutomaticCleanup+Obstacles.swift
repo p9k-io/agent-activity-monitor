@@ -26,6 +26,8 @@ extension AutomaticCleanup {
     case kind(ProcessKind)
     /// Nobody can get back what it knows, or tell from here whether it is still wanted.
     case onlyInMemory
+    /// The app does not know it, and it is called like something that keeps data.
+    case mayBeDatabase
     /// It is the program of a Harness. It may be a Session although nothing says so.
     case harness(name: String)
     /// A dev server would end with it, and the rule for those is off.
@@ -93,6 +95,7 @@ extension AutomaticCleanup.Obstacle {
     case .kind(.database): "It keeps data for other programs."
     case .kind(let kind): "It is a \(kind.label.lowercased())."
     case .onlyInMemory: "What it has in memory would be gone."
+    case .mayBeDatabase: "It may be a database, and what it has only in memory would be gone."
     case .harness(let name): "It is \(name), and may be a Session the app cannot see."
     case .devServer(let name):
       "The dev server \(name) runs in it, and the rule for those is switched off."

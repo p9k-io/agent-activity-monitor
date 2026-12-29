@@ -1,13 +1,22 @@
 import Foundation
 
 /// What became of a Cleanup the rules have decided.
-public struct CleanupOrderReport: Sendable, Equatable {
+public struct CleanupOrderReport: Sendable, Equatable, FinishedCleanup {
+  /// Something the rules have found.
+  private struct Found: Equatable {
+    let rule: CleanupRule
+    /// Its processes that count for this rule, as they were at the look that gave the order.
+    let own: [ProcessRecord]
+    /// Everything that ends with it.
+    let members: Set<ProcessRecord.Key>
+  }
+
   /// What one of the rules has cleaned up.
-  private struct Part: Equatable {
+  private struct Part {
     let rule: CleanupRule
     /// How many of its findings are gone. One of which something still runs is not.
     var things = 0
-    /// Its processes that have exited, as they were at the look that gave the order.
+    /// Its processes that have exited.
     var ended: [ProcessRecord] = []
     /// Whether all of them were part of something that is gone.
     var isWhole = true
@@ -17,20 +26,32 @@ public struct CleanupOrderReport: Sendable, Equatable {
   /// What the message about it is headed.
   public static let title = "Cleaned up"
 
-  /// One for each rule that has found something, in the order the rules have.
-  private let parts: [Part]
+  /// When it was over.
+  public let endedAt: Date
+  /// The entry of the journal that a message about it leads to. It stays the same when there is more
+  /// to tell, so that the next message replaces the one before. Nil when nothing has ended.
+  public private(set) var entry: CleanupRecord.ID?
+
+  private let found: [Found]
+  /// One entry for each rule that has found something.
+  private let ids: [CleanupRule: CleanupRecord.ID]
+  private let leftAlone: Set<ProcessRecord.Key>
+  var exits: CleanupExits
 
   /// - Parameters:
   ///   - tree: That of the look the order was given at.
   ///   - planner: The one that decides what goes with a finding.
   ///   - refused: What nobody touched after all, with the reason.
+  ///   - date: When it was over.
+  ///   - makeID: Gives each entry of the journal its identifier.
   public init(
     of order: AutomaticCleanup.Order, in tree: ProcessTree, planner: CleanupPlanner,
-    ended: [ProcessRecord.Key], survived: [ProcessRecord.Key], refused: [CleanupPlan.Refusal]
+    ended: [ProcessRecord.Key], survived: [ProcessRecord.Key], refused: [CleanupPlan.Refusal],
+    at date: Date, id makeID: () -> CleanupRecord.ID = { UUID().uuidString }
   ) {
-    let ended = Set(ended)
-    let survived = Set(survived)
-    let leftAlone = Set(refused.filter { !$0.reason.isOver }.map(\.process))
+    endedAt = date
+    exits = CleanupExits(exited: Set(ended), running: Set(survived))
+    leftAlone = Set(refused.filter { !$0.reason.isOver }.map(\.process))
 
     let findings = CleanupRule.allCases.flatMap { rule in
       (order.findings[rule] ?? []).map { (rule: rule, finding: $0) }
@@ -43,39 +64,61 @@ public struct CleanupOrderReport: Sendable, Equatable {
     let processes = Dictionary(grouping: order.targets) { process in
       ([process] + tree.ancestors(of: process.pid)).lazy.compactMap { namedBy[$0.key] }.first
     }
-
-    var parts = CleanupRule.allCases.filter { order.findings[$0] != nil }.map { Part(rule: $0) }
-    for (place, one) in findings.enumerated() {
-      guard let index = parts.firstIndex(where: { $0.rule == one.rule }) else { continue }
-      let own = processes[place] ?? []
-      let gone = own.filter { ended.contains($0.key) }
-      let members = Set(
-        planner.plan(for: one.finding.processes, in: tree).ending.map(\.key))
-      let isGone = members.isDisjoint(with: survived) && members.isDisjoint(with: leftAlone)
-      parts[index].ended += gone
-      if !gone.isEmpty {
-        if isGone { parts[index].things += 1 } else { parts[index].isWhole = false }
-      }
-      parts[index].outcome.ended += gone.count
-      parts[index].outcome.survived += own.count { survived.contains($0.key) }
-      parts[index].outcome.refused += own.count { leftAlone.contains($0.key) }
+    found = findings.enumerated().map { place, one in
+      Found(
+        rule: one.rule, own: processes[place] ?? [],
+        members: Set(planner.plan(for: one.finding.processes, in: tree).ending.map(\.key)))
     }
-    self.parts = parts
+    var ids: [CleanupRule: CleanupRecord.ID] = [:]
+    for rule in CleanupRule.allCases where order.findings[rule] != nil { ids[rule] = makeID() }
+    self.ids = ids
+    entry = records.last?.id
+  }
+
+  /// Goes by what runs now. What did not exit in time can still do so.
+  ///
+  /// - Parameter others: What another Cleanup is ending right now.
+  /// - Returns: Whether more has exited, so that there is more to tell and to write down.
+  @discardableResult
+  public mutating func follow(
+    _ snapshot: Snapshot, besides others: Set<ProcessRecord.Key> = []
+  ) -> Bool {
+    guard let still = snapshot.stillRunning, exits.follow(still, besides: others)
+    else { return false }
+    entry = entry ?? records.last?.id
+    return true
+  }
+
+  /// One for each rule that has found something, in the order the rules have.
+  private var parts: [Part] {
+    CleanupRule.allCases.filter { ids[$0] != nil }.map { rule in
+      var part = Part(rule: rule)
+      for one in found where one.rule == rule {
+        let gone = one.own.filter { exits.exited.contains($0.key) }
+        let isGone =
+          one.members.isDisjoint(with: exits.running) && one.members.isDisjoint(with: leftAlone)
+        part.ended += gone
+        if !gone.isEmpty {
+          if isGone { part.things += 1 } else { part.isWhole = false }
+        }
+        part.outcome.ended += gone.count
+        part.outcome.survived += one.own.count { exits.running.contains($0.key) }
+        part.outcome.refused += one.own.count { leftAlone.contains($0.key) }
+      }
+      return part
+    }
   }
 
   // MARK: Writing it down
 
   /// The entries for the journal, one for each rule that has ended something. The memory in use on
   /// the Mac is not measured for them.
-  ///
-  /// - Parameters:
-  ///   - date: When it was over.
-  ///   - makeID: Gives each of them its identifier.
-  public func records(at date: Date, id makeID: () -> CleanupRecord.ID) -> [CleanupRecord] {
-    parts.filter { !$0.ended.isEmpty }.map { part in
-      CleanupRecord(
-        id: makeID(), at: date, cause: .rule(part.rule), things: part.things,
-        ended: part.ended, outcome: part.outcome, usedBefore: nil, usedAfter: nil)
+  public var records: [CleanupRecord] {
+    parts.compactMap { part in
+      guard !part.ended.isEmpty, let id = ids[part.rule] else { return nil }
+      return CleanupRecord(
+        id: id, at: endedAt, cause: .rule(part.rule), things: part.things, ended: part.ended,
+        outcome: part.outcome, usedBefore: nil, usedAfter: nil)
     }
   }
 
@@ -83,6 +126,7 @@ public struct CleanupOrderReport: Sendable, Equatable {
 
   /// What has ended and what has not, for all the rules together. Nil when nothing has ended.
   public var text: String? {
+    let parts = parts
     let outcome = parts.reduce(
       into: CleanupRequest.Outcome(ended: 0, endedByForce: 0, survived: 0, refused: 0)
     ) { all, part in

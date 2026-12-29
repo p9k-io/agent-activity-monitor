@@ -88,6 +88,24 @@ extension VerdictRulesTests {
         $0.kept = keeping(left)
       }),
     Case(
+      "what something that a person keeps has started anew", .yourCall,
+      "You chose to keep npm, which started it.", of: 302, in: KeptTests.restarted),
+    Case(
+      "one with several above it that a person keeps", .yourCall,
+      "You chose to keep npm, which started it.", of: 301,
+      in: KeptTests.restarted.with {
+        let shell = ProcessRecord.make(90, path: "/bin/zsh")
+        $0.processes.append(shell)
+        $0.parents = [200: 90]
+        $0.kept.insert(KeptTests.mark(shell, "zsh"), at: 0)
+      }),
+    Case(
+      "one that a person keeps, and what has started it as well", .yourCall,
+      "You chose to keep it.", of: 302,
+      in: KeptTests.restarted.with {
+        $0.kept.append(KeptTests.mark(KeptTests.vite(301), "vite"))
+      }),
+    Case(
       "a leftover that still works and that a person keeps", .yourCall, "You chose to keep it.",
       in: leftOneStillWorking.with { $0.kept = keeping(left) }),
     Case(

@@ -57,8 +57,8 @@ extension Store {
 // MARK: What is over
 
 extension Store {
-  /// Drops what the journal says about the time before `cutoff`, and from what a person keeps
-  /// everything that has ended.
+  /// Drops what the journal says about the time before `cutoff`, and everything that has ended from
+  /// what a person keeps and from what did not exit.
   ///
   /// - Parameter running: Everything that runs. When it is empty the system has not told, and
   ///   nothing is taken for ended.
@@ -66,7 +66,45 @@ extension Store {
     try locked { database in
       try database.run("DELETE FROM cleanups WHERE at < ?", .date(cutoff))
     }
-    if !running.isEmpty { try removeKept { !running.contains($0) } }
+    guard !running.isEmpty else { return }
+    try removeKept { !running.contains($0) }
+    try changeLeft { $0.formIntersection(running) }
+  }
+}
+
+// MARK: What did not exit
+
+extension Store {
+  private static let leftKey = "left_to_person"
+
+  /// What has gone on although a Cleanup rule had asked it to exit, so that only a person can decide
+  /// about it. Some of it may have ended since. It throws when that cannot be read, so that nobody
+  /// takes it for nothing.
+  func leftToPerson() throws -> Set<ProcessRecord.Key> {
+    try locked { try leftToPerson(in: $0) }
+  }
+
+  /// Adds to it what did not exit this time.
+  func leaveToPerson(_ processes: Set<ProcessRecord.Key>) throws {
+    try changeLeft { $0.formUnion(processes) }
+  }
+
+  private func changeLeft(_ work: (inout Set<ProcessRecord.Key>) -> Void) throws {
+    try locked { database in
+      try database.transaction(.writing) {
+        let before = try leftToPerson(in: database)
+        var left = before
+        work(&left)
+        guard left != before else { return }
+        try setMeta(Self.leftKey, left.isEmpty ? nil : .json(left), in: database)
+      }
+    }
+  }
+
+  private func leftToPerson(in database: Database) throws -> Set<ProcessRecord.Key> {
+    try meta(Self.leftKey, in: database).flatMap {
+      try? JSONDecoder().decode(Set<ProcessRecord.Key>.self, from: Data($0.utf8))
+    } ?? []
   }
 }
 
@@ -87,7 +125,8 @@ extension Store {
     return kept.filter { running.contains($0.key) }
   }
 
-  /// Keeps some processes for as long as they run.
+  /// Keeps some processes for as long as they run. What is kept already belongs to these from now
+  /// on, so that a person gives all of it back at once.
   public func keep(_ processes: [Kept]) throws {
     try locked { database in
       try database.transaction(.writing) {
@@ -95,7 +134,7 @@ extension Store {
           try database.run(
             """
             INSERT INTO kept (pid, started_at, name, since) VALUES (?, ?, ?, ?)
-            ON CONFLICT (pid, started_at) DO NOTHING
+            ON CONFLICT (pid, started_at) DO UPDATE SET since = excluded.since
             """,
             .integer(Int64(kept.key.pid)), .date(kept.key.startedAt), .text(kept.name),
             .date(kept.since))

@@ -43,7 +43,8 @@ struct CleanupOrderReportTests {
   ]
   static let oneServer = finding(.idleDevServers, 300)
 
-  /// What is told after everything the rules have found was asked to exit.
+  /// What is told after everything the rules have found was asked to exit. The entries of the
+  /// journal are called c1 and c2.
   ///
   /// - Parameters:
   ///   - staying: What did not exit.
@@ -60,6 +61,7 @@ struct CleanupOrderReportTests {
     }
     // A rule waits for ten minutes after it was switched on.
     let order = try #require(mac.rest(minutes: 11).order)
+    var count = 0
     return CleanupOrderReport(
       of: order, in: Reading.of(mac.processes).tree,
       planner: CleanupPlanner(ownUser: 501, protected: []),
@@ -69,7 +71,11 @@ struct CleanupOrderReportTests {
       survived: order.targets.map(\.key).filter { staying.contains($0.pid) },
       refused: order.targets.compactMap { target in
         refused[target.pid].map { CleanupPlan.Refusal(process: target.key, reason: $0) }
-      })
+      }, at: epoch + 3
+    ) {
+      count += 1
+      return "c\(count)"
+    }
   }
 
   // MARK: How long it holds
@@ -132,18 +138,78 @@ struct CleanupOrderReportTests {
       refused: [300: .notAllowedHere, 301: .gone])
 
     #expect(report.text == nil)
-    #expect(report.records(at: epoch) { "c1" }.isEmpty)
+    #expect(report.records.isEmpty)
+    #expect(report.entry == nil)
+  }
+
+  // MARK: What ends a little later
+
+  /// Everybody on that Mac who still runs so many seconds after the rules have asked.
+  static func look(_ running: Int32..., after seconds: TimeInterval = 13) -> Snapshot {
+    Snapshot(
+      takenAt: epoch + seconds,
+      processes: [.make(900, path: "/opt/bin/other")]
+        + (leftovers + server).filter { running.contains($0.pid) })
+  }
+
+  @Test func `what exits a little later is told as well, and belongs into the same entry`() throws {
+    var report = try report(Self.allLeftovers, staying: [202])
+    let before = report.records
+
+    let hasMore = report.follow(Self.look(202))
+    #expect(!hasMore)
+    #expect(report.records == before)
+
+    let hasMoreNow = report.follow(Self.look())
+    #expect(hasMoreNow)
+    #expect(
+      report.text == "3 leftovers of ended Sessions are gone: 7 processes. They held 412 MB.")
+    #expect(report.records.map(\.id) == before.map(\.id))
+    #expect(report.records.map(\.at) == before.map(\.at))
+    #expect(report.records.map(\.things) == [3])
+    #expect(report.records.map(\.heldBytes) == [412 * Self.megabyte])
+    #expect(
+      report.records.map(\.outcome) == [.init(ended: 7, endedByForce: 0, survived: 0, refused: 0)])
+  }
+
+  @Test func `when nothing had ended before, there is something to tell now`() throws {
+    var report = try report([Self.finding(.leftovers, 210)], staying: [210, 211])
+
+    report.follow(Self.look(210))
+    #expect(report.text == "1 exited, 1 still running.")
+    #expect(report.records.map(\.id) == ["c1"])
+
+    report.follow(Self.look())
+    #expect(report.text == "1 leftover of an ended Session is gone: 2 processes. It held 70 MB.")
+    #expect(report.records.map(\.outcome.ended) == [2])
+  }
+
+  /// macOS replaces a message by the next one that leads to the same entry.
+  @Test func `the next message leads where the first one did, whatever has ended since`() throws {
+    var report = try report(
+      [Self.finding(.leftovers, 210), Self.oneServer], staying: [300, 301])
+    #expect(report.entry == "c1")
+
+    report.follow(Self.look())
+
+    #expect(report.records.map(\.id) == ["c1", "c2"])
+    #expect(report.entry == "c1")
+  }
+
+  @Test func `a look that lists nobody says nothing about who has exited`() throws {
+    let before = try report(Self.allLeftovers, staying: [202])
+    var report = before
+
+    let hasMore = report.follow(Snapshot(takenAt: epoch + 13, processes: []))
+
+    #expect(!hasMore)
+    #expect(report == before)
   }
 
   // MARK: What goes into the journal
 
   @Test func `each rule has an entry of its own`() throws {
-    var count = 0
-    let entries = try report(Self.allLeftovers + [Self.oneServer], staying: [211])
-      .records(at: epoch + 3) {
-        count += 1
-        return "c\(count)"
-      }
+    let entries = try report(Self.allLeftovers + [Self.oneServer], staying: [211]).records
 
     #expect(entries.map(\.id) == ["c1", "c2"])
     #expect(entries.map(\.cause) == [.rule(.leftovers), .rule(.idleDevServers)])
@@ -171,7 +237,7 @@ struct CleanupOrderReportTests {
       report.text
         == "1 leftover of an ended Session and 1 dev server are gone: 3 processes. "
         + "They held 330 MB.")
-    let entries = report.records(at: epoch) { "c1" }
+    let entries = report.records
     #expect(entries.map(\.things) == [1, 1])
     #expect(entries.map(\.outcome.ended) == [1, 2])
     #expect(entries.map(\.heldBytes) == [300 * Self.megabyte, 30 * Self.megabyte])
@@ -179,7 +245,7 @@ struct CleanupOrderReportTests {
     // What has started it is not gone for as long as it runs.
     let staying = try self.report(both, staying: [201])
     #expect(staying.text == "2 exited, 1 still running.")
-    #expect(staying.records(at: epoch) { "c1" }.map(\.things) == [0, 0])
+    #expect(staying.records.map(\.things) == [0, 0])
   }
 
   @Test func `one that both rules have found is one thing`() throws {
@@ -189,6 +255,6 @@ struct CleanupOrderReportTests {
 
     #expect(
       report.text == "1 leftover of an ended Session is gone: 3 processes. It held 330 MB.")
-    #expect(report.records(at: epoch) { "c1" }.map(\.cause) == [.rule(.leftovers)])
+    #expect(report.records.map(\.cause) == [.rule(.leftovers)])
   }
 }

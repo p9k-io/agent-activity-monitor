@@ -210,12 +210,19 @@ struct ProposalCautions {
   // MARK: What it holds
 
   /// What a person has chosen to keep, by itself or together with the rest of what was found with
-  /// it.
+  /// it, and whatever has started something that ends. That may not go on without it.
   private var kept: [Caution] {
-    let kept = judged.kept(with: ending).union(ending.map(\.key)).intersection(look.kept)
+    let starters = ending.flatMap { look.kept.marks(above: $0.pid) }
+      .filter { !pids.contains($0.key.pid) }
+    let kept = judged.kept(with: ending).union(ending.map(\.key)).subtracting(starters.map(\.key))
     return look.facts.kept.filter { kept.contains($0.key) }.map {
       Caution(key: "kept:\($0.name)", text: "You chose to keep \($0.name).")
     }
+      + starters.map {
+        Caution(
+          key: "keptAbove:\($0.name)",
+          text: "You chose to keep \($0.name). It started this and may end with it.")
+      }
   }
 
   private var pages: [Caution] {
@@ -338,11 +345,19 @@ struct ProposalCautions {
     let closing = Set(sessions.closing.map(\.id))
     return claimed.flatMap(\.members).filter { process in
       !told.contains(process.key) && !judged.canGo(process.pid, endingWith: pids)
+        && !isPartOfKept(process)
         && look.place(of: process)?.session.map { closing.contains($0.id) } != true
     }.map { process in
       let name = look.names.program(of: process).name
       return Caution(key: "alsoEnds:\(name)", text: "\(name) runs in it and ends too.")
     }
+  }
+
+  /// Whether something Stale runs in what a person has chosen to keep and what ends as well. It is a
+  /// part of that, and that they keep it is told already.
+  private func isPartOfKept(_ process: ProcessRecord) -> Bool {
+    judged.isStale(process)
+      && look.kept.marks(above: process.pid).contains { pids.contains($0.key.pid) }
   }
 
   /// Whoever points at one process of a finding means whatever was found with it.

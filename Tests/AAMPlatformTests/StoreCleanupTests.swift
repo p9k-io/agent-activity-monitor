@@ -4,7 +4,7 @@ import Testing
 
 @testable import AAMPlatform
 
-/// The journal of Cleanups, and what a person has chosen to keep.
+/// The journal of Cleanups, what a person has chosen to keep, and what a rule has asked in vain.
 struct StoreCleanupTests {
   static let day: TimeInterval = 24 * 3600
 
@@ -140,6 +140,21 @@ struct StoreCleanupTests {
     #expect(Set(try store.kept().map(\.key.pid)) == [201, 300])
   }
 
+  /// The server was kept by itself, and later with whatever has started it. One click gives all of
+  /// that back.
+  @Test func `what is kept once more goes with what it was kept with last`() throws {
+    let store = try Store(url: url)
+    func kept(_ pid: Int32, _ name: String, at seconds: TimeInterval) -> Kept {
+      Kept(key: Self.kept(pid).key, name: name, since: epoch + seconds)
+    }
+    try store.keep([kept(201, "vite", at: 10)])
+
+    let all = [kept(200, "npm", at: 90), kept(201, "vite", at: 90)]
+    try store.keep(all)
+
+    #expect(Set(try store.kept()) == Set(all))
+  }
+
   @Test func `what has ended is not kept any longer`() throws {
     let store = try Store(url: url)
     try store.keep([Self.kept(200), Self.kept(201), Self.kept(202)])
@@ -184,5 +199,48 @@ struct StoreCleanupTests {
     try change("DROP TABLE kept")
 
     #expect(throws: StoreError.self) { try store.kept() }
+  }
+
+  // MARK: What did not exit
+
+  @Test func `what did not exit is written down until it has ended`() throws {
+    let store = try Store(url: url)
+    let keys = [Self.kept(200), Self.kept(201), Self.kept(202)].map(\.key)
+    #expect(try store.leftToPerson() == [])
+
+    try store.leaveToPerson([keys[0]])
+    try store.leaveToPerson([keys[1], keys[2]])
+    #expect(try Store(url: url).leftToPerson() == Set(keys))
+
+    // Another process has got the number of the last one.
+    try store.pruneCleanup(
+      before: epoch, running: [keys[0], Self.kept(202, startedAfter: 90).key])
+    #expect(try store.leftToPerson() == [keys[0]])
+
+    // The system could not list them.
+    try store.pruneCleanup(before: epoch, running: [])
+    #expect(try store.leftToPerson() == [keys[0]])
+  }
+
+  /// Nothing else about them, so there is nothing in there that nobody may read.
+  @Test func `only the number and the start of what did not exit are written down`() throws {
+    let store = try Store(url: url)
+    try store.leaveToPerson([.init(pid: 200, startedAt: Date(timeIntervalSinceReferenceDate: 5))])
+
+    let written = try Database(url: url)
+      .rows("SELECT value FROM meta WHERE key = 'left_to_person'") { $0.text(0) }
+
+    #expect(
+      written == [#"[{"pid":200,"startedAt":5}]"#]
+        || written == [#"[{"startedAt":5,"pid":200}]"#])
+  }
+
+  /// A rule must not ask again because of that.
+  @Test func `that nobody has stayed is not the same as that nobody can tell`() throws {
+    let store = try Store(url: url)
+
+    try change("ALTER TABLE meta RENAME TO lost")
+
+    #expect(throws: StoreError.self) { try store.leftToPerson() }
   }
 }

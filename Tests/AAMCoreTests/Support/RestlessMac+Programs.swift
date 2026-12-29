@@ -43,7 +43,7 @@ extension RestlessMac {
   private static let ordinary: [Program] = [
     shell, script, worker, devServer,
     Program(path: "/opt/bin/bun", arguments: ["bun", "jobs/sync.ts"]),
-    Program(path: node, arguments: ["node", "jobs/queue.mjs"], offer: .port),
+    Program(path: node, arguments: ["node", "jobs/orders.mjs"], offer: .port),
     Program(path: "/opt/bin/agentd", offer: .unixSocket),
     Program(
       path: "/Users/me/Library/Caches/ms-playwright/chromium-1/chrome-mac/Chromium.app/Contents"
@@ -59,6 +59,8 @@ extension RestlessMac {
     Program(path: "/opt/bin/postgres", taboo: .kind, offer: .port),
     Program(path: "/opt/bin/redis-server", taboo: .kind, offer: .port),
     Program(path: "/opt/bin/nats-server", taboo: .kind, offer: .port),
+    // Only called like one that keeps messages.
+    Program(path: node, arguments: ["node", "jobs/queue.mjs"], taboo: .kind, offer: .port),
     Program(path: "/opt/bin/docker", arguments: ["docker", "run"], taboo: .kind),
     Program(path: "/opt/bin/vfkit", taboo: .kind),
     Program(

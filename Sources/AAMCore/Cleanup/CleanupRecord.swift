@@ -60,6 +60,15 @@ public struct CleanupRecord: Sendable, Equatable, Identifiable, Codable {
   }
 }
 
+extension [CleanupRecord] {
+  /// Writes a Cleanup into a journal, which has the latest first. When it is there already there is
+  /// more to say about it, and only that is kept.
+  public mutating func write(_ record: CleanupRecord) {
+    removeAll { $0.id == record.id }
+    insert(record, at: firstIndex { $0.at <= record.at } ?? endIndex)
+  }
+}
+
 /// Written as one word: `person`, `rule:leftovers`, `request:1a2b3c4d`.
 extension CleanupRecord.Cause: RawRepresentable, Codable {
   public init?(rawValue: String) {
