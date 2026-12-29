@@ -64,11 +64,22 @@ if [ -n "$launchd" ]; then
   failed=1
 fi
 
-# A comment may name them: this app tells what others use the network for.
+# What can open a connection: what the system offers for it by name, a plain socket, which cannot be
+# made without its type, a tool that does it, and anything that reads from an address, which has to
+# be made from text first. One place makes such addresses, for the browser and for System Settings.
+# A comment may name them all: this app tells what others use the network for.
+offers='(^|[^[:alnum:]_])(URLSession|NSURLConnection|URLRequest|URLDownload|NW[A-Z][A-Za-z]+|NetService|CFSocket|CFHTTP[A-Z]|CFNetwork|CFStreamCreatePair|CFReadStreamCreateFor|getStreamsToHost|getaddrinfo|gethostby|WKWebView|WebView|AsyncImage|MCSession)'
+modules='import[[:space:]]+((struct|class|enum|protocol|func|var|let|typealias)[[:space:]]+)?(Network|CFNetwork|NetworkExtension|WebKit|MultipeerConnectivity)([^[:alnum:]_]|$)'
+sockets='(^|[^[:alnum:]_])SOCK_(STREAM|DGRAM|RAW)'
+tools='"/usr/bin/(curl|nscurl|nc|ssh|scp|sftp|rsync)"'
+addresses='(^|[^[:alnum:]_])(NS)?URL(Components)?\((string|dataRepresentation):'
+elsewhere='^App/Sources/Elsewhere\.swift:[0-9]+:[[:space:]]*if let address = URL\(string: page \+ app\) \{ NSWorkspace\.shared\.open\(address\) \}$'
+host='^Sources/AAMPlatform/Harnesses/OpenCodeCommand\.swift:[0-9]+:[[:space:]]*let host = URLComponents\(string: address\)\?\.host\?'
 network=$(
-  grep -rnE '(^|[^[:alnum:]_])(URLSession|NWConnection|CFSocket|getaddrinfo)|import[[:space:]]+((struct|class|enum|protocol|func|var|let|typealias)[[:space:]]+)?Network([^[:alnum:]_]|$)' \
+  grep -rnE -e "$offers" -e "$modules" -e "$sockets" -e "$tools" -e "$addresses" \
     Sources App/Sources \
-    | grep -vE -e '^Sources/AAMUpdates/' -e '^[^:]+:[0-9]+:[[:space:]]*//' || true
+    | grep -vE -e '^Sources/AAMUpdates/' -e '^[^:]+:[0-9]+:[[:space:]]*//' \
+      -e "$elsewhere" -e "$host" || true
 )
 if [ -n "$network" ]; then
   echo "Only Sources/AAMUpdates may use the network:"

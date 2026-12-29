@@ -98,27 +98,22 @@ struct CommandLineTests: CommandLineSuite {
     #expect(report["activityObserved"] is Bool)
   }
 
+  /// That the defaults hold until a person chooses is in `SharedThresholdsTests`: on a busy Mac
+  /// every start of the command takes more than a second.
   @Test func `what is Stale goes by the thresholds that were chosen in the app`() throws {
     let session = try startSession(idleSince: Date() - 7200)
     defer { stop(session) }
-    let call =
-      #"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_stale","arguments":{}}}"#
-    /// Whether the command and the tool for agents each list the Session as idle.
-    func isListed() throws -> [Bool] {
-      let rows = try #require(try json("stale", "--json")["findings"] as? [[String: Any]])
-      let tool = try toolResult(try #require(converse([call]).first))["findings"]?.array ?? []
-      let expected = "claude-code:\(StartedSession.identifier)"
-      return [
-        rows.contains { $0["session"] as? String == expected },
-        tool.contains { $0["session"] == .string(expected) },
-      ]
-    }
-
-    // Nobody has chosen anything, and a day is what a Session has by default.
-    #expect(try isListed() == [false, false])
+    let expected = "claude-code:\(StartedSession.identifier)"
+    // By default a Session has a day.
     try Store(url: store).save(StaleThresholds(idleSession: .seconds(3600)))
 
-    #expect(try isListed() == [true, true])
+    let rows = try #require(try json("stale", "--json")["findings"] as? [[String: Any]])
+    let call =
+      #"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_stale","arguments":{}}}"#
+    let tool = try toolResult(try #require(converse([call]).first))["findings"]?.array ?? []
+
+    #expect(rows.contains { $0["session"] as? String == expected })
+    #expect(tool.contains { $0["session"] == .string(expected) })
   }
 
   @Test func `the human-readable Session list starts with its header`() throws {
