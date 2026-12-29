@@ -308,7 +308,7 @@ struct SamplerDetailTests {
     _ = await sampler.tick([.sockets, .foreignPorts])
     await sampler.settle()
 
-    #expect(sockets.foreignQuestions == [[100]])
+    #expect(sockets.foreignQuestions == [[]])
   }
 
   /// As with `ssh -f -N -L 5432:…`: 200 has opened the port, handed it to 201 and ended. macOS goes

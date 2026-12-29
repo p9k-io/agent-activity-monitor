@@ -50,9 +50,10 @@ public struct PortList: Sendable, Equatable {
     let holders = Dictionary(
       profiles.map { ($0.process.pid, $0) }, uniquingKeysWith: { first, _ in first })
     func port(
-      _ port: UInt16, _ reach: Reach, of pid: Int32, called name: String, clients: Int?
+      _ port: UInt16, _ reach: Reach, of pid: Int32, called name: String, clients: Int?,
+      foreign: ForeignListener? = nil
     ) -> TakenPort {
-      let holder = holders[pid]
+      let holder = holders[pid].flatMap { foreign?.matches($0.id) == false ? nil : $0 }
       return TakenPort(
         port: port, reach: reach, pid: pid, program: holder?.program.label ?? name,
         holder: holder, clients: clients)
@@ -68,7 +69,7 @@ public struct PortList: Sendable, Equatable {
       .filter { listener in
         !own.contains { $0.port == listener.port && $0.pid == listener.pid }
       }
-      .map { port($0.port, $0.reach, of: $0.pid, called: $0.name, clients: nil) }
+      .map { port($0.port, $0.reach, of: $0.pid, called: $0.name, clients: nil, foreign: $0) }
     taken = (own + others).sorted { ($0.port, $0.pid) < ($1.port, $1.pid) }
     foreign =
       if facts.isReadingForeign {

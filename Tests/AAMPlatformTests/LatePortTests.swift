@@ -5,6 +5,45 @@ import Testing
 @testable import AAMPlatform
 
 struct LatePortTests {
+  private struct Inherited: SocketSource {
+    func table(of pids: [Int32]) -> SocketTable {
+      SocketTable(listeners: [Listener(pid: 201, port: 5101, reach: .thisMac)])
+    }
+
+    func foreignListeners(besides pids: Set<Int32>) -> [ForeignListener]? {
+      SystemSockets.identify(
+        [
+          ForeignListener(pid: 201, name: "starter", port: 5100, reach: .network),
+          ForeignListener(pid: 201, name: "node", port: 5101, reach: .thisMac),
+        ], besides: pids
+      ) { _ in 501 }
+    }
+  }
+
+  @Test func `an inherited port stays taken without leading to whoever got the opener's PID`()
+    async throws
+  {
+    let node = ProcessRecord.make(201, path: "/opt/bin/node")
+    let sampler = SamplerDetailTests().sampler(
+      [(0, [node]), (3, [node]), (30, [node]), (33, [node])], sockets: Inherited())
+    let shown: SampleDetail = [.profiles, .sockets, .foreignPorts]
+    for _ in 0..<2 {
+      _ = await sampler.tick(shown)
+      await sampler.settle()
+      let sample = await sampler.tick(shown)
+      let list = PortList(facts: sample.facts, profiles: sample.profiles)
+      #expect(list.taken.map(\.port) == [5100, 5101])
+      #expect(sample.profiles.first?.ports.map(\.port) == [5101])
+      let listing = PortListing(
+        of: list, searching: ":5100", sortedBy: PortOrder(by: .port), ownUser: 501,
+        now: sample.takenAt)
+      let row = try #require(listing.rows.first)
+      #expect(row.name == "starter")
+      #expect(row.process == nil)
+      #expect(row.ending == .notOffered)
+    }
+  }
+
   private struct Servers: SocketSource {
     let answer = DispatchSemaphore(value: 0)
     let opener: Int32

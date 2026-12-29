@@ -48,6 +48,19 @@ public struct ForeignListener: Sendable, Equatable {
   /// A hint for the next look, separate from the listener reported by nettop.
   package var userAtReading: UInt32?
 
+  /// nettop keeps naming the opener after it hands the socket on. Its PID alone must
+  /// never lead to a process that started later.
+  package enum Opener: Sendable, Equatable {
+    case unchecked
+    case found(ProcessRecord.Key)
+    case missing
+  }
+  package var opener: Opener = .unchecked
+
+  func matches(_ key: ProcessRecord.Key) -> Bool {
+    opener == .unchecked || opener == .found(key)
+  }
+
   public static func == (lhs: Self, rhs: Self) -> Bool {
     lhs.pid == rhs.pid && lhs.name == rhs.name && lhs.port == rhs.port && lhs.reach == rhs.reach
   }
@@ -77,7 +90,7 @@ extension [ForeignListener] {
   ///   - isFound: Whether it found the process with that identifier.
   public func stillHeld(besides own: [Listener], isFound: (Int32) -> Bool) -> Self {
     filter { listener in
-      isFound(listener.pid)
+      (listener.opener != .missing && isFound(listener.pid))
         || !own.contains { $0.port == listener.port && $0.reach >= listener.reach }
     }
   }

@@ -81,10 +81,19 @@ public actor Sampler {
   private var foreign: [ForeignListener]?
   /// A server can start and end while nettop runs. Remember the ports seen in the meantime
   /// and who else could have held them, including processes whose sockets were unreadable.
-  private struct PendingPorts {
+  struct PendingPorts {
+    private let initial: [Int32: ProcessRecord.Key]
+    private let readable: Set<Int32>
     var own: Set<Int32> = []
     var others: Set<Int32> = []
     var covered: [UInt16: Reach] = [:]
+
+    init(_ snapshot: Snapshot, sockets: SocketTable?, user: UInt32) {
+      initial = Dictionary(
+        snapshot.processes.map { ($0.pid, $0.key) }, uniquingKeysWith: { a, _ in a })
+      readable = sockets == nil ? [] : snapshot.pids(of: user, toldBy: sockets)
+      record(snapshot, sockets: sockets, user: user)
+    }
 
     mutating func record(_ snapshot: Snapshot, sockets: SocketTable?, user: UInt32) {
       for process in snapshot.processes {
@@ -99,11 +108,32 @@ public actor Sampler {
       }
     }
 
-    func excludes(_ listener: ForeignListener, user: UInt32) -> Bool {
-      if others.contains(listener.pid) { return false }
-      if let owner = listener.userAtReading { return owner == user }
-      if own.contains(listener.pid) { return true }
-      return covered[listener.port].map { $0 >= listener.reach } ?? false
+    func resolve(_ listener: ForeignListener, in tree: ProcessTree, user: UInt32)
+      -> ForeignListener?
+    {
+      let pid = listener.pid
+      let process = tree.process(pid)
+      let seen = covered[listener.port].map { $0 >= listener.reach } ?? false
+      var result = listener
+      result.opener = .missing
+      if readable.contains(pid) {
+        // A process present throughout the reading whose sockets never included this
+        // listener may have the old opener's number. Keep the port without a profile.
+        guard !seen, let process, process.key == initial[pid] else { return nil }
+      } else if others.contains(pid) {
+        guard !own.contains(pid) else { return nil }
+        if let process, process.key == initial[pid], process.userID != user,
+          process.name == listener.name,
+          listener.userAtReading == nil || listener.userAtReading == process.userID
+        {
+          result.opener = .found(process.key)
+        }
+      } else if let owner = listener.userAtReading {
+        if owner == user { return nil }
+      } else if own.contains(pid) || seen {
+        return nil
+      }
+      return result
     }
   }
   private var pendingPorts: PendingPorts?
@@ -223,7 +253,9 @@ public actor Sampler {
 
     pendingPorts?.record(snapshot, sockets: facts.sockets, user: ownUser)
     if errands[.foreignPorts] == nil, let pendingPorts {
-      foreign?.removeAll { pendingPorts.excludes($0, user: ownUser) }
+      foreign = foreign?.compactMap {
+        pendingPorts.resolve($0, in: observation.tree, user: ownUser)
+      }
       self.pendingPorts = nil
     }
     forgetWhoHandedOnTheirPort(in: snapshot, sockets: facts.sockets)
@@ -231,7 +263,7 @@ public actor Sampler {
     if foreignIsWanted {
       // Whoever held a port hours ago may have ended, and a process of the user have the number.
       let own = snapshot.pids(of: ownUser, toldBy: facts.sockets)
-      foreign?.removeAll { own.contains($0.pid) }
+      foreign?.removeAll { $0.opener != .missing && own.contains($0.pid) }
       facts.foreign = foreign
       facts.isReadingForeign = !foreignIsAnswered
     } else {
@@ -308,9 +340,8 @@ public actor Sampler {
       errands[.foreignPorts] == nil
     {
       let sockets = sample.facts.sockets
-      let own = snapshot.pids(of: ownUser, toldBy: sockets)
-      pendingPorts = PendingPorts()
-      pendingPorts?.record(snapshot, sockets: sockets, user: ownUser)
+      let own = sockets == nil ? Set(snapshot.pids(of: ownUser)) : []
+      pendingPorts = PendingPorts(snapshot, sockets: sockets, user: ownUser)
       start(.foreignPorts) { await $0.readForeignPorts(besides: own) }
     }
     // Those of background items come first, because there is hardly ever any.

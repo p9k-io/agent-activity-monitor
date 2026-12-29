@@ -150,8 +150,11 @@ public struct Monitor: Sendable {
 
     let snapshot = after.observation.snapshot
     if detail.contains(.foreignPorts) {
-      facts.foreign = sockets?.foreignListeners(
-        besides: snapshot.pids(of: ownUser, toldBy: facts.sockets))
+      let reading = Sampler.PendingPorts(snapshot, sockets: facts.sockets, user: ownUser)
+      let own = facts.sockets == nil ? Set(snapshot.pids(of: ownUser)) : []
+      facts.foreign = sockets?.foreignListeners(besides: own)?.compactMap {
+        reading.resolve($0, in: after.observation.tree, user: ownUser)
+      }
     }
     let asked = snapshot.processes.first { $0.pid == pid }
     if detail.contains(.signatures), let signatures {

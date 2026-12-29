@@ -62,6 +62,26 @@ struct PortsReportTests {
     try JSONDecoder().decode(JSONValue.self, from: Data(jsonText(value).utf8))
   }
 
+  @Test func `the opener's old PID does not give a different server its inherited port`() throws {
+    let answer = report(
+      port: 5432, foreign: [ForeignListener(pid: 101, name: "starter", port: 5432, reach: .network)]
+    )
+    #expect(answer.exitCode == 0)
+    let row = try #require(answer.ports.first)
+    #expect(row.program == "starter")
+    #expect(row.belongsTo == nil)
+    #expect(row.idleSince == nil)
+
+    let sockets = DeclaredSockets(
+      foreign: [ForeignListener(pid: 101, name: "starter", port: 5432, reach: .network)])
+    let monitor = monitor(sockets)
+    let tool = try #require(MCPTools.tools { monitor }.first { $0.name == "list_ports" })
+    let json = try tool.call(.object(["port": .integer(5432)]))
+    let result = try JSONDecoder().decode(JSONValue.self, from: Data(json.utf8))
+    #expect(result["ports"]?.array?.first?["program"] == .string("starter"))
+    #expect(result["ports"]?.array?.first?["belongsTo"] == nil)
+  }
+
   @Test func `every port tells its holder, whose that is and who can reach it`() throws {
     let report = try json(report())
 
@@ -135,7 +155,7 @@ struct PortsReportTests {
 
     let report = PortsReport(port: 3000, in: monitor(sockets), over: 0)
 
-    #expect(sockets.foreignQuestions == [[100]])
+    #expect(sockets.foreignQuestions == [[]])
     #expect(report.exitCode == 0)
   }
 }

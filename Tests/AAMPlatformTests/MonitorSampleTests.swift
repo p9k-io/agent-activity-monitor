@@ -120,7 +120,8 @@ struct MonitorSampleTests {
             "/usr/libexec/exampled": signature,
           ], keepAwake: [101], mayRunMachines: [101]))
     #expect(sockets.tables == [[100, 101]])
-    #expect(sockets.foreignQuestions == [[100, 101]])
+    // Even a readable process can have the number of an earlier opener.
+    #expect(sockets.foreignQuestions == [[]])
     #expect(sample.profiles.map(\.process.pid) == [100, 101, 300])
     #expect(sample.profiles.map(\.ports.count) == [0, 1, 1])
     #expect(sample.profiles[1].usage.cpuPercent == 50)

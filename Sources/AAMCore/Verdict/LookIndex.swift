@@ -255,7 +255,9 @@ final class LookIndex {
           clients: facts.sockets?.clients(of: listener)))
     }
     for listener in facts.foreign ?? [] {
-      guard let process = tree.process(listener.pid) else { continue }
+      guard let process = tree.process(listener.pid), listener.matches(process.key) else {
+        continue
+      }
       ports[listener.pid, default: []].append(
         PortUse(process: process, port: listener.port, reach: listener.reach, clients: nil))
     }
