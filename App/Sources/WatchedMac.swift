@@ -22,6 +22,7 @@ struct WatchedMac {
   /// Where it is kept what a person has chosen.
   let defaults: UserDefaults
   let loginItem: LoginItem
+  let elsewhere: Elsewhere
   /// What time it is there.
   let now: () -> Date
   let thermalState: () -> ProcessInfo.ThermalState
@@ -66,7 +67,7 @@ extension WatchedMac {
       history: HistoryModel(
         source: store,
         mac: MachineSize(cores: process.processorCount, memory: process.physicalMemory)),
-      defaults: .app, loginItem: .system, now: { Date() },
+      defaults: .app, loginItem: .system, elsewhere: .system, now: { Date() },
       thermalState: { process.thermalState }, show: bringToFront,
       showApplication: bringToFront)
   }

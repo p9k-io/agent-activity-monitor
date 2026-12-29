@@ -19,8 +19,9 @@
           source: scene.storeProblem == nil ? DemoHistory(of: scene) : nil,
           mac: DemoHistory.mac
         ) { DemoHistory.now },
-        defaults: defaults(for: scene), loginItem: loginItem(), now: { parts.mac.now },
-        thermalState: { scene.heat }, show: { _ in }, prepare: { await parts.begin() })
+        defaults: defaults(for: scene), loginItem: loginItem(), elsewhere: elsewhere,
+        now: { parts.mac.now }, thermalState: { scene.heat }, show: { _ in },
+        prepare: { await parts.begin() })
     }
 
     private static func chosenNames() -> Set<DemoData.Name> {
@@ -59,6 +60,12 @@
       settings.save(to: defaults)
       return defaults
     }
+
+    /// Says in the terminal what it would open, because the files are made up.
+    private static let elsewhere = Elsewhere(
+      showInFinder: { DemoTerminal.say("Opens in the Finder: \($0)") },
+      openLoginItems: { DemoTerminal.say("Opens System Settings: Login Items") },
+      openNotificationSettings: { DemoTerminal.say("Opens System Settings: Notifications") })
 
     /// A switch that does nothing.
     private static func loginItem() -> LoginItem {
