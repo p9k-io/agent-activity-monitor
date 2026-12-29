@@ -72,8 +72,8 @@ fi
 offers='(^|[^[:alnum:]_])(URLSession|NSURLConnection|URLRequest|URLDownload|NW[A-Z][A-Za-z]+|NetService|CFSocket|CFHTTP[A-Z]|CFNetwork|CFStreamCreatePair|CFReadStreamCreateFor|getStreamsToHost|getaddrinfo|gethostby|res_n?query|CFHost|DNSService|SCNetwork|WKWebView|WebView|AsyncImage|MCSession)|[aA]llowNetworkAccess'
 modules='import[[:space:]]+((struct|class|enum|protocol|func|var|let|typealias)[[:space:]]+)?(Network|CFNetwork|NetworkExtension|WebKit|MultipeerConnectivity)([^[:alnum:]_]|$)'
 sockets='(^|[^[:alnum:]_])SOCK_(STREAM|DGRAM|RAW)'
-tools='"/usr/bin/(curl|nscurl|nc|ssh|scp|sftp|rsync)"'
-addresses='(^|[^[:alnum:]_])(NS)?URL(Components|\((string|dataRepresentation):|\([^()]*, strategy:)|^[[:space:]]*(string|dataRepresentation):'
+tools='"/usr/bin/(curl|nscurl|nc|ssh|scp|sftp|rsync|dig|host|nslookup|whois)"'
+addresses='(^|[^[:alnum:]_])(NS)?URL(Components|\((string|dataRepresentation):|\([^()]*, strategy:)|(^[[:space:]]*|\.init\()(string|dataRepresentation):'
 elsewhere='^App/Sources/Elsewhere\.swift:[0-9]+:[[:space:]]*if let address = URL\(string: page \+ app\) \{ NSWorkspace\.shared\.open\(address\) \}$'
 host='^Sources/AAMPlatform/Harnesses/OpenCodeCommand\.swift:[0-9]+:[[:space:]]*let host = URLComponents\(string: address\)\?\.host\?'
 network=$(
