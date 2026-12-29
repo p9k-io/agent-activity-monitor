@@ -233,6 +233,8 @@ struct SamplerDetailTests {
       let sample = await sampler.tick(look.detail)
       await sampler.settle()
       #expect(sample.facts.foreign == (look.known ? [listener] : nil), "after \(look.after)")
+      let isToCome = look.detail == shown && !look.known
+      #expect(sample.facts.isReadingForeign == isToCome, "after \(look.after)")
       #expect(sockets.foreignQuestions.count == look.timesAsked, "after \(look.after)")
     }
     #expect(sockets.foreignQuestions.allSatisfy { $0 == [100, 101] })
@@ -249,13 +251,23 @@ struct SamplerDetailTests {
     #expect(sockets.foreignQuestions == [[100]])
   }
 
-  @Test func `ports of others nobody could find out are not taken for free ones`() async {
-    let sampler = sampler(looks(at: 0, 3), sockets: DeclaredSockets(foreign: nil))
+  /// A person waits for an answer that is still to come, and not for one that nobody can give.
+  @Test(arguments: [DeclaredSockets(foreign: nil), nil])
+  func `ports of others nobody could find out are not taken for free ones`(
+    sockets: DeclaredSockets?
+  ) async {
+    let sampler = sampler(looks(at: 0, 3, 30, 33), sockets: sockets)
 
-    _ = await sampler.tick(.foreignPorts)
-    await sampler.settle()
+    var isReading: [Bool] = []
+    for _ in 1...4 {
+      let facts = await sampler.tick(.foreignPorts).facts
+      #expect(facts.foreign == nil)
+      isReading.append(facts.isReadingForeign)
+      await sampler.settle()
+    }
 
-    #expect(await sampler.tick(.foreignPorts).facts.foreign == nil)
+    // The next try does not take back that the last one failed.
+    #expect(isReading == [true, false, false, false])
   }
 
   // MARK: Signatures

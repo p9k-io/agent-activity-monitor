@@ -79,6 +79,8 @@ public actor Sampler {
   private(set) var launch: LaunchState?
   /// The ports of other users, while somebody looks at them.
   private var foreign: [ForeignListener]?
+  /// Whether anybody has answered the question about them, if only that they cannot be read.
+  private var foreignIsAnswered = false
   /// What goes on beside the looks right now.
   private var errands: [Errand: Task<Void, Never>] = [:]
 
@@ -198,9 +200,11 @@ public actor Sampler {
     if !detail.contains(.foreignPorts) {
       // Outdated by the time somebody looks at them again.
       foreign = nil
+      foreignIsAnswered = false
       foreignIsDue = Recurrence(every: .seconds(30))
     }
     facts.foreign = foreign
+    facts.isReadingForeign = detail.contains(.foreignPorts) && !foreignIsAnswered
     facts.launch = launch
     facts.oddities = findOddities(in: observation, index: index)
     let kept = try? store?.kept(in: snapshot)
@@ -267,6 +271,7 @@ public actor Sampler {
   }
 
   private func readForeignPorts(besides own: Set<Int32>) async {
+    defer { foreignIsAnswered = true }
     guard let sockets else { return }
     foreign = await Self.aside { sockets.foreignListeners(besides: own) }
   }

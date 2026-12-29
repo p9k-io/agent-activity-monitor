@@ -7,6 +7,8 @@ public struct MachineFacts: Sendable, Equatable {
   public var sockets: SocketTable?
   /// The ports of other users.
   public var foreign: [ForeignListener]?
+  /// Whether nobody knows them only because they are being read for the first time.
+  public var isReadingForeign: Bool
   /// What launchd runs in the background.
   public var launch: LaunchState?
   /// Who signed the programs, by path, as far as they were read.
@@ -23,14 +25,15 @@ public struct MachineFacts: Sendable, Equatable {
 
   public init(
     inducedLoad: [InducedLoad] = [], sockets: SocketTable? = nil,
-    foreign: [ForeignListener]? = nil, launch: LaunchState? = nil,
-    signatures: [String: CodeSignature] = [:], keepAwake: Set<Int32>? = nil,
-    mayRunMachines: Set<Int32>? = nil, slowed: Set<ProcessRecord.Key> = [], kept: [Kept] = [],
-    oddities: [Oddity] = []
+    foreign: [ForeignListener]? = nil, isReadingForeign: Bool = false,
+    launch: LaunchState? = nil, signatures: [String: CodeSignature] = [:],
+    keepAwake: Set<Int32>? = nil, mayRunMachines: Set<Int32>? = nil,
+    slowed: Set<ProcessRecord.Key> = [], kept: [Kept] = [], oddities: [Oddity] = []
   ) {
     self.inducedLoad = inducedLoad
     self.sockets = sockets
     self.foreign = foreign
+    self.isReadingForeign = isReadingForeign
     self.launch = launch
     self.signatures = signatures
     self.keepAwake = keepAwake
