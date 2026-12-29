@@ -126,17 +126,15 @@ struct OddityListTests {
     let list = Self.list(
       Self.oddity(.unsigned, id: "1", of: process),
       Self.oddity(.newItem, id: "2", item: Items.item()),
+      Self.oddity(.failing, id: "3", item: Items.item()),
       running: [process])
 
     #expect(
-      list.worthLooking.map(\.fineHelp) == [
+      (list.worthLooking + list.failing).map(\.fineHelp) == [
         "It is not listed again until the program changes. Nothing takes this back.",
         "It is not listed again until the background item changes. Nothing takes this back.",
+        "It is not listed again until the background item changes, however its next runs end. "
+          + "Nothing takes this back.",
       ])
-  }
-
-  /// It goes by itself once it works or is switched off.
-  @Test func `nobody can find it fine that an item fails`() {
-    #expect(Self.list(Self.oddity(.failing, item: Items.item())).failing.map(\.fineHelp) == [nil])
   }
 }

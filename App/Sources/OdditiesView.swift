@@ -31,16 +31,14 @@ private struct OddityRow: View {
       if row.oddity.kind == .failing, let command = row.stopCommand {
         CopyCommandButton(command: command)
       }
-      if let help = row.fineHelp {
-        // The help is on what is around the button, so that it shows for a grey one as well.
-        HStack {
-          Button("This Is Fine") { model.dismiss(row.oddity) }
-            .disabled(model.cannotRemember != nil)
-            .accessibilityHint(model.cannotRemember ?? help)
-            .accessibilityIdentifier("oddity.fine")
-        }
-        .help(model.cannotRemember ?? help)
+      // The help is on what is around the button, so that it shows for a grey one as well.
+      HStack {
+        Button("This Is Fine") { model.dismiss(row.oddity) }
+          .disabled(model.cannotRemember != nil)
+          .accessibilityHint(model.cannotRemember ?? row.fineHelp)
+          .accessibilityIdentifier("oddity.fine")
       }
+      .help(model.cannotRemember ?? row.fineHelp)
       if let file = row.file {
         Button("Show in Finder") { model.mac.elsewhere.showInFinder(file) }
           .help(file)

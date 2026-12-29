@@ -62,6 +62,35 @@ struct CodeSignaturesTests {
     #expect(damaged.file != sound.file)
   }
 
+  /// A program looks for the application it belongs to beside itself. Nobody has changed anything
+  /// about one that was copied out of there, and macOS says the same as when somebody has.
+  @Test func `a program copied out of its application looks like one from a changed one`() throws {
+    let application = folder.url.appending(path: "Example.app")
+    let program = try folder.directory("Example.app/Contents/MacOS").appending(path: "example")
+    try FileManager.default.copyItem(at: Helper.url, to: program)
+    let description = ["CFBundleExecutable": "example", "CFBundleIdentifier": "com.example.app"]
+    func describe(_ fields: [String: String]) throws {
+      try PropertyListSerialization.data(fromPropertyList: fields, format: .xml, options: 0)
+        .write(to: application.appending(path: "Contents/Info.plist"))
+    }
+    try describe(description)
+    let sign = Process()
+    sign.executableURL = URL(filePath: "/usr/bin/codesign")
+    sign.arguments = ["--force", "--sign", "-", application.path]
+    sign.standardError = FileHandle.nullDevice
+    try sign.run()
+    sign.waitUntilExit()
+    #expect(signatures.read(program.path).signer == .localOnly)
+    let changed = CodeSigner.invalid(status: errSecCSInfoPlistFailed)
+
+    let copy = folder.url.appending(path: "example")
+    try FileManager.default.copyItem(at: program, to: copy)
+    #expect(signatures.read(copy.path).signer == changed)
+
+    try describe(description.merging(["CFBundleName": "Example"]) { $1 })
+    #expect(CodeSignatures().read(program.path).signer == changed)
+  }
+
   @Test func `a certificate anybody can make tells nothing, whatever name is on it`() throws {
     let file = folder.url.appending(path: "forged")
     try #require(Data(base64Encoded: Self.forged, options: .ignoreUnknownCharacters))

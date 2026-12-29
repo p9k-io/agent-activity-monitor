@@ -14,20 +14,20 @@ struct ItemOddityTests {
 
   static func item(
     _ label: String = label, in folder: String = folder, program: String? = program,
-    script: String? = nil, restart: LaunchItem.Restart = .never, every seconds: Int? = nil,
-    hasSchedule: Bool = false, isApple: Bool = false, isSystemWide: Bool = false,
-    fetches: Bool = false, changedAt: Date? = nil
+    script: String? = nil, others: [String] = [], links: [String: String] = [:],
+    restart: LaunchItem.Restart = .never, every seconds: Int? = nil, hasSchedule: Bool = false,
+    startedBy triggers: Set<LaunchItem.Trigger> = [], isApple: Bool = false,
+    isSystemWide: Bool = false, fetches: Bool = false, changedAt: Date? = nil
   ) -> LaunchItem {
     LaunchItem(
       label: label, file: folder + label + ".plist", program: program, script: script,
-      restart: restart, everySeconds: seconds, hasSchedule: hasSchedule, isApple: isApple,
-      isSystemWide: isSystemWide, fetchesOrDecodes: fetches, stamp: stamp, changedAt: changedAt)
+      otherPrograms: others, links: links, restart: restart, everySeconds: seconds,
+      hasSchedule: hasSchedule, triggers: triggers, isApple: isApple, isSystemWide: isSystemWide,
+      fetchesOrDecodes: fetches, stamp: stamp, changedAt: changedAt)
   }
 
   /// A Mac on which launchd knows these items for a person and has started none of them yet.
-  static func knowing(
-    _ items: LaunchItem..., stamps: [String: FileStamp] = [:]
-  ) -> LaunchState {
+  static func knowing(_ items: LaunchItem..., stamps: [String: FileStamp] = [:]) -> LaunchState {
     LaunchState(
       readAt: Scene.now,
       person: .init(
@@ -70,6 +70,42 @@ struct ItemOddityTests {
       Self.knowing(Self.item(program: "/bin/zsh", script: "/Users/me/.example/sync.sh")))
 
     #expect(odd.map(\.subject) == ["sync.sh"])
+  }
+
+  /// launchd starts a shell for many an item, or something that keeps the Mac awake.
+  @Test func `so is anything else the item runs`() {
+    func odd(_ others: String...) -> [Oddity] {
+      Self.odd(Self.knowing(Self.item(program: "/bin/sh", others: others)))
+    }
+
+    #expect(odd("/opt/bin/first", "/tmp/agent", "/tmp/other").map(\.subject) == ["agent"])
+    #expect(odd("/opt/bin/first", "/Users/me/.bun/bin/bun") == [])
+  }
+
+  @Test func `a link hides nothing, and neither does what it leads to`() {
+    func odd(_ path: String, leadsTo place: String) -> [Oddity] {
+      Self.odd(
+        Self.knowing(Self.item(program: "/bin/sh", others: [path], links: [path: place])))
+    }
+
+    #expect(odd("/opt/bin/sync", leadsTo: "/private/tmp/x/agent").map(\.subject) == ["agent"])
+    #expect(odd("/opt/bin/sync", leadsTo: "/Users/me/.example/agent").map(\.kind) == [.oddPlace])
+    #expect(odd("/private/tmp/sync", leadsTo: "/opt/bin/agent").map(\.subject) == ["sync"])
+    #expect(odd("/opt/homebrew/bin/x", leadsTo: "/opt/homebrew/Cellar/x/1.0/bin/x") == [])
+  }
+
+  /// People keep their own programs in a repository and link to them.
+  @Test func `a link into a repository leads to no hidden place`() {
+    let scene = Scene().with {
+      $0.projects = ProgramOddityTests.Repositories(roots: [
+        "/Users/me/.dotfiles": "/Users/me/.dotfiles"
+      ])
+    }
+    let launch = Self.knowing(
+      Self.item(links: [Self.program: "/Users/me/.dotfiles/bin/example"]))
+
+    #expect(Self.odd(launch, on: scene) == [])
+    #expect(Self.odd(launch).map(\.kind) == [.oddPlace])
   }
 
   @Test(
@@ -211,18 +247,82 @@ struct ItemOddityTests {
     #expect(odd.map(\.explanation) == ["This background item appeared \(span) ago."])
   }
 
+  // MARK: A name of Apple
+
+  static let posing = "com.apple.example.agent"
+
+  @Test func `an item with an Apple name that did not come with macOS is worth a look`() {
+    #expect(
+      Self.odd(Self.knowing(Self.item(Self.posing))) == [
+        Oddity(
+          id: "poses \(Self.folder)\(Self.posing).plist 512 1799000000.0", kind: .poses,
+          subject: Self.posing,
+          explanation: "It carries an Apple name, but it did not come with macOS.",
+          item: Self.folder + Self.posing + ".plist")
+      ])
+    for label in ["com.apple", "com.applesauce.agent", "com.example.com.apple.agent"] {
+      #expect(Self.odd(Self.knowing(Self.item(label))) == [])
+    }
+  }
+
+  @Test func `one in an application is worth it once launchd has loaded it`() {
+    let brought = Self.item(
+      Self.posing, in: "/Applications/Example.app/Contents/Library/LaunchAgents/")
+    func resting(_ item: LaunchItem) -> LaunchState {
+      LaunchState(readAt: Scene.now, person: .init(items: [Self.posing: item]))
+    }
+
+    #expect(Self.odd(resting(brought)) == [])
+    #expect(Self.odd(resting(Self.item(Self.posing))).map(\.kind) == [.poses])
+    #expect(Self.odd(Self.knowing(brought)).map(\.kind) == [.poses])
+  }
+
+  /// Apple has more programs than those of macOS. What comes with macOS runs for anybody.
+  @Test(
+    arguments: [
+      ("/Library/Example/agent", .apple, false), ("/bin/sh", .apple, true),
+      ("/Library/Example/agent", .developer(name: "Example Inc.", team: nil), true),
+      ("/Library/Example/agent", .localOnly, true),
+      // That is known a moment later. Until then nothing is said, as with any program.
+      ("/Library/Example/agent", nil, false), ("/bin/sh", nil, true),
+      // Its file is gone, and only the name is left. Nobody will ever read that one.
+      ("agent", nil, true),
+    ] as [(String, CodeSigner?, Bool)])
+  func `an item is no such thing while it runs a program of Apple`(
+    path: String, signer: CodeSigner?, isOdd: Bool
+  ) {
+    let item = Self.item(Self.posing)
+    let scene = Scene(
+      processes: [.make(200, path: path), .make(300, path: "/Library/Example/other")],
+      signatures: [
+        path: signer.map { ProgramOddityTests.signed($0) },
+        "/Library/Example/other": ProgramOddityTests.signed(.apple),
+      ].compactMapValues(\.self))
+    func kinds(_ running: [Int32: String]) -> [Oddity.Kind] {
+      Self.odd(
+        LaunchState(
+          readAt: Scene.now, person: .init(labelByPID: running, items: [Self.posing: item])),
+        on: scene
+      ).map(\.kind)
+    }
+
+    #expect(kinds([200: Self.posing]) == (isOdd ? [.poses] : []))
+    // It does not run, and what others run says nothing about it.
+    #expect(kinds([:]) == [.poses])
+    #expect(kinds([200: "com.example.other"]) == [.poses])
+  }
+
   // MARK: Items of macOS
 
   @Test func `an item that came with macOS is never worth a look`() {
     let item = Self.item(
-      program: "/private/tmp/sync", every: 60, isApple: true, fetches: true)
+      Self.posing, program: "/private/tmp/sync", every: 60, isApple: true, fetches: true)
     let launch = LaunchState(
       readAt: Scene.now,
-      person: .init(lastExit: [Self.label: 1], items: [Self.label: item]))
+      person: .init(lastExit: [Self.posing: 1], items: [Self.posing: item]))
 
     #expect(
-      Self.odd(launch, OddityHistory(appeared: [Self.file: Scene.now], failing: [Self.file]))
-        == [])
+      Self.odd(launch, OddityHistory(appeared: [item.id: Scene.now], failing: [item.id])) == [])
   }
 
   // MARK: The whole Mac
@@ -265,6 +365,29 @@ struct ItemOddityTests {
         == [.oddPlace, .fetchesOnStart])
   }
 
+  /// It is about the file in the odd place, not about the shell or the link that leads there.
+  @Test func `what a shell starts, or what is behind a link, brings it back as well`() {
+    let old = FileStamp(size: 1, modifiedSeconds: 2, modifiedNanoseconds: 3)
+    let new = FileStamp(size: 1, modifiedSeconds: 2, modifiedNanoseconds: 4)
+    let agent = "/Users/me/.example/agent"
+    let cases = [
+      (Self.item(program: "/bin/sh", others: ["/opt/bin/first", agent]), agent),
+      (Self.item(links: [Self.program: agent]), Self.program),
+    ]
+    for (item, path) in cases {
+      func odd(shell: FileStamp, agent: FileStamp, _ dismissed: [Oddity] = []) -> [Oddity] {
+        Self.odd(
+          Self.knowing(item, stamps: ["/bin/sh": shell, path: agent]),
+          OddityHistory(dismissed: Set(dismissed.map(\.id))))
+      }
+      let first = odd(shell: old, agent: old)
+
+      #expect(first.map(\.kind) == [.oddPlace])
+      #expect(odd(shell: new, agent: old, first) == [])
+      #expect(odd(shell: old, agent: new, first).map(\.kind) == [.oddPlace])
+    }
+  }
+
   // MARK: What the texts claim
 
   @Test func `no text tells a person what to think of it`() {
@@ -274,6 +397,7 @@ struct ItemOddityTests {
       + ProgramOddityTests.running(.invalid(status: -67030)).odd()
       + ProgramOddityTests.running(.invalid(status: -2_147_409_652)).odd()
       + ProgramOddityTests.running(.invalid(status: -67049)).odd()
+      + Self.odd(Self.knowing(Self.item(Self.posing)))
       + Self.odd(
         FailingItemTests.ended(
           Self.item(program: "/tmp/sync", every: 60, fetches: true), with: 1),

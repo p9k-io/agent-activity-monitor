@@ -61,8 +61,15 @@ public struct OddityRules {
     _ reading: Reading, launch: LaunchState?, index: AttributionIndex, history: OddityHistory,
     now: Date, signature: (ProcessRecord) -> CodeSignature?
   ) -> [Oddity] {
-    let programs = oddPrograms(in: reading, index: index, signature: signature)
-    let items = launch.map { oddItems(in: $0, index: index, history: history, now: now) } ?? []
+    let programs = oddPrograms(in: reading, launch: launch, index: index, signature: signature)
+    let items =
+      launch.map { launch in
+        oddItems(in: launch, index: index, history: history, now: now) { item in
+          reading.snapshot.processes.contains {
+            launch.item(of: $0)?.id == item.id && Self.isMadeByApple($0, signature($0))
+          }
+        }
+      } ?? []
     return (programs + items).filter { !history.dismissed.contains($0.id) }.sorted {
       ($0.kind.rank, $0.subject, $0.id, $0.process?.pid ?? 0)
         < ($1.kind.rank, $1.subject, $1.id, $1.process?.pid ?? 0)
@@ -72,10 +79,10 @@ public struct OddityRules {
   // MARK: Programs
 
   private func oddPrograms(
-    in reading: Reading, index: AttributionIndex,
+    in reading: Reading, launch: LaunchState?, index: AttributionIndex,
     signature signatureOf: (ProcessRecord) -> CodeSignature?
   ) -> [Oddity] {
-    lazy var strangers = Set(reading.inventory.unattributed.map(\.pid))
+    lazy var strangers = Self.strangers(in: reading, launch: launch)
     return reading.snapshot.processes.flatMap { process -> [Oddity] in
       let path = process.executablePath
       guard let signature = signatureOf(process), signature.signer != .apple,
@@ -107,6 +114,19 @@ public struct OddityRules {
           process: process.key)
       }
     }
+  }
+
+  /// The processes no Session has anything to do with, by their identifiers.
+  ///
+  /// A folder alone ties a process to a Project when nobody knows where else it comes from. Of what
+  /// a background item runs, launchd says that itself.
+  private static func strangers(in reading: Reading, launch: LaunchState?) -> Set<Int32> {
+    let background = BackgroundWork(tree: reading.tree, launch: launch)
+    let inFolders = reading.inventory.projects.flatMap(\.loose)
+      .filter { $0.evidence == .inferred && !$0.isOwnerUnknown }.map(\.process)
+    return Set(
+      (reading.inventory.unattributed + inFolders.filter { background.job(around: $0) != nil })
+        .map(\.pid))
   }
 
   /// What there is to say about a signature that is broken or missing. Nil where that is ordinary.
@@ -145,30 +165,48 @@ public struct OddityRules {
 
   // MARK: Background items
 
+  /// Whether a process shows that Apple has made what it is there for. A program that comes with
+  /// macOS shows nothing: it does the work of anybody.
+  private static func isMadeByApple(_ process: ProcessRecord, _ signature: CodeSignature?) -> Bool {
+    let path = process.executablePath
+    guard !SystemPlaces.isPartOfMacOS(path) else { return false }
+    // Nobody has read the signature of a program that was only just found. Until then nothing is
+    // said, as about any program. Without a path nobody ever will.
+    return signature.map { $0.signer == .apple } ?? path.hasPrefix("/")
+  }
+
+  /// - Parameter runsForApple: Whether something that Apple has made runs for an item right now.
   private func oddItems(
-    in launch: LaunchState, index: AttributionIndex, history: OddityHistory, now: Date
+    in launch: LaunchState, index: AttributionIndex, history: OddityHistory, now: Date,
+    runsForApple: (LaunchItem) -> Bool
   ) -> [Oddity] {
     let failures = launch.failures
     return launch.domains.flatMap { domain in
       domain.items.values.flatMap { item -> [Oddity] in
         guard !item.isApple else { return [] }
         var odd: [Oddity] = []
+        /// - Parameter program: What the item runs, by its path on the command line and by the one
+        ///   that makes it odd.
         func add(
-          _ kind: Oddity.Kind, _ explanation: String, about file: String? = nil
+          _ kind: Oddity.Kind, _ explanation: String,
+          about program: (path: String, place: String)? = nil
         ) {
+          let stamp = program.flatMap { launch.programs[$0.path] }
           odd.append(
             Oddity(
-              id: Oddity.id(kind, item.file, item.stamp, file.flatMap { launch.programs[$0] }),
-              kind: kind, subject: file?.lastComponent ?? item.label, explanation: explanation,
+              id: Oddity.id(kind, item.file, item.stamp, stamp), kind: kind,
+              subject: program?.place.lastComponent ?? item.label, explanation: explanation,
               item: item.id))
         }
 
         if domain.hasLoaded(item) {
-          let files = [item.program, item.script].compactMap(\.self)
-          if let file = files.first(where: { isOddPlace($0, index: index) }) {
-            add(.oddPlace, Oddity.oddPlace, about: file)
+          if let program = oddProgram(of: item, index: index) {
+            add(.oddPlace, Oddity.oddPlace, about: program)
           }
           if item.fetchesOrDecodes { add(.fetchesOnStart, Oddity.fetchesOnStart) }
+        }
+        if item.label.hasPrefix("com.apple."), domain.isInUse(item), !runsForApple(item) {
+          add(.poses, Oddity.posesAsItem)
         }
         if let seenAt = history.appeared[item.id], domain.isInUse(item),
           now.timeIntervalSince(seenAt) < Self.newness
@@ -178,12 +216,24 @@ public struct OddityRules {
           let changedAt = item.isInApplication ? nil : item.changedAt
           add(.newItem, Oddity.appeared(at: min(seenAt, changedAt ?? seenAt), now: now))
         }
-        if let exit = failures[item.id], history.failing.contains(item.id) {
-          add(.failing, Oddity.failed(item, with: exit))
+        if let failure = failures[item.id], history.failing.contains(item.id) {
+          add(.failing, Oddity.failed(item, with: failure.exit))
         }
         return odd
       }
     }
+  }
+
+  /// The first program from an odd place that an item runs: its path on the command line, and the
+  /// one that is odd.
+  private func oddProgram(
+    of item: LaunchItem, index: AttributionIndex
+  ) -> (path: String, place: String)? {
+    // What anybody can read in the file comes before what only a link tells.
+    let places =
+      item.programs.map { ($0, $0) }
+      + item.programs.compactMap { path in item.links[path].map { (path, $0) } }
+    return places.first { isOddPlace($0.1, index: index) }
   }
 
   /// What a person keeps in a repository is hidden from nobody.
@@ -200,7 +250,7 @@ extension Oddity {
     let stamps = files.compactMap(\.self).map {
       "\($0.size) \($0.modifiedSeconds).\($0.modifiedNanoseconds)"
     }
-    return ([kind.rawValue, path] + stamps).joined(separator: " ")
+    return ([kind.rawValue, ProgramPlace.lasting(path)] + stamps).joined(separator: " ")
   }
 }
 

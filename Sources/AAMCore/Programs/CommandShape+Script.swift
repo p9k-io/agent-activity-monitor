@@ -195,12 +195,14 @@ extension CommandShape {
     return Script(name: owner + "/" + file, keys: keys, path: path)
   }
 
-  /// The whole path of a file on the command line. Nil when it depends on a folder nobody knows.
   private func path(to file: String) -> String? {
-    if file.hasPrefix("/") { return "/" + Self.parts(of: file).joined(separator: "/") }
-    return process.workingDirectory.map {
-      "/" + Self.parts(of: $0 + "/" + file).joined(separator: "/")
-    }
+    Self.path(to: file, in: process.workingDirectory)
+  }
+
+  /// The whole path of a file on the command line. Nil when it depends on a folder nobody knows.
+  static func path(to file: String, in directory: String?) -> String? {
+    if file.hasPrefix("/") { return "/" + parts(of: file).joined(separator: "/") }
+    return directory.map { "/" + parts(of: $0 + "/" + file).joined(separator: "/") }
   }
 
   private static func parts(of path: String) -> [Substring] {

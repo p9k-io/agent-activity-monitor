@@ -41,6 +41,22 @@ struct ProgramOddityTests {
       ])
   }
 
+  /// macOS gives one answer for a changed application and for a program that was copied out of a
+  /// sound one, so the sentence names both.
+  @Test(arguments: [
+    (-67061, "Its signature is broken: the file was changed after it was signed."),
+    (
+      -67030,
+      "Its signature is broken: the application was changed after it was signed, or the program was "
+        + "copied out of it."
+    ),
+    (-2_147_409_652, "Apple has taken back the certificate it was signed with."),
+    (-67049, "Its signature is broken: macOS does not accept it."),
+  ])
+  func `what is wrong with a signature is told as far as macOS tells`(status: Int32, text: String) {
+    #expect(Self.running(.invalid(status: status)).odd().map(\.explanation) == [text])
+  }
+
   @Test func `a program nobody has signed is worth a look`() {
     let odd = Self.running(.unsigned).odd()
 
@@ -118,6 +134,50 @@ struct ProgramOddityTests {
       // Where nobody knows of a Session it is worth a look.
       #expect(
         scene.with { $0 = .init(processes: $0.processes, signatures: $0.signatures) }.odd() != [])
+    }
+  }
+
+  /// launchd says itself that it runs it, so no Session has left it behind. Only the folder it works
+  /// in is that of a Project.
+  @Test(arguments: [broken, .unsigned])
+  func `what launchd runs in the folder of a Project is no work of a Session`(signer: CodeSigner) {
+    let scene = Scene.session(
+      .working, .make(200, path: Self.tool, cwd: Scene.storefront),
+      .make(201, parent: 200, path: Self.tool, cwd: Scene.storefront),
+      // Beside it is what an earlier Session may have left there.
+      .make(202, path: Self.tool, cwd: Scene.storefront)
+    ).with { $0.signatures = [Self.tool: Self.signed(signer)] }
+
+    #expect(scene.odd() == [])
+    #expect(scene.with { $0.launch = Scene.item() }.odd().map(\.process?.pid) == [200, 201])
+  }
+
+  /// A Session can have an item run something for it.
+  @Test func `what more than its folder ties to a Session is own work, whoever runs it`() {
+    let program = ProcessRecord.make(200, path: Self.tool, cwd: Scene.storefront)
+    let marked = ProcessRecord.make(
+      200, path: Self.tool, cwd: Scene.storefront, markers: Scene.markerOfGone)
+    let scenes = [
+      Scene.leftBehind(marked),
+      Scene.leftBehind(program).with {
+        $0.memory.lineage[program.key] = Memory.Lineage(
+          session: Scene.gone, project: Project(root: Scene.storefront))
+      },
+      // It carries the marker of a Session, and nobody can tell of which one.
+      Scene.session(.working, marked).with { $0.unknownMarkers = ["ID": ["gone"]] },
+      // What it lies in is a Project.
+      Scene.leftBehind(.make(200, path: Scene.storefront + "/bin/api", cwd: Scene.storefront)),
+    ]
+
+    for scene in scenes {
+      let scene = scene.with {
+        $0.launch = Scene.item()
+        $0.signatures = [
+          Self.tool: Self.signed(Self.broken),
+          Scene.storefront + "/bin/api": Self.signed(Self.broken),
+        ]
+      }
+      #expect(scene.odd() == [])
     }
   }
 
@@ -359,6 +419,40 @@ struct ProgramOddityTests {
       }
       #expect(changed.odd(history).map(\.kind) == [.invalidSignature, .poses])
     }
+  }
+
+  /// macOS makes up another folder for it each time somebody opens it.
+  @Test func `an application that is opened from a download again is the same thing`() throws {
+    let folder = "/private/var/folders/ab/cd12/T/AppTranslocation/"
+    let program = "/d/Example.app/Contents/MacOS/Example"
+    func start(_ number: Int, at path: String = program, _ signer: CodeSigner = .unsigned) -> Scene
+    {
+      Self.running(signer, at: folder + "00000000-0000-4000-8000-00000000000\(number)" + path)
+    }
+    let first = try #require(start(1).odd().first)
+    let history = OddityHistory(dismissed: [first.id])
+
+    #expect(first.id == "unsigned \(folder.dropLast())\(program) 4096 1799913600.7")
+    #expect(start(2).odd(history) == [])
+    // Another reason, another application, and another version of the same.
+    #expect(start(2, Self.broken).odd(history).map(\.kind) == [.invalidSignature])
+    #expect(start(2, at: "/d/Other.app/Contents/MacOS/Other").odd(history).count == 1)
+    let newer = FileStamp(size: 4097, modifiedSeconds: 1, modifiedNanoseconds: 0)
+    let updated = start(2).with { scene in
+      scene.signatures = scene.signatures.mapValues { _ in Self.signed(.unsigned, file: newer) }
+    }
+    #expect(updated.odd(history).count == 1)
+  }
+
+  @Test(arguments: [
+    // A person has called folders like that, or macOS has put something else there.
+    "/Users/me/AppTranslocation/00000000-0000-4000-8000-000000000001/d/Example.app/Contents/MacOS/x",
+    "/private/var/folders/ab/cd12/T/AppTranslocation/latest/d/Example.app/Contents/MacOS/Example",
+    "/private/var/folders/ab/cd12/T/AppTranslocation/00000000-0000-4000-8000-000000000001",
+  ])
+  func `any other program goes by its whole path`(path: String) {
+    #expect(
+      Self.running(.unsigned, at: path).odd().map(\.id) == ["unsigned \(path) 4096 1799913600.7"])
   }
 }
 

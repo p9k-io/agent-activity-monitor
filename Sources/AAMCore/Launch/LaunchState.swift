@@ -14,6 +14,20 @@ public struct LaunchItem: Sendable, Equatable, Identifiable {
     case never
   }
 
+  /// What launchd waits for to start an item, by the key in the property list that says so.
+  public enum Trigger: String, Sendable, CaseIterable {
+    /// Somebody logs in or, for what runs for the whole Mac, the Mac starts.
+    case load = "RunAtLoad"
+    case changedFile = "WatchPaths"
+    case filledFolder = "QueueDirectories"
+    case mountedDisk = "StartOnMount"
+    case connection = "Sockets"
+    /// Another program asks for a service that the item offers.
+    case request = "MachServices"
+    /// Something in macOS happens that is described in the file.
+    case event = "LaunchEvents"
+  }
+
   /// What launchd calls it. It comes from the file and not from the name of the file, which may be
   /// another one.
   public let label: String
@@ -23,11 +37,18 @@ public struct LaunchItem: Sendable, Equatable, Identifiable {
   public let program: String?
   /// The path of the script the program runs, when it is an interpreter.
   public let script: String?
+  /// The paths of what else its command line runs, as `LaunchCommand` finds them.
+  public let otherPrograms: [String]
+  /// Where such a file really lies, by the path the item has for it, when that is another one, as
+  /// behind a link. A link can be made to lead somewhere else without any change to the item.
+  public package(set) var links: [String: String]
   public let restart: Restart
   /// The time from one start to the next.
   public let everySeconds: Int?
   /// Whether it starts at certain times.
   public let hasSchedule: Bool
+  /// What starts it besides a clock and the end of its last run.
+  public let triggers: Set<Trigger>
   /// Whether macOS came with it.
   public let isApple: Bool
   /// Whether it runs for the whole Mac, whoever is logged in.
@@ -47,10 +68,13 @@ public struct LaunchItem: Sendable, Equatable, Identifiable {
   var isInApplication: Bool { SystemPlaces.application(of: file) != nil }
   /// Whether it starts, does its work and ends again, over and over.
   var isScheduled: Bool { everySeconds != nil || hasSchedule }
+  /// The path of every file it runs, its own program first.
+  package var programs: [String] { [program, script].compactMap(\.self) + otherPrograms }
 
   public init(
     label: String, file: String, program: String?, script: String? = nil,
-    restart: Restart = .never, everySeconds: Int? = nil, hasSchedule: Bool = false,
+    otherPrograms: [String] = [], links: [String: String] = [:], restart: Restart = .never,
+    everySeconds: Int? = nil, hasSchedule: Bool = false, triggers: Set<Trigger> = [],
     isApple: Bool = false, isSystemWide: Bool = false, runsWithoutDesktop: Bool = false,
     fetchesOrDecodes: Bool = false, stamp: FileStamp? = nil, changedAt: Date? = nil
   ) {
@@ -58,9 +82,12 @@ public struct LaunchItem: Sendable, Equatable, Identifiable {
     self.file = file
     self.program = program
     self.script = script
+    self.otherPrograms = otherPrograms
+    self.links = links
     self.restart = restart
     self.everySeconds = everySeconds
     self.hasSchedule = hasSchedule
+    self.triggers = triggers
     self.isApple = isApple
     self.isSystemWide = isSystemWide
     self.runsWithoutDesktop = runsWithoutDesktop
@@ -133,8 +160,7 @@ public struct LaunchState: Sendable, Equatable {
   /// Whether there is a file that has it run something for the whole Mac under the account of the
   /// person.
   public let hasDaemonOfPerson: Bool
-  /// The programs and the scripts of the items that did not come with macOS, by path, as far as
-  /// they are there.
+  /// What the items run that did not come with macOS, by path, as far as it is there.
   public let programs: [String: FileStamp]
 
   public init(

@@ -50,9 +50,9 @@ public final class LaunchdItems: LaunchItemSource {
     guard let listing = tool.output().flatMap(LaunchctlOutput.parse) else { return nil }
     let system = systemJobs()
     let files = files()
+    let current = files.map { Self.followingLinks($0.item) }
     func items(_ isWanted: (LaunchItem) -> Bool) -> [String: LaunchItem] {
-      Dictionary(
-        files.map(\.item).filter(isWanted).map { ($0.label, $0) }, uniquingKeysWith: { $1 })
+      Dictionary(current.filter(isWanted).map { ($0.label, $0) }, uniquingKeysWith: { $1 })
     }
     return LaunchState(
       readAt: readAt,
@@ -64,7 +64,7 @@ public final class LaunchdItems: LaunchItemSource {
           labelByPID: $0.labelByPID, lastExit: $0.lastExit, items: items(\.isSystemWide))
       },
       hasDaemonOfPerson: files.contains { $0.item.isSystemWide && $0.isOfPerson },
-      programs: Self.programs(of: files.map(\.item)))
+      programs: Self.programs(of: current))
   }
 
   /// What the items run that a person or an application has installed. A program is replaced
@@ -72,11 +72,29 @@ public final class LaunchdItems: LaunchItemSource {
   private static func programs(of items: [LaunchItem]) -> [String: FileStamp] {
     var programs: [String: FileStamp] = [:]
     for item in items where !item.isApple {
-      for path in [item.program, item.script].compactMap(\.self) {
-        programs[path] = FileStamp(path: path)
-      }
+      for path in item.programs { programs[path] = FileStamp(path: path) }
     }
     return programs
+  }
+
+  /// The item with what it knows about links as they are now. They change without the item as well.
+  private static func followingLinks(_ item: LaunchItem) -> LaunchItem {
+    guard !item.isApple else { return item }
+    var item = item
+    for path in item.programs {
+      if let place = place(of: path), place != path { item.links[path] = place }
+    }
+    return item
+  }
+
+  /// Where a file lies, without any link in the path. Nil when it is not there.
+  private static func place(of path: String) -> String? {
+    guard let resolved = realpath(path, nil) else { return nil }
+    defer { free(resolved) }
+    let place = String(cString: resolved)
+    // Everything a person installs has a second name that is no link.
+    let volume = "/System/Volumes/Data"
+    return place.hasPrefix(volume + "/") ? String(place.dropFirst(volume.count)) : place
   }
 
   // MARK: The folders
@@ -180,27 +198,38 @@ public final class LaunchdItems: LaunchItemSource {
     }
     // Beside a program of its own, the first argument is only the name that one is given.
     let program = fields["Program"] as? String ?? bundled ?? arguments.first
+    // macOS does not tell the names of accounts apart by their case.
+    let owner = (fields["UserName"] as? String)?.lowercased()
+    let isOfPerson = owner == user.lowercased()
     let command = LaunchCommand(
       [program].compactMap(\.self) + arguments.dropFirst(),
-      in: fields["WorkingDirectory"] as? String)
+      in: fields["WorkingDirectory"] as? String,
+      // Only what runs for the whole Mac can run for somebody else.
+      home: isOfPerson || !place.isSystemWide ? home : Self.home(ofAccount: owner))
     let seconds = fields["StartInterval"] as? Int ?? 0
     let item = LaunchItem(
       label: label,
       file: path,
       program: program.flatMap { $0.hasPrefix("/") ? $0 : nil },
       script: command.script,
+      // Nobody asks what else a part of macOS runs, and there are about a thousand of them.
+      otherPrograms: place.isApple ? [] : command.otherPrograms,
       restart: Self.restart(fields),
       everySeconds: seconds > 0 ? seconds : nil,
       hasSchedule: Self.hasSchedule(fields["StartCalendarInterval"]),
+      triggers: Set(LaunchItem.Trigger.allCases.filter { Self.isSet(fields[$0.rawValue]) }),
       isApple: place.isApple,
       isSystemWide: place.isSystemWide,
       runsWithoutDesktop: Self.runsWithoutDesktop(fields["LimitLoadToSessionType"]),
       fetchesOrDecodes: command.fetchesOrDecodes,
       stamp: stamp,
       changedAt: place.isApple ? nil : Self.changedAt(path))
-    // macOS does not tell the names of accounts apart by their case.
-    let owner = fields["UserName"] as? String
-    return File(item: item, isOfPerson: owner?.lowercased() == user.lowercased())
+    return File(item: item, isOfPerson: isOfPerson)
+  }
+
+  /// The home folder a daemon runs with. Nil when nobody here knows it.
+  private static func home(ofAccount owner: String?) -> String? {
+    owner == nil || owner == "root" ? "/var/root" : nil
   }
 
   /// When a file came to where it is, or when something about it was changed there for the last
@@ -220,6 +249,16 @@ public final class LaunchdItems: LaunchItemSource {
     // `OnDemand` is how the opposite was written before there was `KeepAlive`.
     let isKept = fields["KeepAlive"] as? Bool ?? (fields["OnDemand"] as? Bool).map { !$0 }
     return isKept == true ? .always : .never
+  }
+
+  /// Whether a key says yes or has something in it. What that is does not matter here.
+  private static func isSet(_ value: Any?) -> Bool {
+    switch value {
+    case let answer as Bool: answer
+    case let list as [Any]: !list.isEmpty
+    case let fields as [String: Any]: !fields.isEmpty
+    default: false
+    }
   }
 
   /// One kind of login it is for, or a list of them. An item that names none needs a desktop.

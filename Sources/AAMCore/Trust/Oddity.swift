@@ -5,7 +5,7 @@ public struct Oddity: Sendable, Equatable, Identifiable {
     /// The file is not what was signed.
     case invalidSignature
     case unsigned
-    /// It is called like a part of macOS and is none.
+    /// A program or a background item that is called like a part of macOS and is none.
     case poses
     /// A background item whose program lies where programs usually do not.
     case oddPlace

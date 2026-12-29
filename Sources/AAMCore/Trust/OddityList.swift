@@ -13,12 +13,12 @@ public struct OddityList: Sendable, Equatable {
 
     public var id: Oddity.ID { oddity.id }
 
-    /// What finding it fine does. Nil for an item that fails: that goes from the list by itself once
-    /// it works or is switched off.
-    public var fineHelp: String? {
-      guard oddity.kind != .failing else { return nil }
+    /// What finding it fine does. That holds for an item that fails as well: one that runs only at
+    /// login may be listed for weeks before it runs again.
+    public var fineHelp: String {
       let subject = oddity.item == nil ? "program" : "background item"
-      return "It is not listed again until the \(subject) changes. Nothing takes this back."
+      let runs = oddity.kind == .failing ? ", however its next runs end" : ""
+      return "It is not listed again until the \(subject) changes\(runs). Nothing takes this back."
     }
   }
 

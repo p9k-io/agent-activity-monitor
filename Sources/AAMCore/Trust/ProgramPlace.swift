@@ -1,5 +1,10 @@
+import Foundation
+
 /// What the folder of a program tells about how it got there.
 enum ProgramPlace {
+  /// Where macOS runs what a person opens right from a download, in a folder it makes up anew at
+  /// every start.
+  private static let forDownloads = "/AppTranslocation/"
   private static let temporaryFolders = [
     "/tmp/", "/private/tmp/", "/var/tmp/", "/private/var/tmp/", "/var/folders/",
     "/private/var/folders/",
@@ -32,9 +37,18 @@ enum ProgramPlace {
 
   /// Whether programs end up there that somebody has just built, whatever Project they are for.
   static func isForBuilds(_ path: String) -> Bool {
-    // What a person opens right from a download macOS runs from a temporary folder as well.
-    isTemporary(path) && !path.containsBytes(of: "/AppTranslocation/")
+    isTemporary(path) && !path.containsBytes(of: forDownloads)
       || buildFolders.contains(where: path.containsBytes(of:))
+  }
+
+  /// The path without the folder that was made up for this start, so that it is the same at the
+  /// next one. Nearly every path has no such folder, and stays as it is.
+  static func lasting(_ path: String) -> String {
+    guard isTemporary(path), let start = path.range(of: forDownloads)?.upperBound,
+      let end = path[start...].firstIndex(of: "/"),
+      UUID(uuidString: String(path[start..<end])) != nil
+    else { return path }
+    return String(path[..<start] + path[end...].dropFirst())
   }
 
   /// Whether a program without a signature is nothing special there. Nobody signs what is only

@@ -7,8 +7,8 @@ import Testing
 /// The disk of a made-up Mac is a temporary folder here, `launchctl` is a small script, and what
 /// runs for the whole Mac is made up as well, except in the last test.
 struct LaunchdItemsTests {
-  private let disk: TemporaryDirectory
-  private static let agents = "Library/LaunchAgents/"
+  let disk: TemporaryDirectory
+  static let agents = "Library/LaunchAgents/"
 
   init() throws {
     disk = try TemporaryDirectory()
@@ -17,7 +17,7 @@ struct LaunchdItemsTests {
       "PID\tStatus\tLabel\n501\t0\tcom.example.sync\n-\t78\tcom.example.broken\n")
   }
 
-  private func items(
+  func items(
     _ script: String = "cat output", limit: Duration = .seconds(4),
     forWholeMac labels: [Int32: String]? = [:], ended lastExit: [String: Int32] = [:]
   ) throws -> LaunchdItems {
@@ -31,7 +31,7 @@ struct LaunchdItemsTests {
 
   /// Writes a property list that has these fields.
   @discardableResult
-  private func write(_ path: String, _ fields: String, label: String? = nil) throws -> URL {
+  func write(_ path: String, _ fields: String, label: String? = nil) throws -> URL {
     let label = label.map { "<key>Label</key><string>\($0)</string>" } ?? ""
     return try disk.file(
       path,
@@ -42,7 +42,7 @@ struct LaunchdItemsTests {
   }
 
   /// The only item of a Mac, described by these fields.
-  private func item(_ fields: String) throws -> LaunchItem {
+  func item(_ fields: String) throws -> LaunchItem {
     try write(Self.agents + "sync.plist", fields, label: "com.example.sync")
     return try #require(try items().state()?.person.items["com.example.sync"])
   }
@@ -98,6 +98,35 @@ struct LaunchdItemsTests {
 
     #expect(item.everySeconds == seconds)
     #expect(item.hasSchedule == hasSchedule)
+  }
+
+  static let triggers: [(fields: String, triggers: Set<LaunchItem.Trigger>)] = [
+    ("", []), ("<key>RunAtLoad</key><true/>", [.load]), ("<key>RunAtLoad</key><false/>", []),
+    ("<key>StartOnMount</key><true/>", [.mountedDisk]),
+    ("<key>WatchPaths</key><array><string>/work/in</string></array>", [.changedFile]),
+    ("<key>WatchPaths</key><array/>", []),
+    ("<key>QueueDirectories</key><array><string>/work/in</string></array>", [.filledFolder]),
+    (
+      "<key>Sockets</key><dict><key>Listeners</key><dict><key>SockPathName</key>"
+        + "<string>/work/in</string></dict></dict>", [.connection]
+    ),
+    ("<key>Sockets</key><dict/>", []),
+    ("<key>MachServices</key><dict><key>/work/in</key><true/></dict>", [.request]),
+    ("<key>LaunchEvents</key><dict><key>/work/in</key><dict/></dict>", [.event]),
+    (
+      "<key>WatchPaths</key><array><string>/work/in</string></array><key>RunAtLoad</key><true/>"
+        + "<key>StartInterval</key><integer>600</integer>", [.load, .changedFile]
+    ),
+  ]
+
+  @Test(arguments: triggers)
+  func `the file tells what else starts an item, and nothing more is kept of that`(
+    fields: String, triggers: Set<LaunchItem.Trigger>
+  ) throws {
+    let item = try item(fields)
+
+    #expect(item.triggers == triggers)
+    #expect(!String(describing: item).contains("/work/in"))
   }
 
   @Test(arguments: [
