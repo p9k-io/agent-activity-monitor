@@ -149,9 +149,47 @@ extension LoadList {
   }
 }
 
+extension GroupProfile.Slowness {
+  /// What stands beside the sign: `3 of 14`. Nil when the sign alone says it.
+  public var numbers: String? {
+    guard case .part(let slow, let running) = self else { return nil }
+    return "\(slow) of \(running)"
+  }
+
+  /// What the sign means: `3 of 14 processes are slowed down`.
+  public var text: String {
+    guard case .part(let slow, let running) = self else { return "Slowed down" }
+    return "\(slow) of \(Format.processes(running)) \(slow == 1 ? "is" : "are") slowed down"
+  }
+}
+
 extension GroupMembers {
   /// What stands below them: `and 14 more`. Nil when all of them are listed.
   public var moreText: String? { unlisted > 0 ? "and \(unlisted) more" : nil }
+}
+
+// MARK: A list without a group
+
+extension LoadList {
+  /// What is said when something is going on and no program takes enough of it to be named.
+  static let noProgramStandsOut = "No program stands out"
+
+  /// What stands in the place of the groups when none of them has a row. Nil when one has.
+  ///
+  /// Nobody can say that nothing works while a rest has a row: a backup moves hundreds of megabytes a
+  /// second, and macOS tells nobody whose they are.
+  public var emptyText: String? {
+    guard groups.isEmpty else { return nil }
+    return rests.isEmpty ? "Nothing is working hard" : Self.noProgramStandsOut
+  }
+
+  /// What nobody can tell a program for, in one line for a list without rows for the rests: `Not
+  /// traced to a program · 240 MB/s`. Nil when it would have no row.
+  public func untracedText(locale: Locale = .current) -> String? {
+    rests.first { $0.kind == .untraced }.map {
+      "\($0.title) · \(part(of: $0, locale: locale).amount)"
+    }
+  }
 }
 
 // MARK: Rows about no group

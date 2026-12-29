@@ -83,22 +83,68 @@ struct SamplerHistoryTests {
     try Store(url: url).programReport(for: DateInterval(start: at(start), end: at(end)))
   }
 
+  /// Everything there is in the history, written out. What is added up in another order may differ
+  /// in the last digits, so those are left out.
+  func everything() throws -> [String] {
+    try Store(url: url).locked { database in
+      try [
+        """
+        SELECT printf('%s of %s: %.6f s, %d, %d', kind, minute, cpu_seconds, peak_rss, peak_memory)
+        FROM history ORDER BY 1
+        """,
+        """
+        SELECT printf('%s at %s: %.6f s, %d, %d, %d', program, start, cpu_seconds, peak_memory,
+                      bytes_read, bytes_written)
+        FROM program_load ORDER BY 1
+        """,
+        """
+        SELECT printf('Mac at %s: %.6f %%, %.6f %%, %d, %d, %d, %s', minute, cpu_percent,
+                      peak_cpu_percent, memory_used, bytes_read, bytes_written, overload)
+        FROM machine_load ORDER BY 1
+        """,
+        "SELECT printf('started at %s', started_at) FROM starts",
+      ].flatMap { try database.rows($0) { $0.text(0) } }
+    }
+  }
+
   /// At which looks rows of each table were written.
-  private func writes(_ mac: MadeUpMac) async throws -> [String: [Double]] {
-    let sampler = mac.sampler(store: try Store(url: url))
+  private func writes(
+    _ mac: MadeUpMac, refusingAt isRefused: (Double) -> Bool = { _ in false }
+  ) async throws -> [String: [Double]] {
+    _ = try Store(url: url)
     let counter = try WriteCounter(url)
     var writes: [String: [Double]] = [:]
-    for time in mac.times {
-      _ = await sampler.tick()
+    try await run(mac, refusingAt: isRefused) { time, _ in
       for table in try counter.take().keys { writes[table, default: []].append(time) }
     }
     return writes
   }
 
   /// Lets a Sampler take all looks.
-  private func run(_ mac: MadeUpMac, flushing: Bool = false) async throws {
+  ///
+  /// - Parameters:
+  ///   - isRefused: Whether nothing can be written about the load at a look. What Sessions used
+  ///     comes before that in the same go, so it is there already when it fails.
+  ///   - then: What to do after each look.
+  private func run(
+    _ mac: MadeUpMac, refusingAt isRefused: (Double) -> Bool = { _ in false },
+    flushing: Bool = false, then: (Double, Sampler) async throws -> Void = { _, _ in }
+  ) async throws {
     let sampler = mac.sampler(store: try Store(url: url))
-    for _ in mac.times { _ = await sampler.tick() }
+    let other = try Database(url: url)
+    for time in mac.times {
+      let isRefused = isRefused(time)
+      if isRefused {
+        try other.execute(
+          """
+          CREATE TRIGGER refusal BEFORE INSERT ON machine_load
+          BEGIN SELECT RAISE(ABORT, 'not now'); END
+          """)
+      }
+      _ = await sampler.tick()
+      if isRefused { try other.execute("DROP TRIGGER refusal") }
+      try await then(time, sampler)
+    }
     if flushing { await sampler.flush() }
   }
 
@@ -174,6 +220,72 @@ struct SamplerHistoryTests {
 
     // The last look ended with a minute, so not even that one is left.
     #expect(await sampler.historyBacklog == 0)
+  }
+
+  // MARK: When it cannot be written
+
+  @Test func `what could not be written when a minute was over is written by the next look`()
+    async throws
+  {
+    let writes = try await writes(MadeUpMac(Array(repeating: Step(), count: 18))) { $0 == 120 }
+
+    for table in ["program_load", "machine_load", "history"] {
+      #expect(writes[table] == [60, 130, 180], "\(table)")
+    }
+  }
+
+  /// What a Session used is added to what is there already, so it must not come twice. On a Mac that
+  /// is overloaded, every look writes.
+  @Test(
+    arguments: [2.0, 3.8],
+    [[120.0], [70, 80], [60, 70, 80, 120, 130], Array(stride(from: 60, to: 160, by: 10))])
+  func `in the end the history is the same as if nothing had been refused`(
+    cores: Double, refused: [Double]
+  ) async throws {
+    let mac = MadeUpMac(Array(repeating: Step(cores: cores), count: 18))
+    let undisturbed = try SamplerHistoryTests()
+    try await undisturbed.run(mac)
+
+    try await run(mac, refusingAt: refused.contains)
+
+    #expect(try everything() == undisturbed.everything())
+    #expect(try everything().contains { $0.hasSuffix("cpu") } == (cores == 3.8))
+  }
+
+  @Test func `of what a store does not take for long, the last hour is kept`() async throws {
+    // Two and a half hours, and two minutes in which everything can be written.
+    let mac = MadeUpMac(Array(repeating: Step(after: 30), count: 2 * 152))
+    var backlog: [Double: Int] = [:]
+
+    try await run(
+      mac, refusingAt: { $0 <= 150 * 60 },
+      then: { time, sampler in backlog[time / 60] = await sampler.historyBacklog })
+
+    // An hour and the minute that runs, of the whole Mac and of two kinds of processes.
+    #expect(backlog[89.5] == 61 * 3)
+    #expect(backlog[149.5] == 61 * 3)
+    #expect(backlog[152] == 0)
+    // The store refused for the last time half a minute before the end.
+    let history = try Store(url: url).loadHistory(
+      of: DateInterval(start: epoch, end: at(152 * 60)), mostSteps: 1000)
+    let minutes = history.course.joined().map { $0.period.start.timeIntervalSince(epoch) / 60 }
+    #expect(minutes == (89...151).map(Double.init))
+    let ofSessions = try Store(url: url).locked { database in
+      try database.rows("SELECT DISTINCT minute FROM history ORDER BY minute") {
+        $0.date(0).timeIntervalSince(epoch) / 60
+      }
+    }
+    #expect(ofSessions == (89...152).map(Double.init))
+  }
+
+  /// It can take two seconds to say no, and gets everything that waits each time.
+  @Test func `a store that goes on refusing is asked once a minute`() async throws {
+    let writes = try await writes(MadeUpMac(Array(repeating: Step(), count: 30))) { $0 < 190 }
+
+    // It refused from 60 to 110 at every look, and then at 170.
+    for table in ["program_load", "machine_load", "history"] {
+      #expect(writes[table] == [230, 240, 300], "\(table)")
+    }
   }
 
   // MARK: What is written

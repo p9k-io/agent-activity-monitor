@@ -137,6 +137,24 @@ struct ProgramHistoryMinuteTests {
     #expect(known(in: watcher) == [-3480: 20])
   }
 
+  /// As when it could not be written.
+  @Test func `a minute that is put back comes out once more, before the ones after it`() {
+    var watcher = LoadWatcher()
+    for _ in 0..<6 { watcher.look(cpu: 100) }
+    let taken = watcher.history.drain()
+    for _ in 0..<8 { watcher.look(cpu: 200) }
+
+    watcher.history.putBack(taken)
+
+    #expect(watcher.history.count == 3)
+    #expect(watcher.history.drain().map(\.cpuSeconds) == [60, 120])
+    #expect(watcher.history.count == 1)
+    watcher.history.putBack(taken)
+    #expect(watcher.history.hasFinishedMinute)
+    #expect(watcher.history.drain(includingRunning: true).map(\.cpuSeconds) == [60, 40])
+    #expect(!watcher.history.hasFinishedMinute)
+  }
+
   // MARK: The whole Mac
 
   @Test func `a minute knows the average and the peak of the CPU, and the memory at its end`() {

@@ -207,6 +207,17 @@ struct OverviewWordingTests {
     #expect(many.moreText == "and 14 more")
   }
 
+  /// The sign alone says that everything is slow, so it has the numbers when that is not so.
+  @Test func `the sign of a group that is slow in part says how much of it is`() {
+    typealias Slowness = GroupProfile.Slowness
+
+    #expect(Slowness.whole.numbers == nil)
+    #expect(Slowness.whole.text == "Slowed down")
+    #expect(Slowness.part(3, of: 14).numbers == "3 of 14")
+    #expect(Slowness.part(3, of: 14).text == "3 of 14 processes are slowed down")
+    #expect(Slowness.part(1, of: 14).text == "1 of 14 processes is slowed down")
+  }
+
   @Test func `a process below its group says what the group says, about itself`() throws {
     let scene = GroupProfileTests.busy(
       GroupProfileTests.tests.with { $0.slowed = [GroupProfileTests.example(201).key] },

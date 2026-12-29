@@ -16,8 +16,8 @@ struct UsageList: View {
           of: sample.groups, by: resource, on: machine, slowed: sample.facts.slowed,
           mostlyFreedBy: resource == .memory ? machine.memory.mostlyFreed(by: sample.profiles) : nil
         )
-        if list.groups.isEmpty {
-          nothing("Nothing is working hard")
+        if let text = list.emptyText, list.rests.isEmpty {
+          nothing(text)
         } else {
           rows(of: list, in: sample)
         }
@@ -27,7 +27,7 @@ struct UsageList: View {
     }
   }
 
-  private func nothing(_ title: LocalizedStringKey) -> some View {
+  private func nothing(_ title: String) -> some View {
     ContentUnavailableView(title, systemImage: "gauge.with.dots.needle.0percent")
       .frame(maxWidth: .infinity, minHeight: 220)
   }
@@ -46,9 +46,17 @@ struct UsageList: View {
         )
         .rowBackground(place)
       }
+      if let text = list.emptyText {
+        Text(verbatim: text)
+          .foregroundStyle(.secondary)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .alignedWithGroups()
+          .rowBackground(0)
+          .accessibilityIdentifier("overview.no-group")
+      }
       ForEach(Array(list.rests.enumerated()), id: \.element.id) { place, rest in
         RestRow(rest: rest, part: list.part(of: rest))
-          .rowBackground(list.groups.count + place)
+          .rowBackground(max(1, list.groups.count) + place)
       }
       if let freed = list.freed {
         Divider()
@@ -136,7 +144,7 @@ private struct GroupRow: View {
     } label: {
       UsageColumns(part: part) {
         VStack(alignment: .leading, spacing: 1) {
-          NameLine(name: title, isSlowed: profile.isSlowed)
+          NameLine(name: title, slowness: profile.slowness)
           Text(verbatim: profile.text)
             .font(.callout)
             .foregroundStyle(.secondary)
@@ -175,7 +183,7 @@ private struct ProcessRow: View {
   var body: some View {
     UsageColumns(part: row.part) {
       HStack(spacing: 8) {
-        NameLine(name: row.name, isSlowed: row.isSlowed)
+        NameLine(name: row.name, slowness: row.isSlowed ? .whole : nil)
         Text(verbatim: "\(row.id.pid)")
           .foregroundStyle(.secondary)
           .fixedSize()

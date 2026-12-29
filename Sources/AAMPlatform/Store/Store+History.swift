@@ -9,7 +9,10 @@ extension Store {
   ///   - buckets: What Sessions used since the last time. CPU time is added to what is recorded
   ///     for the same minute, Session and kind of process, and the larger of two peaks is kept.
   ///   - minutes: What programs and the whole Mac did, each minute as a whole.
-  public func record(_ buckets: [HistoryBucket], load minutes: [LoadMinute] = []) throws {
+  ///   - overload: The one that lasts, for the next run of the app.
+  public func record(
+    _ buckets: [HistoryBucket], load minutes: [LoadMinute] = [], overload: SeenOverload? = nil
+  ) throws {
     guard !buckets.isEmpty || !minutes.isEmpty else { return }
     try locked { database in
       try database.transaction(.writing) {
@@ -19,6 +22,7 @@ extension Store {
           try markOverload(foundIn: minute, in: database)
           try remember(startOfMac: minute.macStartedAt, in: database)
         }
+        if let overload { try note(overload, in: database) }
       }
     }
   }

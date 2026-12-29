@@ -126,6 +126,30 @@ struct HistoryRecorderTests {
 
     #expect(recorder.drain().isEmpty)
   }
+
+  /// As when it could not be written.
+  @Test func `what is put back comes out again, with what the same minute has got since`() {
+    var recorder = HistoryRecorder()
+    let smaller = ProcessRecord.make(
+      101, parent: 100, path: "/opt/bin/node", arguments: ["node", "node_modules/.bin/vitest"],
+      rss: 200)
+    recorder.record(inventory([root, tests]), usage: usage([(tests, 100)]), elapsed: 10, at: epoch)
+    let taken = recorder.drain()
+    recorder.record(
+      inventory([root, smaller]), usage: usage([(smaller, 50)]), elapsed: 10,
+      at: epoch.addingTimeInterval(10))
+
+    recorder.putBack(taken)
+
+    #expect(recorder.count == 1)
+    #expect(
+      recorder.drain() == [
+        HistoryBucket(
+          minute: epoch, project: alpha, session: session.id, kind: .testRunner, cpuSeconds: 15,
+          peakResidentBytes: 500, peakMemoryBytes: 500)
+      ])
+    #expect(recorder.count == 0)
+  }
 }
 
 struct UsageReportTests {

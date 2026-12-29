@@ -173,9 +173,18 @@ private struct HeaviestGroups: View {
         let list = LoadList(
           of: sample.groups, by: resource, on: machine, atMost: 5, slowed: sample.facts.slowed)
         let profiler = sample.groupProfiler
-        if list.groups.isEmpty {
-          Text("Nothing is working hard")
-            .foregroundStyle(.secondary)
+        if let text = list.emptyText {
+          VStack(alignment: .leading, spacing: 0) {
+            Text(verbatim: text)
+            if let untraced = list.untracedText() {
+              Text(verbatim: untraced)
+                .font(.callout)
+                .lineLimit(1)
+            }
+          }
+          .foregroundStyle(.secondary)
+          .accessibilityElement(children: .combine)
+          .accessibilityIdentifier("panel.no-group")
         }
         ForEach(list.groups) { group in
           HeavyGroup(
@@ -199,7 +208,7 @@ private struct HeavyGroup: View {
   var body: some View {
     HStack(spacing: 8) {
       VStack(alignment: .leading, spacing: 0) {
-        NameLine(name: title, isSlowed: profile.isSlowed)
+        NameLine(name: title, slowness: profile.slowness)
         Text(verbatim: profile.owner)
           .font(.callout)
           .foregroundStyle(.secondary)

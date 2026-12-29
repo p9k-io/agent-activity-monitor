@@ -65,7 +65,7 @@ public struct OverloadDetector: Sendable {
   /// How long something has to go on before it counts.
   private static let minute: Duration = .seconds(60)
   /// After a longer gap between two looks nobody can tell what was in between.
-  private static let longestGap: Duration = .seconds(120)
+  static let longestGap: Duration = .seconds(120)
   /// CPU use of all cores together, in percent, from which an overload begins.
   private static let busy = 90.0
   /// The same below which one ends. It lies lower, or an overload would come and go all the time.

@@ -158,7 +158,8 @@ struct CleanupChoicesTests {
 
   @Test func `what has to stay says why, in the words of its Verdict`() throws {
     let scene = Scene(processes: [
-      .make(200, path: "/usr/libexec/exampled"), .make(201, path: "/usr/libexec/exampled", user: 0),
+      .make(200, path: "/usr/libexec/exampled", user: 0),
+      .make(201, path: "/usr/libexec/exampled", user: 0),
     ])
 
     let choices = try Self.choices(scene)
@@ -279,36 +280,119 @@ struct CleanupChoicesTests {
     #expect(alone.end == Choice("End…"))
     // Whatever it starts from then on would be slow as well.
     #expect(alone.slowDown == nil)
-    #expect(other.end == Choice("End…", obstacle: "It does not belong to you."))
-    #expect(other.slowDown == Choice("Slow Down", obstacle: "It does not belong to you."))
+    // In the words of the Verdict that somebody else would have on show.
+    #expect(other.end == Choice("End…", obstacle: "It belongs to another user."))
+    #expect(other.slowDown == Choice("Slow Down", obstacle: "It belongs to another user."))
   }
 
   // MARK: What is slow
 
-  @Test func `what is slowed down gets its speed back, also when only a part of it is`() throws {
+  @Test func `a part that is slow gets its speed back, and the rest can be slowed down too`() throws
+  {
     let worker = SlowdownProposalTests.worker.key
     let scene = SlowdownProposalTests.building.with { $0.slowed = [worker] }
     let session = try Self.choices(scene, with: 100)
     let proposer = look(scene)
 
     #expect(session.slowed == [worker])
-    #expect(session.slowDown == nil)
+    #expect(session.slowDown == Choice("Slow Down"))
     #expect(session.end == Choice("End Session…"))
     #expect(proposer.choices(for: .session(scene.id("a"))).slowed == [worker])
-    #expect(proposer.choices(for: .process(worker, withWhatItStarted: true)).slowed == [worker])
-    // Whoever has started it runs at full speed and can be slowed down with the rest.
+    #expect(proposer.choices(for: .session(scene.id("a"))).slowDown == Choice("Slow Down"))
+    #expect(
+      proposer.slowdown(of: .session(scene.id("a")))?.members
+        == [Scene.window.key, SlowdownProposalTests.script.key])
+  }
+
+  /// A process is slow or it is not, whatever runs below it.
+  @Test func `a process that is slow gets its speed back, and one that is not can be slowed down`()
+  {
+    let worker = SlowdownProposalTests.worker.key
+    let proposer = look(SlowdownProposalTests.building.with { $0.slowed = [worker] })
+
+    let slow = proposer.choices(for: .process(worker, withWhatItStarted: true))
     let script = proposer.choices(
       for: .process(SlowdownProposalTests.script.key, withWhatItStarted: true))
+
+    #expect(slow.slowed == [worker])
+    #expect(slow.slowDown == nil)
     #expect(script.slowed.isEmpty)
     #expect(script.slowDown == Choice("Slow Down"))
+  }
+
+  @Test func `when everything that runs is slow, nothing is left to slow down`() throws {
+    let all = [
+      Scene.window.key, SlowdownProposalTests.script.key, SlowdownProposalTests.worker.key,
+    ]
+    let scene = SlowdownProposalTests.building.with {
+      $0.slowed = Set(all)
+      $0.processes.append(.make(112, parent: 110, path: "/opt/bin/worker", zombie: true))
+    }
+
+    let choices = try Self.choices(scene, with: 100)
+
+    #expect(Set(choices.slowed) == Set(all))
+    #expect(choices.slowDown == nil)
+  }
+
+  @Test func `a part that is slow says why the rest cannot be slowed down`() throws {
+    let served = try Self.choices(
+      SlowdownProposalTests.served.with { $0.slowed = [SlowdownProposalTests.tool.key] })
+    let unwritten = try Self.choices(
+      SlowdownProposalTests.building.with { $0.slowed = [SlowdownProposalTests.worker.key] },
+      with: 100, cannotRemember: Slowdown.needsData)
+
+    #expect(served.slowed == [SlowdownProposalTests.tool.key])
+    #expect(served.slowDown?.obstacle?.hasPrefix("Its work runs in OpenCode's") == true)
+    #expect(unwritten.slowed == [SlowdownProposalTests.worker.key])
+    #expect(unwritten.slowDown == Choice("Slow Down", obstacle: Slowdown.needsData))
+  }
+
+  /// macOS starts some parts of an application, so they do not hang below its main process.
+  @Test func `parts that do not hang below a slow process have to be slowed down by themselves`()
+    throws
+  {
+    let part = ProcessRecord.make(
+      73, path: "/Applications/Example Browser.app/Contents/XPCServices/Sync")
+    let scene = Scene(processes: [Scene.browser, ProposalOfGroupTests.helper, part]).with {
+      $0.slowed = [Scene.browser.key, ProposalOfGroupTests.helper.key]
+    }
+
+    let choices = try Self.choices(scene, with: 73)
+
+    #expect(choices.slowed == [Scene.browser.key, ProposalOfGroupTests.helper.key])
+    #expect(
+      choices.slowDown
+        == Choice(
+          "Slow Down",
+          obstacle: "Its main process is slowed down already. Slow down the others one by one."))
+  }
+
+  /// Ending the Session is possible, so its Verdict has no words for that.
+  @Test func `a rest that has to stay cannot be slowed down either`() throws {
+    let backup = ProcessRecord.make(112, parent: 110, path: "/opt/bin/backup", user: 0)
+    let scene = SlowdownProposalTests.building.with {
+      $0.slowed = Set($0.processes.map(\.key))
+      $0.processes.append(backup)
+    }
+
+    let choices = try Self.choices(scene, with: 100)
+
+    #expect(choices.end == Choice("End Session…"))
+    #expect(
+      choices.slowDown
+        == Choice("Slow Down", obstacle: "Nothing else of it can be slowed down."))
   }
 
   /// Nobody may be left slow because something else has changed since.
   @Test func `what has to stay by now, or cannot be written down, gets its speed back as well`()
     throws
   {
-    let scene = Scene(processes: [Self.example(200), Self.example(201, parent: 200, user: 0)])
-      .with { $0.slowed = [Self.example(200).key] }
+    // The app has been started from it since.
+    let scene = Scene(processes: [Self.example(200)]).with {
+      $0.slowed = [Self.example(200).key]
+      $0.protected = [200]
+    }
 
     let choices = try Self.choices(scene, cannotRemember: Slowdown.needsData)
 

@@ -381,11 +381,30 @@ struct GroupProfileTests {
     #expect(processes(by: .memory)[0].amount(of: .memory) == 30 * 1_048_576)
   }
 
-  @Test func `a group is slowed down as soon as one of its processes is`() throws {
-    let scene = Self.tests.with { $0.slowed = [Self.example(201).key, Self.example(9).key] }
+  // MARK: How much of it is slow
 
-    #expect(try Self.profile(scene).isSlowed)
-    #expect(try !Self.profile(Self.tests).isSlowed)
+  /// The Session with the tests while a person has slowed these down.
+  static func slow(_ pids: Int32...) -> Scene {
+    tests.with { $0.slowed = Set(pids.map { example($0).key }) }
+  }
+
+  @Test func `a group says how much of it is slow, and only that`() throws {
+    #expect(try Self.profile(Self.tests).slowness == nil)
+    #expect(try Self.profile(Self.slow(9)).slowness == nil)
+    #expect(try Self.profile(Self.slow(201, 9)).slowness == .part(1, of: 4))
+    #expect(try Self.profile(Self.slow(200, 201, 202)).slowness == .part(3, of: 4))
+    #expect(try Self.profile(Self.slow(100, 200, 201, 202)).slowness == .whole)
+  }
+
+  @Test func `what has ended is neither slow nor one of those that are not`() throws {
+    let ended = { (scene: inout Scene) in
+      scene.processes.append(.make(203, parent: 200, path: "/opt/bin/vitest", zombie: true))
+    }
+
+    #expect(try Self.profile(Self.slow(200, 201).with(ended)).slowness == .part(2, of: 4))
+    #expect(
+      try Self.profile(Self.slow(100, 200, 201, 202).with(ended)).slowness == .whole)
+    #expect(try Self.profile(Self.slow(203).with(ended)).slowness == nil)
   }
 
   /// A row is drawn again when what it gets has changed. The processes of a busy group are other
@@ -407,8 +426,10 @@ struct GroupProfileTests {
     let shared = Scene(processes: [Self.example(200), Self.example(201, user: 0)])
     let session = Scene.session(.idle, active: 2, Self.example(200, parent: 100, user: 0))
 
-    #expect(try Self.profile(shared).verdict == shared.verdict(of: 201))
-    #expect(try Self.profile(shared).verdict?.kind == .leaveIt)
+    // The other one need not stay, so this one is named.
+    #expect(
+      try Self.profile(shared).verdict
+        == Verdict(.leaveIt, "example of another user has to stay."))
     #expect(try Self.profile(session).verdict == session.verdict(of: 100))
   }
 

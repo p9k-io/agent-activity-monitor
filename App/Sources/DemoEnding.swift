@@ -69,7 +69,7 @@
 
   nonisolated extension DemoEnding.Moment {
     fileprivate init(in scene: DemoScene, at seconds: Double) {
-      let slow = scene.storeProblem == nil ? scene.slowed.map(scene.family) ?? [] : []
+      let slow = Set(scene.storeProblem == nil ? scene.slowed.flatMap(scene.family) : [])
       let parts = scene.loads.reduce(into: [Int32: String]()) { names, load in
         for pid in load.processes { names[pid] = load.program.recordedName }
       }
@@ -85,6 +85,8 @@
         programs[name] = programs[name].map { $0 + use } ?? use
         moved += disk
       }
+
+      moved += scene.backup * 1e6
 
       let used = programs.values.reduce(DemoEnding.Use(), +)
       let all = Double(DemoHistory.mac.cores) * 100

@@ -73,18 +73,19 @@
       try? await Task.sleep(for: .milliseconds(5))
     }
 
-    /// Slows something down as a person does it in the app.
+    /// Slows down what a person has slowed down, as they do it in the app.
     private func slowDown(from sample: Sample, store: Store?) async {
       let reading = sample.observation
-      guard let pid = scene.slowed, let process = reading.tree.process(pid) else { return }
       let proposer = CleanupProposer(
         reading: reading,
         planner: CleanupPlanner(ownUser: getuid(), protectingAppIn: reading.tree),
         memory: sample.memory, findings: sample.findings, groups: sample.groups, requests: [],
         facts: sample.facts)
-      let subject = CleanupSubject.process(process.key, withWhatItStarted: true)
-      guard let slowdown = proposer.slowdown(of: subject) else { return }
-      _ = await slowDown(slowdown, from: reading.snapshot, store: store)
+      for process in scene.slowed.compactMap(reading.tree.process) {
+        let subject = CleanupSubject.process(process.key, withWhatItStarted: true)
+        guard let slowdown = proposer.slowdown(of: subject) else { continue }
+        _ = await slowDown(slowdown, from: reading.snapshot, store: store)
+      }
     }
 
     // MARK: What happens there

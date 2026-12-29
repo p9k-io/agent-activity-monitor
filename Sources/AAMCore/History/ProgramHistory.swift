@@ -11,6 +11,8 @@ public struct ProgramHistory: Sendable {
   private static let sliver = 0.001
 
   private var minutes: [Date: [Look]] = [:]
+  /// Minutes that were taken out before and could not be written.
+  private var unwritten: [LoadMinute] = []
   private var last: (now: Date, awake: Duration)?
   /// When the overload began that lasted at the last look.
   private var knownOverload: Date?
@@ -18,10 +20,12 @@ public struct ProgramHistory: Sendable {
   public init() {}
 
   /// How many minutes wait to be taken out, with the one that is not over yet.
-  public var count: Int { minutes.count }
+  public var count: Int { minutes.count + unwritten.count }
 
   /// Whether one of them is over.
-  public var hasFinishedMinute: Bool { minutes.keys.contains { $0 != running } }
+  public var hasFinishedMinute: Bool {
+    !unwritten.isEmpty || minutes.keys.contains { $0 != running }
+  }
 
   /// The minute the last look was in. Any other is over, even one that lies ahead: it is from
   /// before somebody set the clock back.
@@ -57,8 +61,9 @@ public struct ProgramHistory: Sendable {
   ///   it comes again, and always as a whole.
   public mutating func drain(includingRunning: Bool = false) -> [LoadMinute] {
     let running = running
-    var drained: [LoadMinute] = []
-    for (start, looks) in minutes.sorted(by: { $0.key < $1.key }) {
+    var drained = unwritten
+    unwritten = []
+    for (start, looks) in minutes {
       if start != running {
         minutes[start] = nil
       } else if !includingRunning {
@@ -66,7 +71,13 @@ public struct ProgramHistory: Sendable {
       }
       drained.append(LoadMinute(start: start, looks: looks))
     }
-    return drained
+    return drained.sorted { $0.start < $1.start }
+  }
+
+  /// Takes back minutes that are over and could not be written, so that they come out again. They
+  /// stay as they came out, because the looks they were made of would take far more memory.
+  public mutating func putBack(_ taken: [LoadMinute]) {
+    unwritten += taken
   }
 
   /// Divides the seconds before a moment among the minutes they lie in, each with its start.

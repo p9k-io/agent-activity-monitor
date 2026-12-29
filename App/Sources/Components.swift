@@ -27,7 +27,8 @@ struct StateBadge: View {
 /// A name in one line, whole for whoever points at it, with a sign when it runs slowly.
 struct NameLine: View {
   let name: String
-  let isSlowed: Bool
+  /// Nil when all of it runs at full speed.
+  let slowness: GroupProfile.Slowness?
 
   var body: some View {
     HStack(spacing: 5) {
@@ -35,18 +36,29 @@ struct NameLine: View {
         .lineLimit(1)
         .truncationMode(.middle)
         .help(name)
-      if isSlowed { SlowedSign() }
+      if let slowness { SlowedSign(slowness: slowness) }
     }
   }
 }
 
 /// Says that a person has slowed something down. Nobody could tell afterwards without it.
 struct SlowedSign: View {
+  /// A single process is slow as a whole. Of a group it can be a part, and then it says how much.
+  var slowness = GroupProfile.Slowness.whole
+
   var body: some View {
-    Image(systemName: "tortoise")
-      .foregroundStyle(.secondary)
-      .help("Slowed down")
-      .accessibilityLabel("Slowed down")
+    HStack(spacing: 3) {
+      Image(systemName: "tortoise")
+      if let numbers = slowness.numbers {
+        Text(verbatim: numbers)
+          .font(.callout)
+          .fixedSize()
+      }
+    }
+    .foregroundStyle(.secondary)
+    .help(slowness.text)
+    .accessibilityElement()
+    .accessibilityLabel(slowness.text)
   }
 }
 

@@ -117,6 +117,7 @@ final class AppModel {
       await updateSampler()
       await mac.prepare()
       await readJournal()
+      await recallOverloads()
       // Two looks close together, so that there is CPU use to show from the start.
       await look()
       try? await Task.sleep(for: .seconds(1))
@@ -320,7 +321,7 @@ final class AppModel {
     }
     show(sample, to: watchers)
     await followCleanups(in: sample)
-    alert(about: sample)
+    await alert(about: sample)
     // After an order what could go has changed. The next look follows at once and reminds of that.
     // Before an order macOS was asked, and nobody may see a reminder any more.
     if isRoutine, await !carryOutOrder(of: sample), isReminderDue, isTimeToRemind {
@@ -351,7 +352,7 @@ final class AppModel {
 
   /// Tells about load that has gone on for too long and about an overload, when the person asked
   /// to be told.
-  private func alert(about sample: Sample) {
+  private func alert(about sample: Sample) async {
     alerts.after = .seconds(settings.alertAfterMinutes * 60)
     alerts.above = settings.alertAboveCPU
     // Asked on every look, so that a stretch that began while alerts were off is not told
@@ -365,13 +366,22 @@ final class AppModel {
       }
     }
     // Until macOS has answered nobody knows whether the person would hear of it.
-    guard let canNotify else { return }
-    let isHeard = settings.overloadAlertEnabled && canNotify
+    let isHeard = canNotify.map { settings.overloadAlertEnabled && $0 }
+    let known = alerts.overloads
     if let overload = alerts.due(sample.overload, now: sample.takenAt, isOn: isHeard) {
       mac.notifier.post(
         LoadAlerts.text(for: overload), title: LoadAlerts.title(for: overload), id: "overload",
         opening: .overview)
     }
+    if alerts.overloads != known {
+      try? await mac.store?.aside { [kept = alerts.overloads] in try $0.save(kept) }
+    }
+  }
+
+  /// Goes on with what a person has heard about overloads when the app ran the last time.
+  private func recallOverloads() async {
+    let before = try? await mac.store?.aside { try ($0.overloadMemory(), $0.lastOverload()) }
+    if let (memory, last) = before { alerts.goOn(with: memory, lastSeen: last) }
   }
 
   /// Reminds the person of what can go. Call it only when that is due.

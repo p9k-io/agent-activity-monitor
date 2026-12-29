@@ -65,7 +65,7 @@
           program: Program(name: "Simulator", part: "Phone 99 Pro", recordedName: "Simulator"),
           processes: [100_520, 100_521, 100_522])
       ]
-      part.slowed = images
+      part.slowed = [images]
       part.network.listen(100_500, on: 8888, .network)
       part.network.connect(100_022, to: 100_500, on: 8888)
       part.network.listen(100_516, on: 3001)

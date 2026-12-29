@@ -27,6 +27,8 @@
       for index in scene.processes.indices where scene.processes[index].pid == service {
         scene.processes[index].parent = morning
       }
+      // Three of the four workers of the tests are slow, and the rest of their Session is not.
+      scene.slowed += [100_106, 100_107, 100_108]
       scene.memory.saved = 3.1 * DemoMemory.gigabyte
       scene.memory.swap = 1.3 * DemoMemory.gigabyte
       // A rule cleans up what is left behind after half an hour, and dev servers after two hours at

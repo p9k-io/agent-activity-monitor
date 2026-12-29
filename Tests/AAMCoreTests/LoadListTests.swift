@@ -132,6 +132,54 @@ struct LoadListTests {
     #expect(LoadList(of: [], by: .memory, on: nil).share(of: 1) == 0)
   }
 
+  // MARK: Without a group
+
+  /// A backup reads and writes as root, and macOS tells nobody whose traffic that is.
+  @Test func `what nobody can tell a program for is told also when no program stands out`() {
+    let list = LoadList(
+      of: [Self.group("a", disk: 1_200_000)], by: .disk, on: Self.machine(disk: 241.2e6))
+
+    #expect(list.groups.isEmpty)
+    #expect(list.rests.map(\.title) == ["1 more program", "Not traced to a program"])
+    #expect(list.emptyText == "No program stands out")
+    #expect(
+      list.untracedText(locale: Locale(identifier: "en_US"))
+        == "Not traced to a program · 240 MB/s")
+  }
+
+  @Test func `many that take a little are no reason to say that nothing works`() {
+    let list = LoadList(
+      of: Self.small(90, cpu: 15), by: .cpu, on: Self.machine(cpu: 80))
+
+    #expect(list.groups.isEmpty)
+    #expect(list.rests.map(\.title) == ["90 more programs"])
+    #expect(list.emptyText == "No program stands out")
+    #expect(list.untracedText() == nil)
+  }
+
+  @Test func `nothing works hard only when there is no row at all`() {
+    let list = LoadList(
+      of: [Self.group("a", disk: 60_000)], by: .disk, on: Self.machine(disk: 70_000))
+
+    #expect(list.emptyText == "Nothing is working hard")
+    #expect(list.untracedText() == nil)
+  }
+
+  @Test(arguments: Resource.allCases)
+  func `as soon as one group has a row, nothing stands in the place of the groups`(
+    resource: Resource
+  ) {
+    let heavy = Self.group("a", cpu: 800, gigabytes: 20, disk: 90e6)
+
+    #expect(LoadList(of: [heavy], by: resource, on: Self.machine()).emptyText == nil)
+  }
+
+  @Test func `an alert about an overload says it in the same words`() {
+    let alert = LoadAlerts.text(for: Overload(firstCause: .cpu, beganAt: epoch, heaviest: []))
+
+    #expect(LoadList(of: [], by: .cpu, on: Self.machine()).emptyText.map { $0 + "." } == alert)
+  }
+
   // MARK: Memory
 
   @Test func `memory that is compressed or on the disk is taken off, to come to what is used`()

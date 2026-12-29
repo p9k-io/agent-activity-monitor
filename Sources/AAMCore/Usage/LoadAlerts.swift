@@ -4,7 +4,8 @@ import Foundation
 /// overload of the whole Mac.
 ///
 /// A stretch of load is told about once. When a Culprit stops being one and becomes one again
-/// later, that is a new stretch.
+/// later, that is a new stretch. Of an overload that holds even when the app is started again
+/// meanwhile.
 public struct LoadAlerts: Sendable {
   /// How long nothing is said about another overload. Tests alone can cause three in an hour, and
   /// whoever is told about each of them soon switches the alerts off.
@@ -16,10 +17,11 @@ public struct LoadAlerts: Sendable {
   public var above: Double
 
   private var told: Set<String> = []
-  /// The overload nothing more is said about, by the moment it began.
-  private var knownOverload: Date?
-  /// When a person was told about one the last time.
-  private var toldOfOverloadAt: Date?
+  /// What the next run of the app has to know. It changes only when something was decided.
+  public private(set) var overloads = OverloadMemory()
+  /// The known overload that lasted when the run before was over, until it is clear whether it
+  /// goes on.
+  private var interrupted: InterruptedOverload?
 
   public init(after: Duration, above: Double = 0) {
     self.after = after
@@ -48,24 +50,44 @@ public struct LoadAlerts: Sendable {
 
   // MARK: Overload
 
+  /// Goes on where the run of the app before was over. Call it before the first look.
+  ///
+  /// - Parameter lastSeen: The overload that one has seen last, whether it is known or not.
+  public mutating func goOn(with overloads: OverloadMemory, lastSeen: SeenOverload?) {
+    self.overloads = overloads
+    interrupted = lastSeen.flatMap {
+      $0.beganAt == overloads.known ? InterruptedOverload(seenAt: $0.seenAt) : nil
+    }
+  }
+
   /// The overload that lasts now when it is time to tell about it. Each is returned once, and
   /// not within half an hour of the one before. One that is still there after that is returned
-  /// then.
+  /// then. Ask at every look, also when there is none.
   ///
   /// - Parameter isOn: Whether a person would be told. One that they were not told about is not
-  ///   returned later, and keeps no other one quiet.
-  public mutating func due(_ overload: Overload?, now: Date, isOn: Bool = true) -> Overload? {
-    guard let overload, overload.beganAt != knownOverload else { return nil }
+  ///   returned later, and keeps no other one quiet. Nil when nobody knows yet: then nothing is
+  ///   decided.
+  public mutating func due(_ overload: Overload?, now: Date, isOn: Bool? = true) -> Overload? {
+    recognize(overload, now: now)
+    guard let isOn, let overload, overload.beganAt != overloads.known else { return nil }
     guard isOn else {
-      knownOverload = overload.beganAt
+      overloads.known = overload.beganAt
       return nil
     }
     // A clock that was set back puts the last time in the future.
-    let isRecent = toldOfOverloadAt.map { (0..<Self.pause).contains(now.timeIntervalSince($0)) }
+    let isRecent = overloads.toldAt.map { (0..<Self.pause).contains(now.timeIntervalSince($0)) }
     if isRecent == true { return nil }
-    knownOverload = overload.beganAt
-    toldOfOverloadAt = now
+    overloads = OverloadMemory(toldAt: now, known: overload.beganAt)
     return overload
+  }
+
+  /// Finds out whether an overload is the one from before the app was started again. This run gives
+  /// it another beginning, and by that it is known from then on.
+  private mutating func recognize(_ overload: Overload?, now: Date) {
+    if interrupted?.look(at: now) == false { interrupted = nil }
+    guard let overload, let before = interrupted else { return }
+    if before.goesOn(as: overload) { overloads.known = overload.beganAt }
+    interrupted = nil
   }
 
   /// What an alert about an overload is headed.
@@ -88,6 +110,61 @@ public struct LoadAlerts: Sendable {
         name + (place == 0 ? " holds " : " ") + Format.memory(share.memoryBytes)
       }
     }
-    return programs.isEmpty ? "No program stands out." : programs.joined(separator: ", ") + "."
+    return (programs.isEmpty ? LoadList.noProgramStandsOut : programs.joined(separator: ", ")) + "."
+  }
+}
+
+/// What a person has heard about overloads, as far as the next run of the app has to know it.
+/// Otherwise every update of the app could bring another alert.
+public struct OverloadMemory: Sendable, Equatable, Codable {
+  /// When they were told about one the last time.
+  public var toldAt: Date?
+  /// The one nothing more is said about, by the moment it began.
+  public var known: Date?
+
+  public init(toldAt: Date? = nil, known: Date? = nil) {
+    self.toldAt = toldAt
+    self.known = known
+  }
+}
+
+/// An overload, and the last look that has found it.
+public struct SeenOverload: Sendable, Equatable, Codable {
+  public let beganAt: Date
+  public let seenAt: Date
+
+  public init(beganAt: Date, seenAt: Date) {
+    self.beganAt = beganAt
+    self.seenAt = seenAt
+  }
+}
+
+/// An overload that lasted when the app stopped looking. Whoever looks next takes a minute to find
+/// it, and cannot know that it is older than their own first look.
+private struct InterruptedOverload {
+  private var firstLook: Date?
+  private var lastLook: Date
+  /// Between two looks of this run.
+  private var longestPause: TimeInterval = 0
+
+  init(seenAt: Date) { lastLook = seenAt }
+
+  /// Follows the looks of this run. False when nobody can tell any more whether it went on in
+  /// between.
+  mutating func look(at now: Date) -> Bool {
+    let pause = now.timeIntervalSince(lastLook)
+    guard (0...OverloadDetector.longestGap.seconds).contains(pause) else { return false }
+    if firstLook == nil { firstLook = now } else { longestPause = max(longestPause, pause) }
+    lastLook = now
+    return true
+  }
+
+  /// Whether another one has been there since the first look, as far as anybody can tell.
+  ///
+  /// The first look has nothing to compare with, so it takes a second one to know how busy the Mac
+  /// is. And the minute an overload is found by begins up to a pause after that.
+  func goesOn(as overload: Overload) -> Bool {
+    guard let firstLook else { return false }
+    return overload.beganAt.timeIntervalSince(firstLook) < 2 * longestPause
   }
 }

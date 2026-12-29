@@ -10,7 +10,7 @@
       case overloaded
       /// There is less memory than programs want.
       case shortOfMemory = "short-of-memory"
-      /// Nobody works hard.
+      /// Nobody works hard but a backup, and macOS does not tell whose that is.
       case calm
       /// Nothing is Stale, odd or failing.
       case tidy
@@ -42,7 +42,7 @@
       for part in [mac, browser, docker, terminal] { scene.add(part) }
       if !names.contains(.bare) {
         for part in [sessions, openCode, work] { scene.add(part) }
-        if names.contains(.firstDay) { scene.slowed = nil } else { scene.add(journal) }
+        if names.contains(.firstDay) { scene.slowed = [] } else { scene.add(journal) }
       }
       if names.isDisjoint(with: [.bare, .tidy]) {
         for part in [stale, odd, requests] { scene.add(part) }

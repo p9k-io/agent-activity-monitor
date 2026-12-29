@@ -21,6 +21,7 @@
         let cores = DemoHistory.mac.cores
         let all = Double(cores) * (state.awake / .seconds(1))
         let used = state.running.values.reduce(state.gone) { $0 + $1.used(at: seconds) }
+        let backedUp = scene.backup * 1e6 * (state.awake / .seconds(1))
         let held = state.running.values.reduce(made.system) {
           $0 + $1.process.megabytes * 1_048_576
         }
@@ -29,7 +30,7 @@
           takenAt: state.date, startedAt: DemoHistory.lastStart, awake: state.awake, cores: cores,
           busyTicks: UInt64(100 * (used.cpu + Self.untraced / 100 * all)),
           totalTicks: UInt64(100 * all),
-          disk: DiskBytes(read: UInt64(used.read), written: UInt64(used.written)),
+          disk: DiskBytes(read: UInt64(used.read + backedUp), written: UInt64(used.written)),
           memory: MachineMemory(
             physical: DemoHistory.mac.memory, used: UInt64(held - made.saved), held: UInt64(held),
             swapUsed: UInt64(made.swap), freed: UInt64(made.freed),

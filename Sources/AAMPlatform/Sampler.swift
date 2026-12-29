@@ -72,7 +72,7 @@ public actor Sampler {
   var programHistory = ProgramHistory()
   private var ticks = 0
   /// The look before.
-  private var last: Snapshot?
+  private(set) var last: Snapshot?
   /// The latest figures of the whole Mac.
   private var lastCounters: MachineCounters?
   /// What launchd runs, as far as it is known. Nil until launchd has given an answer.
@@ -88,6 +88,8 @@ public actor Sampler {
 
   /// The last minutes before a Mac freezes are the ones history is there for.
   var historyIsDue = Recurrence(every: .seconds(60))
+  /// How often in a row the store could not take any history.
+  var historyRefusals = 0
   /// What is remembered is only read by the command line tool and at the next start.
   private var savingIsDue = Recurrence(every: .seconds(180))
   private var pruningIsDue = Recurrence(every: .seconds(3 * 3600))

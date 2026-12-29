@@ -8,8 +8,16 @@ public struct GroupProfile: Sendable, Equatable {
   public let fact: String
   /// Nil when the look has not found out enough to judge it.
   public let verdict: Verdict?
-  /// Whether a person has slowed down some of it.
-  public let isSlowed: Bool
+  /// How much of it a person has slowed down. Nil when nothing of it is.
+  public let slowness: Slowness?
+
+  /// How much of a group runs slowly. What has ended does not count.
+  public enum Slowness: Sendable, Equatable {
+    /// Everything that runs. It is the same however many that are, so that its row stays as it is.
+    case whole
+    /// So many of the processes that run.
+    case part(Int, of: Int)
+  }
 
   /// Both in one line, below its name.
   public var text: String { "\(owner) · \(fact)" }
@@ -56,7 +64,7 @@ public struct GroupProfiler {
       owner: owner,
       fact: fact(about: group, members, by: resource, besides: [group.title, owner]),
       verdict: profiles.isEmpty ? nil : verdicts.fullVerdict(on: group),
-      isSlowed: members.contains(where: \.isSlowed))
+      slowness: GroupProfile.Slowness(of: members))
   }
 
   /// Its processes, from the one that takes the most. Empty when the look has no profiles.
@@ -195,6 +203,16 @@ public struct GroupProfiler {
     _ amount: Double, of members: [ProcessProfile], by resource: Resource
   ) -> Bool {
     amount > members.reduce(0) { $0 + $1.amount(of: resource) } / 2
+  }
+}
+
+extension GroupProfile.Slowness {
+  /// Nil when none of these is slow.
+  fileprivate init?(of members: [ProcessProfile]) {
+    let running = members.filter { !$0.process.isZombie }
+    let slow = running.count(where: \.isSlowed)
+    guard slow > 0 else { return nil }
+    self = slow == running.count ? .whole : .part(slow, of: running.count)
   }
 }
 

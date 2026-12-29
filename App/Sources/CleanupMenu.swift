@@ -89,7 +89,9 @@ struct CleanupItems: View {
       Button("Full Speed") { model.giveFullSpeed(to: slowed) }
         .help(CleanupChoices.fullSpeedHelp)
         .accessibilityIdentifier("cleanup.menu.full-speed")
-    } else if let slowDown = choices?.slowDown {
+    }
+    // Of a group that is slow in part, the rest can be slowed down as well.
+    if let slowDown = choices?.slowDown {
       ChoiceItem(choice: slowDown) { model.slowDown(subject) }
         .help(CleanupChoices.slowDownHelp)
         .accessibilityIdentifier("cleanup.menu.slow-down")

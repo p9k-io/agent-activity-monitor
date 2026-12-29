@@ -19,6 +19,7 @@
     // MARK: Nobody works hard
 
     static func calmDown(_ scene: inout DemoScene) {
+      scene.backup = 240
       // Whoever only runs for a while does not run now.
       let busy: Set<Int32> = [
         100_104, 100_106, 100_107, 100_108, 100_109, 100_110, 100_430, 100_431, images, 100_511,

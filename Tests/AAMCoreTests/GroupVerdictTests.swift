@@ -89,4 +89,68 @@ struct GroupVerdictTests {
     // It has rested for hours while the Session was at work.
     #expect(verdict(.working, [tool]) == .yourCall)
   }
+
+  // MARK: Why it has to stay
+
+  /// What is said about the group a process is in.
+  static func reason(_ scene: Scene, of pid: Int32 = 200) throws -> String {
+    let look = scene.look
+    let group = try #require(look.groups.first { $0.processes.contains { $0.pid == pid } })
+    return GroupVerdicts(profiles: scene.profiler.profiles(), sessions: look.reading.sessions)
+      .fullVerdict(on: group).reason
+  }
+
+  static let metadata =
+    "/System/Library/Frameworks/CoreServices.framework/Frameworks/Metadata.framework/Versions/A/"
+    + "Support"
+
+  /// Its menu offers to end something, and "It belongs to macOS" would speak against that.
+  @Test func `a group of which only a part has to stay names that part`() throws {
+    let spotlight = Scene(processes: [
+      .make(200, path: "\(Self.metadata)/mdworker_shared"),
+      .make(201, path: "\(Self.metadata)/mds", user: 0),
+    ])
+    let browser = Scene(processes: [CleanupChoicesTests.updater, Scene.browser])
+    let example = Scene(processes: [Self.example(200), Self.example(201)]).with {
+      $0.protected = [201]
+    }
+
+    // As the row of the process below it says, and not as its file is called.
+    #expect(try Self.reason(spotlight) == "Spotlight · index of macOS has to stay.")
+    #expect(
+      try Self.reason(browser, of: 70) == "Example Browser · Updater of another user has to stay.")
+    #expect(try Self.reason(example) == "example has to stay. Agent Activity Monitor runs in it.")
+  }
+
+  @Test func `what holds for a whole group names none of it`() throws {
+    let spotlight = Scene(processes: [
+      .make(200, path: "\(Self.metadata)/mds_stores", user: 0),
+      .make(201, path: "\(Self.metadata)/mds", user: 0),
+      // It has ended, so it says nothing about the others.
+      .make(202, path: "\(Self.metadata)/mdworker_shared", zombie: true),
+    ])
+
+    #expect(try Self.reason(spotlight) == "It belongs to macOS, not to you.")
+    #expect(
+      try Self.reason(Scene(processes: [Self.example(200, user: 0)]))
+        == "It belongs to another user.")
+  }
+
+  /// None of them can be ended, and still no sentence is true of all.
+  @Test func `a group that has to stay for more than one reason names one with its own`() throws {
+    let scene = Scene(processes: [
+      .make(200, path: "/usr/libexec/example", user: 0), Self.example(201, user: 0),
+    ])
+
+    #expect(try Self.reason(scene) == "example of macOS has to stay.")
+  }
+
+  @Test func `what waits to be collected does not have to stay`() throws {
+    let scene = Scene(processes: [
+      .make(300, path: "/opt/bin/other"), .make(301, path: "/opt/bin/another"),
+      Self.example(200, parent: 300, zombie: true), Self.example(201, parent: 301, zombie: true),
+    ])
+
+    #expect(try Self.reason(scene) == "It has ended already and waits for other to collect it.")
+  }
 }

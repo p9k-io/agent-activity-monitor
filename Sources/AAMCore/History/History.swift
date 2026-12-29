@@ -83,6 +83,11 @@ public struct HistoryRecorder: Sendable {
     }
   }
 
+  /// Takes back what was taken out and could not be written, so that it comes out again.
+  public mutating func putBack(_ taken: [HistoryBucket]) {
+    for bucket in taken { add(bucket) }
+  }
+
   private mutating func add(
     _ processes: [AttributedProcess], _ minute: Date, _ project: Project, _ session: SessionID?,
     _ usage: Usage, _ elapsed: TimeInterval
@@ -90,14 +95,24 @@ public struct HistoryRecorder: Sendable {
     for (kind, members) in Dictionary(grouping: processes, by: \.kind) {
       let percent = members.reduce(0) { $0 + usage.cpuPercent(of: $1.process.key) }
       guard percent >= busyAbove else { continue }
-      let key = Key(minute: minute, project: project, session: session, kind: kind)
-      let before = buckets[key] ?? (0, 0, 0)
-      buckets[key] = (
-        before.cpuSeconds + percent / 100 * elapsed,
-        max(before.peakResident, members.reduce(0) { $0 + $1.process.residentBytes }),
-        max(before.peakMemory, members.reduce(0) { $0 + $1.process.memoryBytes })
-      )
+      add(
+        HistoryBucket(
+          minute: minute, project: project, session: session, kind: kind,
+          cpuSeconds: percent / 100 * elapsed,
+          peakResidentBytes: members.reduce(0) { $0 + $1.process.residentBytes },
+          peakMemoryBytes: members.reduce(0) { $0 + $1.process.memoryBytes }))
     }
+  }
+
+  private mutating func add(_ bucket: HistoryBucket) {
+    let key = Key(
+      minute: bucket.minute, project: bucket.project, session: bucket.session, kind: bucket.kind)
+    let before = buckets[key] ?? (0, 0, 0)
+    buckets[key] = (
+      before.cpuSeconds + bucket.cpuSeconds,
+      max(before.peakResident, bucket.peakResidentBytes),
+      max(before.peakMemory, bucket.peakMemoryBytes)
+    )
   }
 }
 

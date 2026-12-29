@@ -25,8 +25,10 @@
     var canNotify = true
     /// Why the store cannot be opened.
     var storeProblem: String?
-    /// The process a person has slowed down, with what it had started.
-    var slowed: Int32?
+    /// The processes a person has slowed down, each with what it had started.
+    var slowed: [Int32] = []
+    /// What a backup reads, in megabytes a second. macOS does not tell whose that is.
+    var backup = 0.0
     /// What happens when somebody says so, one after the other.
     var steps: [DemoStep] = []
     /// How long the Sampler has looked when the demo begins, in seconds. How the load went, and what
@@ -49,7 +51,7 @@
       network.add(part.network)
       items += part.items
       signers.merge(part.signers) { first, _ in first }
-      slowed = slowed ?? part.slowed
+      slowed += part.slowed
       steps += part.steps
       past.add(part.past)
     }
