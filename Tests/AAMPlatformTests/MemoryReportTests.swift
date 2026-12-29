@@ -111,7 +111,9 @@ struct MemoryReportTests {
   }
 
   /// What `aam report` is made of: one Session that held 300 MB at most, with 800 MB resident.
-  var usage: UsageRows {
+  var usage: UsageRows { usage(held: 300 * Self.megabyte) }
+
+  func usage(held: UInt64) -> UsageRows {
     let (alpha, session) = (Project(root: "/work/alpha"), SessionID(harness: .codex, value: "s"))
     return UsageRows(
       UsageReport(
@@ -121,7 +123,7 @@ struct MemoryReportTests {
         peaks: [
           UsagePeak(
             project: alpha, session: session, residentBytes: 800 * Self.megabyte,
-            memoryBytes: 300 * Self.megabyte)
+            memoryBytes: held)
         ], titles: [:]),
       days: 1, since: epoch)
   }
@@ -131,6 +133,15 @@ struct MemoryReportTests {
 
     #expect(row["peakMemoryBytes"] == .integer(300 << 20))
     #expect(row["peakResidentBytes"] == .integer(800 << 20))
+  }
+
+  /// An older version has not measured it, and nothing that runs holds nothing.
+  @Test func `a report does not take what nobody has measured for none`() throws {
+    let row = try #require(try json(usage(held: 0))["sessions"]?.array?.first)
+
+    #expect(row["peakMemoryBytes"] == nil)
+    #expect(row["peakResidentBytes"] == .integer(800 << 20))
+    #expect(!usage(held: 0).text.contains("0 MB"))
   }
 
   @Test func `the tables show what is held and leave the resident memory out`() throws {

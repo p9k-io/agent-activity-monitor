@@ -134,7 +134,8 @@ programs=$(
 complain "Nobody has looked at what these programs do:" "$programs"
 
 # The manifest is what really keeps the two modules out of the command line tool: neither the tool
-# nor anything it is built from may depend on them.
+# nor anything it is built from may depend on them. It also says where each part lies, because
+# everything above looks into two folders only.
 parts='AAMPlatform depends on AAMCore
 AAMCleanup depends on AAMCore
 AAMCleanup depends on AAMPlatform
@@ -143,14 +144,17 @@ aam depends on AAMCore
 aam depends on AAMPlatform
 aam depends on ArgumentParser
 aam-signature-helper depends on AAMPlatform
+aam-signature-helper lies in Tests/SignatureHelper
+aam-test-helper lies in Tests/TestHelper
 this package depends on sparkle
 this package depends on swift-argument-parser'
 described=$(
   swift package describe --type json | jq -r '
     (.dependencies[] | "this package depends on \(.identity)"),
     (.targets[] | select(.type != "test") | .name as $name
-      | ((.target_dependencies // []) + (.product_dependencies // []))[]
-      | "\($name) depends on \(.)")'
+      | (((.target_dependencies // []) + (.product_dependencies // []))[]
+          | "\($name) depends on \(.)"),
+        (select(.path != "Sources/\($name)") | "\($name) lies in \(.path)"))'
 )
 case $described in
   *"aam depends on AAMPlatform"*) ;;
@@ -162,7 +166,7 @@ complain "Package.swift: nobody has looked at this, or it must not be:" "$depend
 
 # The app is built from its own sources and from this package. Whatever else can be named there
 # brings code from elsewhere.
-named=$(grep -nE '^[^#]*([[{]|- |(^|[[:space:]])(url|github|path|include)[[:space:]]*:)' App/project.yml)
+named=$(grep -nE '^[^#]*([[{]|- |(^|[[:space:]])(url|github|path|include)[[:space:]]*:|sources:[[:space:]]*[^#[:space:]])' App/project.yml)
 foreign=$(
   printf '%s\n' "$named" \
     | grep -vE '^[0-9]+:[[:space:]]*(- Sources|- package: AAM|path: \.\.|scheme: \{\})[[:space:]]*(#.*)?$' \

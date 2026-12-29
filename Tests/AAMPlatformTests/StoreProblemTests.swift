@@ -164,6 +164,32 @@ struct StoreProblemTests {
     #expect(StoreError.explanation(of: error, opening: url) == sentence)
   }
 
+  /// No file can be made there any more, and SQLite says only that it cannot open one.
+  @Test(arguments: [SQLITE_CANTOPEN, SQLITE_IOERR])
+  func `a disk without room is full, whatever SQLite calls it`(code: Int32) {
+    let url = URL(fileURLWithPath: "/work/state/aam.sqlite")
+    let error = StoreError(description: "unable to open database file", code: code)
+    func isFull(room: Int?) -> Bool {
+      StoreError.explanation(of: error, opening: url, room: room) == Self.full
+    }
+
+    #expect(isFull(room: 0))
+    // What macOS tells of a full one.
+    #expect(isFull(room: 2_191_360))
+    #expect(!isFull(room: 1 << 30))
+    #expect(!isFull(room: nil))
+  }
+
+  @Test func `the room is that of the disk the store belongs to`() throws {
+    let directory = try TemporaryDirectory()
+    let missing = directory.url.appendingPathComponent("gone/aam.sqlite")
+
+    let room = StoreError.room(around: directory.url.appendingPathComponent("aam.sqlite"))
+
+    #expect(try #require(room) > 0)
+    #expect(StoreError.room(around: missing) == nil)
+  }
+
   /// macOS would say it in the language of the person, among English words.
   @Test func `what macOS says about a folder is not repeated`() throws {
     let url = URL(fileURLWithPath: "/work/state/aam.sqlite")

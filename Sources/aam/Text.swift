@@ -50,6 +50,10 @@ func memory(_ bytes: UInt64?) -> String {
   bytes.map(Format.memory) ?? "–"
 }
 
+/// The most memory something held, out of the history. 0 stands there for what nobody has measured:
+/// whatever runs holds some.
+func measured(_ bytes: UInt64) -> UInt64? { bytes > 0 ? bytes : nil }
+
 /// How long ago `date` was, or a dash when it is not known.
 func age(of date: Date?, now: Date) -> String {
   date.map { Format.span(from: $0, to: now) } ?? "–"

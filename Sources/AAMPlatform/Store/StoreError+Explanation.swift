@@ -14,6 +14,11 @@ extension StoreError {
   ///   - error: What opening the store has thrown.
   ///   - url: Where the store is.
   public static func explanation(of error: any Error, opening url: URL) -> String {
+    explanation(of: error, opening: url, room: room(around: url))
+  }
+
+  /// - Parameter room: How many bytes are free on the disk. Nil when macOS does not tell.
+  static func explanation(of error: any Error, opening url: URL, room: Int?) -> String {
     let file = shortPath(of: url)
     guard let error = error as? StoreError else {
       return explanation(
@@ -22,9 +27,13 @@ extension StoreError {
     if error.description == isOfNewerVersion.description {
       return "The database was written by a newer version of the app."
     }
+    let isFull = room.map { $0 < leastRoom } ?? false
     switch error.code {
     // What the app itself has found out is no word of SQLite.
     case nil: return error.description.prefix(1).uppercased() + error.description.dropFirst() + "."
+    case SQLITE_FULL?: return diskIsFull
+    // Where no file can be made any more, SQLite says only that it cannot open one.
+    case SQLITE_CANTOPEN? where isFull, SQLITE_IOERR? where isFull: return diskIsFull
     case SQLITE_NOTADB?, SQLITE_CORRUPT?:
       return "The database is damaged. Move \(file) away and open the app again, and it begins "
         + "with a new one."
@@ -37,7 +46,6 @@ extension StoreError {
     case SQLITE_BUSY?, SQLITE_LOCKED?:
       return "Another program is using the database and lets nobody else in. Quit that program and "
         + "open this app again."
-    case SQLITE_FULL?: return diskIsFull
     case SQLITE_IOERR?:
       return "The disk could not read or write the database. First Aid in Disk Utility can check "
         + "it."
@@ -49,6 +57,16 @@ extension StoreError {
   }
 
   private static let diskIsFull = "The disk is full. Make some room on it and open the app again."
+  /// With fewer bytes than this a disk counts as full. Its file system keeps some for itself: on one
+  /// where nothing could be written any more, macOS still told of two megabytes.
+  private static let leastRoom = 16 << 20
+
+  /// How many bytes are free on the disk a file belongs to.
+  static func room(around url: URL) -> Int? {
+    let folder = url.deletingLastPathComponent()
+    return try? folder.resourceValues(forKeys: [.volumeAvailableCapacityKey])
+      .volumeAvailableCapacity
+  }
 
   /// Why there is no folder for the database. The app makes it when it is started for the first
   /// time.

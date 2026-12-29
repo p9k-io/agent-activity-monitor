@@ -50,6 +50,8 @@ struct ProgramRowsTests: CommandLineSuite {
           "peakMemoryBytes": .integer(2 << 30), "bytesRead": .integer(5_000_000),
           "bytesWritten": .integer(20_000_000),
         ]))
+    // Nobody has measured the memory of the other two.
+    #expect(programs.map { $0["peakMemoryBytes"] != nil } == [true, false, true, false])
   }
 
   /// After a few days only whole hours are known, so it can be longer than what was asked for.

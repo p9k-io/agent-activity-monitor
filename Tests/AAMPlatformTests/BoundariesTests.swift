@@ -45,15 +45,19 @@ struct BoundariesTests {
 
     """
 
-  /// - Parameter targets: What each target depends on. Whatever is no target is from a package.
+  /// - Parameters:
+  ///   - targets: What each target depends on. Whatever is no target is from a package.
+  ///   - places: Where those lie that have no folder of their name.
   private func describe(
-    _ targets: [String: [String]], packages: [String] = ["swift-argument-parser", "sparkle"]
+    _ targets: [String: [String]], packages: [String] = ["swift-argument-parser", "sparkle"],
+    places: [String: String] = [:]
   ) throws {
     let described: [String: Any] = [
       "dependencies": packages.map { ["identity": $0] },
       "targets": targets.map { name, needs -> [String: Any] in
         [
           "name": name, "type": name.hasSuffix("Tests") ? "test" : "library",
+          "path": places[name] ?? "Sources/\(name)",
           "target_dependencies": needs.filter { targets[$0] != nil },
           "product_dependencies": needs.filter { targets[$0] == nil },
         ]
@@ -438,6 +442,18 @@ struct BoundariesTests {
     #expect(!result.isContent)
   }
 
+  /// Nobody looks at code that lies anywhere else.
+  @Test func `a target with a folder of its own is noticed`() throws {
+    try describe(
+      Self.targets.merging(["Widget": [], "aam-test-helper": []]) { $1 },
+      places: ["Widget": "Widget", "aam-test-helper": "Tests/TestHelper"])
+
+    let result = try check()
+
+    #expect(result.text.split(separator: "\n").dropFirst() == ["Widget lies in Widget"])
+    #expect(!result.isContent)
+  }
+
   /// Without an answer nobody knows what the command line tool is built from.
   @Test(arguments: ["", "{}", #"{"dependencies": [], "targets": [{"name": "aam"}]}"#])
   func `an answer that says nothing about the package is no good answer`(answer: String) throws {
@@ -449,7 +465,7 @@ struct BoundariesTests {
   @Test(arguments: [
     "  Client:\n    url: https://example.com/client", "  Client: {github: example/client}",
     "      - package: Client", "      - sdk: WebKit.framework",
-    "      - framework: Client.framework",
+    "      - framework: Client.framework", "    sources: Client",
     "include: other.yml",
   ])
   func `the app is built from nothing but the package`(line: String) throws {

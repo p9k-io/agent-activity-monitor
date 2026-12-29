@@ -13,8 +13,8 @@ struct ProgramRows: Encodable {
     /// `(not traced)` for what the Mac used and nobody can tell for whom.
     let program: String
     let cpuSeconds: Double
-    /// The most its processes held together at one look.
-    let peakMemoryBytes: UInt64
+    /// The most its processes held together at one look. Left out when nobody has measured it.
+    let peakMemoryBytes: UInt64?
     let bytesRead: UInt64
     let bytesWritten: UInt64
   }
@@ -40,7 +40,8 @@ struct ProgramRows: Encodable {
     period = report.period.map { Period(start: $0.start, end: $0.end) }
     programs = totals.map {
       Row(
-        program: $0.program, cpuSeconds: $0.cpuSeconds, peakMemoryBytes: $0.peakMemoryBytes,
+        program: $0.program, cpuSeconds: $0.cpuSeconds,
+        peakMemoryBytes: measured($0.peakMemoryBytes),
         bytesRead: $0.bytesRead, bytesWritten: $0.bytesWritten)
     }
     text =
@@ -54,7 +55,7 @@ struct ProgramRows: Encodable {
       totals.map { total in
         [
           Format.cpuTime(total.cpuSeconds),
-          total.peakMemoryBytes > 0 ? memory(total.peakMemoryBytes) : "–",
+          memory(measured(total.peakMemoryBytes)),
           Format.traffic(total.bytesRead), Format.traffic(total.bytesWritten), total.label,
         ]
       })
