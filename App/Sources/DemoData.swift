@@ -64,6 +64,7 @@
 
     // MARK: Where everything is
 
+    static let home = "/Users/demo"
     static let storefront = "/Users/demo/work/storefront"
     static let api = "/Users/demo/work/api"
     static let docs = "/Users/demo/work/docs-site"

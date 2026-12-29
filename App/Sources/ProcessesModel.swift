@@ -46,6 +46,8 @@ final class ProcessesModel {
   /// Nil when nothing is to come into view any more.
   private(set) var scroll: Scroll?
 
+  /// The Mac they run on.
+  private let mac: WatchedMac
   private var look: Look?
   /// How often another section has sent a person here.
   private var visit = 0
@@ -66,6 +68,8 @@ final class ProcessesModel {
   var inspectionRequest: InspectionRequest {
     InspectionRequest(process: selection, takenAt: look?.sample.takenAt)
   }
+
+  init(of mac: WatchedMac) { self.mac = mac }
 
   // MARK: Looks
 
@@ -143,9 +147,17 @@ final class ProcessesModel {
       inspection = nil
       return
     }
-    let inspection = await Self.inspection(of: selection, in: look, after: inspection)
+    let known = await Self.inspection(of: selection, in: look, home: mac.home, after: inspection)
     guard !Task.isCancelled else { return }
-    self.inspection = inspection
+    inspection = known
+    // The looks read the files of all programs a few at a time. A person has chosen this one, so it
+    // does not wait for its turn.
+    guard known.needsSignature, let process = known.profile?.process else { return }
+    let signature = await mac.sampler.signature(of: process)
+    let whole = await Self.inspection(
+      of: selection, in: look, home: mac.home, signature: signature, after: known)
+    guard !Task.isCancelled else { return }
+    inspection = whole
   }
 
   // With a thousand processes either takes a good part of a frame, and the window has to answer
@@ -162,11 +174,12 @@ final class ProcessesModel {
 
   @concurrent
   nonisolated private static func inspection(
-    of process: ProcessRecord.Key, in look: Look, after last: ProcessInspection?
+    of process: ProcessRecord.Key, in look: Look, home: String, signature: CodeSignature? = nil,
+    after last: ProcessInspection?
   ) async -> ProcessInspection {
     ProcessInspection(
       of: process, among: look.sample.profiles, by: look.proposer,
-      cannotRemember: look.cannotRemember, home: NSHomeDirectory(), after: last)
+      cannotRemember: look.cannotRemember, home: home, signature: signature, after: last)
   }
 
   // MARK: Choosing

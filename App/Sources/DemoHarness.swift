@@ -140,7 +140,7 @@
             DemoHarness(harness: $0, mac: mac)
           },
           linkers: [DemoLinker(loads: scene.loads)], hosts: [DemoHost(sessions: scene.sessions)],
-          projects: DemoProjects(), home: "/Users/demo"),
+          projects: DemoProjects(), home: DemoData.home),
         machine: mac, launchItems: mac, sockets: mac, stillness: mac, signatures: mac,
         machineRights: mac, store: store)
     }

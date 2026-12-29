@@ -295,6 +295,16 @@ public actor Sampler {
     await Self.aside { for path in paths { _ = signatures.read(path) } }
   }
 
+  /// Who signed the program of a process somebody asks about. Its file is read at once, while those of
+  /// all others are read a few after each look.
+  ///
+  /// - Returns: Nil when nobody knows where its program lies. By the name alone another file would be
+  ///   read.
+  nonisolated public func signature(of process: ProcessRecord) async -> CodeSignature? {
+    guard let signatures, process.executablePath.hasPrefix("/") else { return nil }
+    return await Self.aside { signatures.read(process.executablePath) }
+  }
+
   /// Starts something beside the looks, unless it still goes on from an earlier one.
   private func start(
     _ errand: Errand, _ work: @escaping @Sendable (isolated Sampler) async -> Void

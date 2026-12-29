@@ -71,7 +71,7 @@ final class AppModel {
   /// What a person has chosen in the section Overview and in the menu bar.
   let overview = OverviewModel()
   /// What a person has chosen in the section Processes.
-  let processes = ProcessesModel()
+  let processes: ProcessesModel
   /// Tells the items of a menu when to go by the latest look.
   let menuOpenings = MenuOpenings()
   /// Looks for a newer version of the app. Left out of debug builds.
@@ -101,6 +101,7 @@ final class AppModel {
 
   init(of mac: WatchedMac) {
     self.mac = mac
+    processes = ProcessesModel(of: mac)
     settings = AppSettings.load(from: mac.defaults)
     reminders = ReminderSchedule(in: mac.defaults)
     #if DEBUG

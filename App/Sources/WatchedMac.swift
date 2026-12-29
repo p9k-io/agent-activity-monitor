@@ -24,6 +24,8 @@ struct WatchedMac {
   let defaults: UserDefaults
   let loginItem: LoginItem
   let elsewhere: Elsewhere
+  /// The home folder of the person. A path in it is short on show.
+  let home: String
   /// What time it is there.
   let now: () -> Date
   let thermalState: () -> ProcessInfo.ThermalState
@@ -70,7 +72,8 @@ extension WatchedMac {
       history: HistoryModel(
         source: store,
         mac: MachineSize(cores: process.processorCount, memory: process.physicalMemory)),
-      defaults: .app, loginItem: .system, elsewhere: .system, now: { Date() },
+      defaults: .app, loginItem: .system, elsewhere: .system,
+      home: NSHomeDirectory(), now: { Date() },
       thermalState: { process.thermalState },
       canSee: { $0.occlusionState.contains(.visible) }, show: bringToFront,
       showApplication: bringToFront)

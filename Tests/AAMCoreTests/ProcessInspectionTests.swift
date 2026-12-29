@@ -10,12 +10,13 @@ struct ProcessInspectionTests {
 
   /// What a person sees about one process.
   static func inspection(
-    of pid: Int32, in scene: Scene, cannotRemember: String? = nil,
+    of pid: Int32, in scene: Scene, cannotRemember: String? = nil, signature: CodeSignature? = nil,
     after last: ProcessInspection? = nil
   ) -> ProcessInspection {
     ProcessInspection(
       of: last?.process ?? scene.key(pid), among: scene.profiler.profiles(),
-      by: scene.look.proposer, cannotRemember: cannotRemember, home: "/Users/me", after: last)
+      by: scene.look.proposer, cannotRemember: cannotRemember, home: "/Users/me",
+      signature: signature, after: last)
   }
 
   // MARK: What can be done
@@ -98,6 +99,50 @@ struct ProcessInspectionTests {
 
     #expect(facts.first { $0.label == "File" }?.text == "~/bin/example")
     #expect(facts.first { $0.label == "Signed by" }?.text == "Being read…")
+  }
+
+  /// The looks read a few files at a time. Nobody should wait for the one they have chosen.
+  @Test func `who signed the program is told as soon as its file was read`() {
+    let scene = Scene(processes: [
+      .make(200, path: "/opt/bin/example", startedAfter: 3600),
+      .make(201, path: "example-worker", startedAfter: 3600),
+    ])
+    let gone = Scene(processes: [])
+    let read = CodeSignature(signer: .localOnly, identifier: nil)
+
+    let before = Self.inspection(of: 200, in: scene)
+    let after = Self.inspection(of: 200, in: scene, signature: read)
+
+    #expect(before.needsSignature)
+    #expect(!after.needsSignature)
+    #expect(after.facts.first { $0.label == "Signed by" }?.text == CodeSigner.localOnly.label)
+    // Of that one only the name is known, and the other one has ended.
+    #expect(!Self.inspection(of: 201, in: scene).needsSignature)
+    #expect(!Self.inspection(of: 200, in: gone, after: before).needsSignature)
+  }
+
+  /// A look that began before the file was read does not know it yet.
+  @Test func `who signed the program stays on show until a look knows it as well`() {
+    let path = "/opt/bin/example"
+    let scene = Scene(processes: [
+      .make(200, path: path, startedAfter: 3600), .make(201, path: path, startedAfter: 3600),
+    ])
+    let informed = scene.with {
+      $0.signatures = [path: CodeSignature(signer: .apple, identifier: nil)]
+    }
+    func signer(_ inspection: ProcessInspection) -> CodeSigner? {
+      inspection.profile?.signature?.signer
+    }
+
+    let read = Self.inspection(
+      of: 200, in: scene, signature: CodeSignature(signer: .localOnly, identifier: nil))
+
+    #expect(signer(Self.inspection(of: 200, in: scene, after: read)) == .localOnly)
+    #expect(signer(Self.inspection(of: 200, in: informed, after: read)) == .apple)
+    // Another process has its own.
+    let other = ProcessInspection(
+      of: scene.key(201), among: scene.profiler.profiles(), by: scene.look.proposer, after: read)
+    #expect(signer(other) == nil)
   }
 
   static let owners: [(Belonging, String?)] = [

@@ -20,13 +20,17 @@ public struct ProcessInspection: Sendable, Equatable {
   ///   - proposer: Knows what the look found, and words what can be done about it.
   ///   - cannotRemember: Why nothing at all can be slowed down. Nil when it can.
   ///   - home: The home folder of the person, for short paths.
-  ///   - last: What was on show until now, about this process or another one.
+  ///   - signature: Who signed its program, when somebody has found that out since the look.
+  ///   - last: What was on show until now, about this process or another one. What was found out about
+  ///     its program stays until a look knows it as well.
   public init(
     of process: ProcessRecord.Key, among profiles: [ProcessProfile], by proposer: CleanupProposer,
-    cannotRemember: String? = nil, home: String? = nil, after last: ProcessInspection? = nil,
-    calendar: Calendar = .current, locale: Locale = .current
+    cannotRemember: String? = nil, home: String? = nil, signature: CodeSignature? = nil,
+    after last: ProcessInspection? = nil, calendar: Calendar = .current, locale: Locale = .current
   ) {
-    if let profile = profiles.first(where: { $0.id == process }) {
+    let last = last?.process == process ? last : nil
+    if var profile = profiles.first(where: { $0.id == process }) {
+      profile.signature = profile.signature ?? signature ?? last?.profile?.signature
       self.process = process
       self.profile = profile
       facts = profile.facts(
@@ -34,13 +38,18 @@ public struct ProcessInspection: Sendable, Equatable {
         home: home, isReadingSignatures: true, calendar: calendar, locale: locale)
       choices = proposer.choices(for: profile, cannotRemember: cannotRemember)
     } else {
-      let last = last?.process == process ? last : nil
       self.process = process
       profile = last?.profile
       facts = last?.facts ?? []
       choices = nil
       hasEnded = true
     }
+  }
+
+  /// Whether nobody has read yet who signed its program, although it is known where that lies.
+  public var needsSignature: Bool {
+    guard let profile, !hasEnded else { return false }
+    return profile.signature == nil && profile.process.executablePath.hasPrefix("/")
   }
 
   /// Whether the person can switch it off in System Settings, among what starts by itself.

@@ -21,7 +21,7 @@ One function is deprecated: `SMCopyAllJobDictionaries` of ServiceManagement tell
   - `xcrun simctl`: to shut a simulator down. The app says when it could not within a minute.
   - cmux's own tool: to name its panels and show one. Its last answer holds until the next. Before the first one only the Host is known. The command line tool does not ask, because it does not print those names.
 - Any of these tools may hang, and only Cleanup may end a process ([ADR 0001](0001-only-the-app-terminates-processes.md)). So one that takes too long is left to itself, and no other one of its kind starts before it has ended. While cmux hangs, its tool takes a quarter of a minute to say so, and no look waits for that. Only `taskpolicy` has no limit: it makes one system call and asks nobody.
-- Apple documents no way to open the page of System Settings where a person allows an application to notify them. The app opens it by its address, `x-apple.systempreferences:com.apple.Notifications-Settings.extension`. Should that change, System Settings opens where the person has left it, and the button beside the sentence that notifications are off leads nowhere better.
+- Apple documents no way to open the page of System Settings where a person allows an application to notify them. The app opens it by its address, `x-apple.systempreferences:com.apple.Notifications-Settings.extension`. Should the address change, System Settings opens where the person has left it.
 - Fan speed and temperatures are not shown. System thermal state stands in for them.
 - A browser content process is linked to its application by the files it has open or mapped.
 - Environment variables are read by name from an explicit list, only where the system exposes them.
