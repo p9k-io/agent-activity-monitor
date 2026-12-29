@@ -79,6 +79,34 @@ public actor Sampler {
   private(set) var launch: LaunchState?
   /// The ports of other users, as they were when somebody looked at them the last time.
   private var foreign: [ForeignListener]?
+  /// A server can start and end while nettop runs. Remember the ports seen in the meantime
+  /// and who else could have held them, including processes whose sockets were unreadable.
+  private struct PendingPorts {
+    var own: Set<Int32> = []
+    var others: Set<Int32> = []
+    var covered: [UInt16: Reach] = [:]
+
+    mutating func record(_ snapshot: Snapshot, sockets: SocketTable?, user: UInt32) {
+      for process in snapshot.processes {
+        if process.userID == user && sockets?.unreadable.contains(process.pid) != true {
+          own.insert(process.pid)
+        } else {
+          others.insert(process.pid)
+        }
+      }
+      for listener in sockets?.listeners ?? [] {
+        covered[listener.port] = max(covered[listener.port] ?? .thisMac, listener.reach)
+      }
+    }
+
+    func excludes(_ listener: ForeignListener, user: UInt32) -> Bool {
+      if others.contains(listener.pid) { return false }
+      if let owner = listener.userAtReading { return owner == user }
+      if own.contains(listener.pid) { return true }
+      return covered[listener.port].map { $0 >= listener.reach } ?? false
+    }
+  }
+  private var pendingPorts: PendingPorts?
   /// Whether somebody looks at them right now.
   private var foreignIsWanted = false
   /// Whether that is answered since they do, if only with that nobody can tell.
@@ -193,6 +221,11 @@ public actor Sampler {
       }
     }
 
+    pendingPorts?.record(snapshot, sockets: facts.sockets, user: ownUser)
+    if errands[.foreignPorts] == nil, let pendingPorts {
+      foreign?.removeAll { pendingPorts.excludes($0, user: ownUser) }
+      self.pendingPorts = nil
+    }
     forgetWhoHandedOnTheirPort(in: snapshot, sockets: facts.sockets)
     foreignIsWanted = detail.contains(.foreignPorts)
     if foreignIsWanted {
@@ -254,13 +287,14 @@ public actor Sampler {
     if isDue || needsYoungerLaunchState {
       start(.launchItems) { await $0.readLaunchItems() }
     }
-    if detail.contains(.foreignPorts), foreignIsDue.now(at: snapshot.awake) {
+    if detail.contains(.foreignPorts), foreignIsDue.now(at: snapshot.awake),
+      errands[.foreignPorts] == nil
+    {
       let sockets = sample.facts.sockets
       let own = snapshot.pids(of: ownUser, toldBy: sockets)
-      start(.foreignPorts) {
-        await $0.readForeignPorts(besides: own)
-        $0.forgetWhoHandedOnTheirPort(in: snapshot, sockets: sockets)
-      }
+      pendingPorts = PendingPorts()
+      pendingPorts?.record(snapshot, sockets: sockets, user: ownUser)
+      start(.foreignPorts) { await $0.readForeignPorts(besides: own) }
     }
     // Those of background items come first, because there is hardly ever any.
     let unread = (oddities.unread + builder.unread).prefix(Self.filesPerLook)

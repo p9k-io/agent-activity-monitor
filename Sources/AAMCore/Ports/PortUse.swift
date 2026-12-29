@@ -45,6 +45,12 @@ public struct Listener: Sendable, Equatable {
 
 /// A TCP port that a process of another user waits for connections on.
 public struct ForeignListener: Sendable, Equatable {
+  /// A hint for the next look, separate from the listener reported by nettop.
+  package var userAtReading: UInt32?
+
+  public static func == (lhs: Self, rhs: Self) -> Bool {
+    lhs.pid == rhs.pid && lhs.name == rhs.name && lhs.port == rhs.port && lhs.reach == rhs.reach
+  }
   public let pid: Int32
   /// The name of the program, which the system may have cut short.
   public let name: String

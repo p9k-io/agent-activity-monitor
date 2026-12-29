@@ -23,7 +23,27 @@ public struct SystemSockets: SocketSource {
   }
 
   public func foreignListeners(besides pids: Set<Int32>) -> [ForeignListener]? {
-    nettop.output().flatMap(NettopOutput.parse)?.filter { !pids.contains($0.pid) }
+    guard let output = nettop.output(), let listeners = NettopOutput.parse(output) else {
+      return nil
+    }
+    return Self.identify(listeners, besides: pids) { KernelProcessTable.process($0)?.userID }
+  }
+
+  /// A server started after the last look may be gone by the next. Ask once per process
+  /// while the answer is fresh. A missing opener may have handed its port to somebody else.
+  static func identify(
+    _ listeners: [ForeignListener], besides pids: Set<Int32>, user: (Int32) -> UInt32?
+  ) -> [ForeignListener] {
+    var users: [Int32: UInt32?] = [:]
+    return listeners.compactMap { listener in
+      guard !pids.contains(listener.pid) else { return nil }
+      var result = listener
+      if users[listener.pid] == nil {
+        users.updateValue(user(listener.pid), forKey: listener.pid)
+      }
+      result.userAtReading = users[listener.pid] ?? nil
+      return result
+    }
   }
 }
 
