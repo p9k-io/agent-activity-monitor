@@ -67,7 +67,7 @@ extension Store {
       try database.run("DELETE FROM cleanups WHERE at < ?", .date(cutoff))
     }
     guard !running.isEmpty else { return }
-    try removeKept { !running.contains($0) }
+    try removeKept { $0.filter { !running.contains($0.key) } }
     try changeLeft { $0.formIntersection(running) }
   }
 }
@@ -143,14 +143,21 @@ extension Store {
     }
   }
 
+  /// Gives these back with whatever has joined them. A person knows it as one thing, and more may
+  /// have come while they looked.
   public func stopKeeping(_ processes: Set<ProcessRecord.Key>) throws {
-    try removeKept { processes.contains($0) }
+    try removeKept { kept in
+      let moments = Set(kept.filter { processes.contains($0.key) }.map(\.since))
+      return kept.filter {
+        processes.contains($0.key) || $0.hasJoined && moments.contains($0.since)
+      }
+    }
   }
 
-  fileprivate func removeKept(where isOver: (ProcessRecord.Key) -> Bool) throws {
+  fileprivate func removeKept(_ isOver: ([Kept]) -> [Kept]) throws {
     try locked { database in
       try database.transaction(.writing) {
-        for key in try kept(in: database).map(\.key) where isOver(key) {
+        for key in isOver(try kept(in: database)).map(\.key) {
           try database.run(
             "DELETE FROM kept WHERE pid = ? AND started_at = ?",
             .integer(Int64(key.pid)), .date(key.startedAt))

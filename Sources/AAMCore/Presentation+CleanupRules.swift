@@ -66,16 +66,22 @@ extension CleanupRules {
   ///
   /// - Parameters:
   ///   - canNotify: Whether macOS shows what the app has to say. Nil until it has answered.
+  ///   - isOverdue: Whether nobody waits for that answer any more.
   ///   - hasData: Whether the app could open its data when it was started.
   ///   - judged: Why the rules have ended nothing at the latest look. Nil when nothing was in their
   ///     way, and before the first one.
   public func pause(
-    canNotify: Bool?, hasData: Bool, judged: AutomaticCleanup.Pause? = nil
+    canNotify: Bool?, isOverdue: Bool = false, hasData: Bool,
+    judged: AutomaticCleanup.Pause? = nil
   ) -> AutomaticCleanup.Pause? {
     if enabled.isEmpty { return nil }
     if !hasData || judged == .dataUnavailable { return .dataUnavailable }
     // macOS may have given another answer about notifications since that look.
-    return canNotify == false ? .notificationsOff : nil
+    return switch canNotify {
+    case true?: nil
+    case false?: .notificationsOff
+    case nil: isOverdue ? .notificationsUnknown : nil
+    }
   }
 }
 
@@ -84,6 +90,9 @@ extension AutomaticCleanup.Pause {
     switch self {
     case .notificationsOff:
       "Paused: notifications are off, so nothing would tell you what it did."
+    case .notificationsUnknown:
+      "Paused: macOS does not say whether it shows notifications, so nothing may tell you what "
+        + "it did."
     case .dataUnavailable:
       "Paused: the app cannot open its data, so it would not know what you chose to keep."
     }

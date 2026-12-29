@@ -30,6 +30,8 @@ final class AppModel {
   /// Whether macOS shows what the app has to say. Nil until it has answered. What a person has
   /// switched on stays on when it does not, so a view has to tell them.
   private(set) var canNotify: Bool?
+  /// Whether macOS takes longer for that answer than anybody waits.
+  private(set) var isAnswerOverdue = false
   /// The section the window shows. `-section cleanup` on the command line chooses where it opens.
   var section =
     UserDefaults.standard.string(forKey: "section").flatMap { MainSection(named: $0) }
@@ -72,6 +74,8 @@ final class AppModel {
   private var latest: Task<Sample, Never>?
   /// The settings on their way to the Sampler, or the last ones that were.
   private var handover: Task<Void, Never>?
+  /// What macOS was asked last about notifications.
+  private var question: Task<Bool, Never>?
   /// The time between two looks.
   private var pause: Task<Void, Never>?
   /// Whether somebody wants the next look without a pause before it.
@@ -160,20 +164,34 @@ final class AppModel {
   // MARK: Notifications
 
   /// Finds out whether macOS shows what the app has to say. Nobody is asked for it.
+  ///
+  /// Whatever answers that in macOS can hang, and looks wait for this. So it takes no answer in time
+  /// for a no, and goes by the answer when it comes after all.
   @discardableResult
   func checkNotifications() async -> Bool {
-    let isAllowed = await mac.notifier.isAllowed()
-    await setCanNotify(isAllowed)
-    return isAllowed
+    let question = Task { await mac.notifier.isAllowed() }
+    self.question = question
+    let answer = await question.value(within: .seconds(2))
+    await setCanNotify(answer)
+    if answer == nil {
+      Task {
+        let late = await question.value
+        // Somebody may have asked again since, and that answer is younger.
+        if self.question == question { await setCanNotify(late) }
+      }
+    }
+    return answer == true
   }
 
   /// Asks for permission to notify. macOS puts the question to a person only once, and goes by
   /// their answer from then on.
   private func askToNotify() async { await setCanNotify(mac.notifier.askPermission()) }
 
-  private func setCanNotify(_ isAllowed: Bool) async {
-    guard canNotify != isAllowed else { return }
-    canNotify = isAllowed
+  /// - Parameter answer: Nil when macOS has given none in time.
+  private func setCanNotify(_ answer: Bool?) async {
+    isAnswerOverdue = answer == nil
+    guard canNotify != answer else { return }
+    canNotify = answer
     await updateSampler()
   }
 

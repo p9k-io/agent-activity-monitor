@@ -26,7 +26,8 @@ extension AutomaticCleanup {
     case kind(ProcessKind)
     /// Nobody can get back what it knows, or tell from here whether it is still wanted.
     case onlyInMemory
-    /// The app does not know it, and it is called like something that keeps data.
+    /// The app does not know it, and it is called like something that keeps data or waits for
+    /// others to connect.
     case mayBeDatabase
     /// It is the program of a Harness. It may be a Session although nothing says so.
     case harness(name: String)

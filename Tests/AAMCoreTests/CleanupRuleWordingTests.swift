@@ -72,6 +72,10 @@ struct CleanupRuleWordingTests {
       AutomaticCleanup.Pause.notificationsOff.text
         == "Paused: notifications are off, so nothing would tell you what it did.")
     #expect(
+      AutomaticCleanup.Pause.notificationsUnknown.text
+        == "Paused: macOS does not say whether it shows notifications, so nothing may tell you "
+        + "what it did.")
+    #expect(
       AutomaticCleanup.Pause.dataUnavailable.text
         == "Paused: the app cannot open its data, so it would not know what you chose to keep.")
   }
@@ -92,6 +96,16 @@ struct CleanupRuleWordingTests {
 
     #expect(on.pause(canNotify: nil, hasData: true) == nil)
     #expect(on.pause(canNotify: nil, hasData: false) == .dataUnavailable)
+  }
+
+  @Test func `when macOS does not answer in time that is why nothing ends`() {
+    let on = CleanupRules(enabled: [.leftovers])
+
+    #expect(on.pause(canNotify: nil, isOverdue: true, hasData: true) == .notificationsUnknown)
+    #expect(on.pause(canNotify: nil, isOverdue: true, hasData: false) == .dataUnavailable)
+    #expect(CleanupRules().pause(canNotify: nil, isOverdue: true, hasData: true) == nil)
+    // An answer that has come after all counts.
+    #expect(on.pause(canNotify: true, isOverdue: true, hasData: true) == nil)
   }
 
   /// The app has opened its data when it was started, and cannot read them any more.

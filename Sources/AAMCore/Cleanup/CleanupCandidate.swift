@@ -116,7 +116,8 @@ struct CandidateIndex {
       id: CleanupCandidate.ID(
         rule: rule, oldest: all.min { ($0.startedAt, $0.pid) < ($1.startedAt, $1.pid) }),
       finding: finding, members: members, pids: pids, starters: above,
-      standing: owner + what(members, in: finding, for: rule), isExplained: !owner.isEmpty,
+      standing: owner + what(members, in: finding, for: rule, listening: listening),
+      isExplained: !owner.isEmpty,
       state: state(of: members), isInDoubt: isInDoubt,
       needed: needed(by: rule, for: members, areListening: !listening.isEmpty),
       signs: signs(of: members, listening: listening, isInDoubt: isInDoubt),
@@ -163,10 +164,13 @@ struct CandidateIndex {
 
   /// The same by what it is.
   private func what(
-    _ members: [ProcessRecord], in finding: StaleFinding, for rule: CleanupRule
+    _ members: [ProcessRecord], in finding: StaleFinding, for rule: CleanupRule,
+    listening: Set<Int32>
   ) -> [AutomaticCleanup.Obstacle] {
     [
-      unjudged(among: members),
+      unjudged(among: members)
+        ?? (members.contains { listening.contains($0.pid) && isUnknown($0, in: finding.project) }
+          ? .mayBeDatabase : nil),
       devServer(among: members, for: rule),
       members.contains(where: \.hasTerminal) ? .terminal : nil,
       whatStays(in: finding).map { .hasToStay($0) },
@@ -261,6 +265,33 @@ struct CandidateIndex {
     }
     if let harness { return .harness(name: name(of: harness)) }
     return members.contains { catalog.facts(about: $0).soundsLikeDatabase } ? .mayBeDatabase : nil
+  }
+
+  /// Whether nothing tells what a process is. When it waits for others to connect, it may keep
+  /// what they send it, and no list of names is ever complete.
+  ///
+  /// What a person or an agent has written or built in the Project is not meant: that is a dev
+  /// server of theirs, and it begins anew each time they start it.
+  private func isUnknown(_ process: ProcessRecord, in project: Project?) -> Bool {
+    let facts = catalog.facts(about: process)
+    guard facts.note == nil, kind(of: process) == .other else { return false }
+    guard facts.interpreter == nil else {
+      // A script without a key is a file of somebody's own, wherever it lies.
+      guard let script = CommandShape(process).reading.script, !script.keys.isEmpty else {
+        return false
+      }
+      return !(script.path.map { isMade($0, in: project) } ?? false)
+    }
+    return !SystemPlaces.isPartOfMacOS(process.executablePath)
+      && !isMade(process.executablePath, in: project)
+  }
+
+  /// Whether a file was made in the Project and did not come with a package. `go run` builds into
+  /// a folder outside of it.
+  private func isMade(_ path: String, in project: Project?) -> Bool {
+    if path.split(separator: "/").contains(where: { $0.hasPrefix("go-build") }) { return true }
+    guard let project, !ProgramCatalog.isTooWide(project) else { return false }
+    return SystemPlaces.lies(path, in: project.root) && !CommandShape.isInstalled(path)
   }
 
   private func devServer(

@@ -394,16 +394,16 @@ struct SamplerCleanupTests {
   @Test func `what has ended is not kept any longer, nor is whoever has its number now`()
     async throws
   {
-    let script = Self.script()[0]
+    let worker = Self.script()[1]
     let gone = ProcessRecord.make(700, path: "/opt/bin/node")
-    let before = ProcessRecord.make(102, path: "/opt/bin/node", startedAfter: -2 * Self.hour)
-    try keep([script, gone, before])
+    let before = ProcessRecord.make(101, path: "/opt/bin/node", startedAfter: -2 * Self.hour)
+    try keep([worker, gone, before])
 
     let sample = await sampler(store: store).tick()
 
-    #expect(sample.facts.kept.map(\.key) == [script.key])
+    #expect(sample.facts.kept.map(\.key) == [worker.key])
     // The first look of the app clears up.
-    #expect(try store.kept().map(\.key) == [script.key])
+    #expect(try store.kept().map(\.key) == [worker.key])
   }
 
   // MARK: Slow Down

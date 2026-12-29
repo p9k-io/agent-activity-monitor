@@ -58,7 +58,7 @@ struct AutomaticCleanupCircumstancesTests {
     Change("one of them connects with something else in the other one as well", of: [200, 205]) {
       $0.processes += [
         .make(201, parent: 200, path: "/opt/bin/worker"),
-        .make(206, parent: 205, path: "/opt/bin/worker"),
+        .make(206, parent: 205, path: Scene.storefront + "/bin/server"),
       ]
       $0.connect(200, to: 205)
       $0.connect(201, to: 206)
@@ -128,7 +128,7 @@ struct AutomaticCleanupCircumstancesTests {
       $0.processes = [
         Self.started(by: 1), Together.left(201, "jobs/import.mjs"),
         Together.left(210, parent: 200, "scripts/dev.mjs"),
-        .make(211, parent: 210, path: "/opt/bin/worker"),
+        .make(211, parent: 210, path: Scene.storefront + "/bin/server"),
       ]
       $0.connect(201, to: 210)
     }

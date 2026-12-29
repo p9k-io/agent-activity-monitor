@@ -164,9 +164,19 @@ extension CommandShape {
   static func isInstalled(_ path: String) -> Bool { isInstalled(path.split(separator: "/")) }
 
   private static func isInstalled(_ folders: [Substring]) -> Bool {
-    folders.contains {
-      packageFolders.contains($0) || [".venv", "venv", ".yarn", "Cellar"].contains($0)
-    }
+    folders.contains(where: holdsPackages)
+  }
+
+  private static func holdsPackages(_ folder: Substring) -> Bool {
+    packageFolders.contains(folder) || [".venv", "venv", ".yarn", "Cellar"].contains(folder)
+  }
+
+  /// What a path tells about a file. When it came with a package that begins behind the last folder
+  /// packages are installed into: whatever lies before is called after a project or a person.
+  static func tellingPart(of path: String) -> String {
+    let folders = path.split(separator: "/").dropLast()
+    guard let last = folders.last(where: holdsPackages) else { return path }
+    return String(path[last.endIndex...])
   }
 
   /// Whether a folder is only called after a version, `1.0.0` or `v2.1.0-beta`, or after a commit

@@ -103,7 +103,7 @@ extension VerdictRulesTests {
       "one that a person keeps, and what has started it as well", .yourCall,
       "You chose to keep it.", of: 302,
       in: KeptTests.restarted.with {
-        $0.kept.append(KeptTests.mark(KeptTests.vite(301), "vite"))
+        $0.kept.append(KeptTests.mark(KeptTests.newServer(), "vite", hoursAgo: 0.25))
       }),
     Case(
       "a leftover that still works and that a person keeps", .yourCall, "You chose to keep it.",

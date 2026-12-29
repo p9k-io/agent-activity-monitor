@@ -311,7 +311,8 @@ extension ProcessClassifier {
   /// Whether something of a kind may be a database, by the names of its program, its script and
   /// its package. A name proves nothing, so the kind stays what it is.
   static func soundsLikeDatabase(_ kind: ProcessKind, called names: [String]) -> Bool {
-    [.other, .devServer].contains(kind)
+    // The folder of a Project can make an MCP server of what lies in it.
+    [.other, .devServer, .mcpServer].contains(kind)
       && names.contains { CommandShape.isCalled($0, like: soundingLikeDatabase) }
       && !names.contains { CommandShape.isCalled($0, like: calledAfterDatabase) }
   }

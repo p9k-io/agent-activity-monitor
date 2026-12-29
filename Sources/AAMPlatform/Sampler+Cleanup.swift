@@ -32,6 +32,17 @@ extension Sampler {
     return candidates.needsYoungerLaunchState ? .launchItems : []
   }
 
+  /// What a person has chosen to keep, with whatever that has started since. Nil when it could not be
+  /// read.
+  func whatIsKept(at reading: Reading) -> [Kept]? {
+    guard let kept = try? store?.kept(in: reading.snapshot) else { return nil }
+    var followers = followers
+    let joined = followers.join(kept, in: reading.tree, now: reading.snapshot.takenAt)
+    // What could not be written down joins once more at the next look.
+    if joined.isEmpty || (try? store?.keep(joined)) != nil { self.followers = followers }
+    return kept + joined
+  }
+
   /// Reads once what did not exit before the app was started again. For as long as that cannot be
   /// read, the rules end nothing, as when nobody can tell what a person keeps: they would ask it a
   /// second time.

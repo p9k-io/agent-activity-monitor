@@ -38,7 +38,7 @@ struct CommandShape {
     if Self.hasPathTitle(process) {
       // Its last word is an argument, and that says nothing about what it is.
       let path = Self.programPath(inTitleOf: process) ?? name
-      texts.append(path.lowercased())
+      texts.append(Self.tellingPart(of: path).lowercased())
       head = Self.program(path)
       trailing = Self.words(behind: path, inTitleOf: process)
     }
@@ -47,10 +47,15 @@ struct CommandShape {
     for _ in 0..<3 where Self.interpreters.contains(head) || Self.runners.contains(head) {
       guard let index = scriptIndex(after: head) else { break }
       let script = trailing[index]
-      texts.append(script.lowercased())
+      texts.append(Self.tellingPart(of: script).lowercased())
       head = Self.program(script)
       programs.insert(head)
       trailing = trailing[(index + 1)...]
+    }
+    // npm writes what it was asked to run over its own command line.
+    if start()?.isTitle == true, let keys = reading.script?.keys {
+      texts += keys.map { $0.lowercased() }
+      programs.formUnion(keys.map(Self.program))
     }
   }
 

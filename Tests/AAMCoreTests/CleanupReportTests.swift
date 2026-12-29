@@ -119,7 +119,14 @@ struct CleanupReportTests {
 
   @Test func `when nothing is gone as a whole, the numbers say what happened`() throws {
     #expect(
-      try Self.report(ending: [200], staying: [200]).text == "2 exited, 1 still running.")
+      try Self.report(ending: [200], staying: [200]).text
+        == "2 processes exited. They held 45 MB. 1 process is still running.")
+    #expect(
+      try Self.report(ending: [200], staying: [200], byForce: [201]).text
+        == "1 process exited, 1 was ended by force. They held 45 MB. 1 process is still running.")
+    #expect(
+      try Self.report(ending: [200], staying: [200, 202], byForce: [201]).text
+        == "1 process was ended by force. It held 40 MB. 2 processes are still running.")
     #expect(
       try Self.report(ending: [200], refused: [200: .protected, 201: .protected, 202: .protected])
         .text == "3 left alone.")

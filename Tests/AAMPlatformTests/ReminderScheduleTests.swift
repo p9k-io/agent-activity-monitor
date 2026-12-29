@@ -134,6 +134,51 @@ final class ReminderScheduleTests {
     #expect(isTime(25 * 60, for: ten))
   }
 
+  @Test func `an hour that is moved to later brings no second one on the same day either`() {
+    let five = ReminderSettings(isOn: true, hour: 17)
+    let six = ReminderSettings(isOn: true, hour: 18)
+    _ = schedule.remind(of: leftovers(5), now: nine)
+
+    choose(five, insteadOf: settings, at: 5)
+    #expect(!isTime(8 * 60, for: five))
+    choose(six, insteadOf: five, at: 8 * 60 + 5)
+    #expect(!isTime(9 * 60, for: six))
+
+    #expect(!isTime((24 + 9) * 60 - 1, for: six))
+    #expect(isTime((24 + 9) * 60, for: six))
+  }
+
+  /// They were told nothing that day, so the one they have moved is the first.
+  @Test func `one that had too little to say does not count`() {
+    let five = ReminderSettings(isOn: true, hour: 17)
+    #expect(schedule.remind(of: leftovers(1), now: nine) == nil)
+
+    choose(five, insteadOf: settings, at: 5)
+
+    #expect(isTime(8 * 60, for: five))
+  }
+
+  /// The Mac slept all day and woke up after midnight. Nobody has moved anything.
+  @Test func `one that comes late does not take the place of the next one`() {
+    _ = schedule.remind(of: leftovers(5), now: nine - 24 * 3600)
+    #expect(isTime(15.5 * 60))
+    _ = schedule.remind(of: leftovers(5), now: nine + 15.5 * 3600)
+
+    #expect(!isTime(15.6 * 60))
+    #expect(isTime(24 * 60))
+  }
+
+  /// None has come yet, although the hour they had chosen first was over.
+  @Test func `an hour that is moved before any has come holds the same day`() {
+    let five = ReminderSettings(isOn: true, hour: 17)
+    choose(settings, insteadOf: ReminderSettings(isOn: false, hour: 9), at: 60)
+
+    choose(five, insteadOf: settings, at: 65)
+
+    #expect(!isTime(66, for: five))
+    #expect(isTime(8 * 60, for: five))
+  }
+
   /// That day was a Tuesday, and the last one of a week would have been due the day before.
   @Test func `how often it comes counts from that moment as well`() {
     let mondays = ReminderSettings(isOn: true, frequency: .everyMonday, hour: 9)

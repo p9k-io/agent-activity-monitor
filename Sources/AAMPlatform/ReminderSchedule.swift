@@ -8,6 +8,8 @@ import Foundation
 /// has a place of its own in the app's preferences.
 public struct ReminderSchedule {
   private static let key = "lastReminderAt"
+  /// When a person was told something the last time. After that they may have chosen another hour.
+  private static let shownKey = "lastReminderShownAt"
 
   private let defaults: UserDefaults
   private let calendar: Calendar
@@ -28,11 +30,20 @@ public struct ReminderSchedule {
   public func isTime(
     _ settings: ReminderSettings, canNotify: Bool?, launch: LaunchState?, now: Date
   ) -> Bool {
-    canNotify == true && launch != nil
-      && reminder.isTime(
-        settings, lastSentAt: defaults.object(forKey: Self.key) as? Date, now: now,
-        calendar: calendar)
+    let last = date(Self.key)
+    return canNotify == true && launch != nil
+      && reminder.isTime(settings, lastSentAt: last, now: now, calendar: calendar)
+      && !hasMoved(since: last, now: now)
   }
+
+  /// Whether a person was reminded today and has chosen another time after that. One a day is what
+  /// they have asked for.
+  private func hasMoved(since last: Date?, now: Date) -> Bool {
+    guard let last, let shown = date(Self.shownKey) else { return false }
+    return shown < last && calendar.isDate(shown, inSameDayAs: now)
+  }
+
+  private func date(_ key: String) -> Date? { defaults.object(forKey: key) as? Date }
 
   /// Takes in what a person has chosen instead of what they had chosen before. A reminder counts from
   /// that moment on, so nothing is due any more that would have been before. Call it as soon as they
@@ -51,6 +62,8 @@ public struct ReminderSchedule {
   public func remind(of canGo: [StaleFinding]?, now: Date) -> (title: String, text: String)? {
     guard let canGo else { return nil }
     defaults.set(now, forKey: Self.key)
-    return reminder.text(for: canGo).map { (reminder.title(for: canGo), $0) }
+    guard let text = reminder.text(for: canGo) else { return nil }
+    defaults.set(now, forKey: Self.shownKey)
+    return (reminder.title(for: canGo), text)
   }
 }

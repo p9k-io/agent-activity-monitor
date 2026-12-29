@@ -137,16 +137,17 @@ public struct CleanupOrderReport: Sendable, Equatable, FinishedCleanup {
     guard outcome.ended > 0 else { return nil }
     let gone = parts.filter { $0.things > 0 }
     let things = gone.reduce(0) { $0 + $1.things }
-    guard things > 0 else { return outcome.text }
     let held = parts.flatMap(\.ended).reduce(0) { $0 + $1.memoryBytes }
-    let sentences =
-      [
-        CleanupWording.gone(
-          gone.map { $0.rule.name(of: $0.things) }.joined(separator: " and "),
-          Format.processes(outcome.ended), held: held,
-          isOne: things == 1 && parts.allSatisfy(\.isWhole), isSingular: things == 1)
-      ] + CleanupWording.left(running: outcome.survived, alone: outcome.refused)
-    return sentences.joined(separator: " ")
+    let first =
+      things == 0
+      ? CleanupWording.ended(outcome, held: held)
+      : CleanupWording.gone(
+        gone.map { $0.rule.name(of: $0.things) }.joined(separator: " and "),
+        Format.processes(outcome.ended), held: held,
+        isOne: things == 1 && parts.allSatisfy(\.isWhole), isSingular: things == 1)
+    return
+      ([first] + CleanupWording.left(running: outcome.survived, alone: outcome.refused))
+      .joined(separator: " ")
   }
 }
 

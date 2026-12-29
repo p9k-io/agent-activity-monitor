@@ -105,6 +105,7 @@ extension ProgramCatalog {
     preview("expo", mobileApp),
     preview("React Native", files: ["react-native", "@react-native-community/cli"], mobileApp),
     preview("wrangler", "Runs and deploys programs for the servers of Cloudflare."),
+    preview("workerd", "Runs programs on this Mac the way the servers of Cloudflare do."),
     preview("Vercel CLI", files: ["vercel"], "Runs and deploys web projects for Vercel."),
     preview(
       "Netlify CLI", files: ["netlify", "netlify-cli"], "Runs and deploys web projects for Netlify."

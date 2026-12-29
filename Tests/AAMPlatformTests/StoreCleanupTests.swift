@@ -155,6 +155,19 @@ struct StoreCleanupTests {
     #expect(Set(try store.kept()) == Set(all))
   }
 
+  /// The third one has started since, and the list a person looks at does not have it yet.
+  @Test func `what has joined something is given back with it`() throws {
+    let store = try Store(url: url)
+    let (npm, other) = (Self.kept(200), Self.kept(300))
+    let server = Kept(
+      key: Self.kept(201, startedAfter: 90).key, name: "vite", since: npm.since)
+    try store.keep([npm, other, server])
+
+    try store.stopKeeping([npm.key])
+
+    #expect(try store.kept() == [other])
+  }
+
   @Test func `what has ended is not kept any longer`() throws {
     let store = try Store(url: url)
     try store.keep([Self.kept(200), Self.kept(201), Self.kept(202)])

@@ -65,6 +65,7 @@ public actor Sampler {
   var cleanup = AutomaticCleanup()
   /// Whether the rules know what did not exit when an earlier run of the app has asked it to.
   var knowsWhatIsLeft = false
+  var followers = KeptFollowers()
   var oddities = OddityMemory()
   var slowdowns = SlowdownWatch()
   var history = HistoryRecorder()
@@ -199,7 +200,7 @@ public actor Sampler {
     facts.isReadingForeign = detail.contains(.foreignPorts) && !foreignIsAnswered
     facts.launch = launch
     facts.oddities = findOddities(in: observation, index: index)
-    let kept = try? store?.kept(in: snapshot)
+    let kept = whatIsKept(at: observation)
     facts.kept = kept ?? []
     let slowdowns = followSlowdowns(in: observation)
     facts.slowed = slowdowns.slowed

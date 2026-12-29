@@ -8,14 +8,16 @@ extension CleanupReport {
   /// says all of it.
   public var text: String? {
     if case .shutDownSimulator = confirmed.means { return textAboutSimulator }
-    if !isAboutOneApplication && gone.isEmpty { return outcome.text }
     var sentences: [String] = []
     if !isAboutOneApplication {
+      guard !ended.isEmpty else { return outcome.text }
       sentences.append(
-        CleanupWording.gone(
-          things == 1 ? "1 thing" : "\(things) things", outcome.exits, held: heldBytes,
-          isOne: things == 1 && ended.allSatisfy { gone[0].contains($0.key) },
-          isSingular: things == 1))
+        gone.isEmpty
+          ? CleanupWording.ended(outcome, held: heldBytes)
+          : CleanupWording.gone(
+            things == 1 ? "1 thing" : "\(things) things", outcome.exits, held: heldBytes,
+            isOne: things == 1 && ended.allSatisfy { gone[0].contains($0.key) },
+            isSingular: things == 1))
     }
     sentences += CleanupWording.left(running: runningByItself, alone: outcome.refused)
     return sentences.isEmpty ? nil : sentences.joined(separator: " ")
@@ -80,6 +82,12 @@ enum CleanupWording {
   ) -> String {
     "\(things) \(isSingular ? "is" : "are") gone: \(exits). "
       + "\(isOne ? "It" : "They") held \(Format.memory(held))."
+  }
+
+  /// The same when nothing is gone as a whole, and some of it has ended all the same.
+  static func ended(_ outcome: CleanupRequest.Outcome, held: UInt64) -> String {
+    let isSingular = outcome.ended + outcome.endedByForce == 1
+    return "\(outcome.exits). \(isSingular ? "It" : "They") held \(Format.memory(held))."
   }
 
   /// What did not end, as sentences.

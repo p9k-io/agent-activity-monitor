@@ -224,7 +224,7 @@ struct ProposalCautions {
     let starters = ending.flatMap { look.kept.marks(above: $0.pid) }
       .filter { !pids.contains($0.key.pid) }
     let kept = judged.kept(with: ending).union(ending.map(\.key)).subtracting(starters.map(\.key))
-    return look.facts.kept.filter { kept.contains($0.key) }.map {
+    return look.facts.kept.filter { kept.contains($0.key) && look.kept.contains($0.key) }.map {
       Caution(key: "kept:\($0.name)", text: "You chose to keep \($0.name).")
     }
       + starters.map {

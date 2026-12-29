@@ -124,12 +124,20 @@ struct CleanupOrderReportTests {
   }
 
   @Test func `when nothing is gone as a whole, the numbers say what happened`() throws {
+    let one = try report([Self.finding(.leftovers, 200)], staying: [202])
+    #expect(one.text == "2 processes exited. They held 320 MB. 1 process is still running.")
+    #expect(one.records.map { $0.heldBytes >> 20 } == [320])
+
+    let most = try report(
+      Self.allLeftovers, staying: [202, 221], refused: [210: .notAllowedHere])
     #expect(
-      try report([Self.finding(.leftovers, 200)], staying: [202]).text
-        == "2 exited, 1 still running.")
+      most.text
+        == "4 processes exited. They held 350 MB. 2 processes are still running. "
+        + "1 process was left alone.")
+    let least = try report([Self.finding(.leftovers, 200)], staying: [201, 202])
     #expect(
-      try report(Self.allLeftovers, staying: [202, 221], refused: [210: .notAllowedHere]).text
-        == "4 exited, 2 still running, 1 left alone.")
+      least.text
+        == "1 process exited. It held 300 MB. 2 processes are still running.")
   }
 
   @Test func `when nothing has ended there is nothing to tell, and nothing to write down`() throws {
@@ -176,7 +184,7 @@ struct CleanupOrderReportTests {
     var report = try report([Self.finding(.leftovers, 210)], staying: [210, 211])
 
     report.follow(Self.look(210))
-    #expect(report.text == "1 exited, 1 still running.")
+    #expect(report.text == "1 process exited. It held 20 MB. 1 process is still running.")
     #expect(report.records.map(\.id) == ["c1"])
 
     report.follow(Self.look())
@@ -244,7 +252,8 @@ struct CleanupOrderReportTests {
 
     // What has started it is not gone for as long as it runs.
     let staying = try self.report(both, staying: [201])
-    #expect(staying.text == "2 exited, 1 still running.")
+    #expect(
+      staying.text == "2 processes exited. They held 310 MB. 1 process is still running.")
     #expect(staying.records.map(\.things) == [0, 0])
   }
 

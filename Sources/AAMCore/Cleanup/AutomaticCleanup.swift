@@ -35,6 +35,8 @@ public struct AutomaticCleanup: Sendable {
   public enum Pause: Sendable, Equatable {
     /// Nobody would learn what was ended.
     case notificationsOff
+    /// The same may be true, and macOS does not say.
+    case notificationsUnknown
     /// Nobody can tell what a person has chosen to keep, or what did not exit when it was asked to.
     case dataUnavailable
   }

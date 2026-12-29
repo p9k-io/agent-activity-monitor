@@ -49,6 +49,8 @@ struct RulesPauseNote: View {
           case .notificationsOff:
             Button("Open Notification Settings") { model.mac.elsewhere.openNotificationSettings() }
               .accessibilityIdentifier("rules.open-notification-settings")
+          // It goes on as soon as macOS says so. There is nothing a person could do about it.
+          case .notificationsUnknown: EmptyView()
           case .dataUnavailable:
             if let problem = model.mac.storeProblem { StoreProblemText(problem: problem) }
           }

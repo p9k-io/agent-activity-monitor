@@ -138,6 +138,56 @@ struct ProcessClassifierCommandTests {
     #expect(ProgramCatalog.standard.program(of: process).name == "jest-worker")
   }
 
+  // MARK: What npm runs
+
+  /// npm writes it over its own command line, whoever has started it as `npx`.
+  static let fromNPM: [(String, ProcessKind)] = [
+    ("npm exec @playwright/mcp@latest --headless", .mcpServer),
+    ("npm exec chrome-devtools-mcp@latest", .mcpServer),
+    ("npm exec @modelcontextprotocol/server-everything", .mcpServer),
+    ("npm exec typescript-language-server --stdio", .languageServer),
+    // The rest of the line tells what that one is to do, and not what it is.
+    ("npm exec @example/search mcp", .other), ("npm exec @example/search", .other),
+    ("npm run mcp", .other),
+  ]
+
+  @Test(arguments: fromNPM)
+  func `what npm was asked to run is known by the title of npm`(title: String, kind: ProcessKind) {
+    #expect(self.kind(Self.node, [title]) == kind)
+    // Others leave the command line as it is, and then it is the same.
+    let words = title.split(separator: " ").map(String.init)
+    guard words[1] == "exec" else { return }
+    #expect(
+      self.kind(Self.node, ["node", "/opt/bin/npx"] + words.dropFirst(2)) == kind)
+  }
+
+  // MARK: What is installed
+
+  /// Whatever lies before the folder of the packages is called after a project or a person.
+  static let installed: [([String], ProcessKind)] = [
+    (["node", "/work/weather-mcp/node_modules/.bin/emulate"], .other),
+    (["node", "/work/weather-mcp/node_modules/emulate/dist/cli.js"], .other),
+    (["python3", "/work/weather-mcp/.venv/bin/emulate"], .other),
+    // A program can write that over its own command line.
+    (["/work/weather-mcp/node_modules/emulate/bin/emulate --port 4000"], .other),
+    (["/work/weather-mcp/bin/emulate --port 4000"], .mcpServer),
+    (["node", "/work/some-langserver/node_modules/.bin/emulate"], .other),
+    (["node", "/work/storefront/node_modules/@example/mcp/dist/cli.js"], .mcpServer),
+    (["python3", "/work/storefront/.venv/lib/python3.12/site-packages/mcp/cli.py"], .mcpServer),
+    (["node", "/work/a/node_modules/weather-mcp/node_modules/.bin/emulate"], .other),
+    // Somebody's own.
+    (["node", "/work/weather-mcp/server.js"], .mcpServer),
+    // Not everything in a package is what that is called after.
+    (["node", "/work/storefront/node_modules/nodemon/bin/postinstall.js"], .other),
+  ]
+
+  @Test(arguments: installed)
+  func `the folder a package was installed into tells nothing about it`(
+    arguments: [String], kind: ProcessKind
+  ) {
+    #expect(self.kind(Self.node, arguments) == kind)
+  }
+
   // MARK: Editors and builds
 
   @Test func `rubocop serves an editor only when it was asked to`() {
