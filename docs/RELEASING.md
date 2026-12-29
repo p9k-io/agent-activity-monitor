@@ -32,7 +32,7 @@ A release is built, signed and notarized on the maintainer's Mac. CI builds and 
 
    The script archives the app, adds the command line tool, signs everything from the inside out, has Apple notarize the app and the disk image, staples both, and writes the update feed. It ends with the path of the disk image and its checksum. `--no-notarize` stops short of Apple, for a dry run.
 3. Open the disk image on a clean account or another Mac and try the app.
-4. Measure what it uses while the Mac does its ordinary work:
+4. Start it on your own Mac [beside the installed app](#beside-the-installed-app), over a copy of your data. What the installed app shows has to be there as well. Then measure what it uses while the Mac does its ordinary work:
 
    ```sh
    scripts/measure-usage.sh <pid of the app> 30
@@ -51,6 +51,42 @@ A release is built, signed and notarized on the maintainer's Mac. CI builds and 
 
 Steps 5 to 7 are the ones other people see. Everything before them can be repeated.
 
+## Beside the installed app
+
+A build has the identifier of the app you use. Opened like any other app, it takes the same database, and when it brings new tables, it changes the file. From then on the installed app saves nothing. So start the build from a terminal, with a copy of the database:
+
+```sh
+copy=$(mktemp -d)/aam.sqlite
+sqlite3 "file:$HOME/Library/Application Support/io.p9k.agent-activity-monitor/aam.sqlite?mode=ro" \
+  "VACUUM INTO '$copy'"
+swift build --product aam-test-helper
+AAM_STORE=$copy AAM_ONLY_END=$PWD/.build/debug/aam-test-helper \
+  "dist/Agent Activity Monitor.app/Contents/MacOS/Agent Activity Monitor" \
+  -showWindow YES -SUEnableAutomaticChecks NO -NSQuitAlwaysKeepsWindows NO &
+```
+
+With `AAM_STORE` the build has settings of its own too; only the layout of its windows is saved among those of the installed app. `AAM_ONLY_END` names the only program it may end.
+
+`aam report` of both versions has to begin with the same lines, apart from what has happened since the copy was made:
+
+```sh
+aam report --days 30 | head -20
+AAM_STORE=$copy "dist/Agent Activity Monitor.app/Contents/Helpers/aam" report --days 30 | head -20
+```
+
+Quit the build when you are done and delete the copy. It holds the names of your Projects and Sessions.
+
+## Going back
+
+A version that has changed the database is not undone by installing the one before. That one refuses the file, runs without it and saves nothing. So copy the database with `VACUUM INTO`, as above, to a folder that stays, and do it before step 5: once the release is public, the installed app may update itself. Copying `aam.sqlite` alone would leave out what is still in its log.
+
+To go back:
+
+1. Mark the release as a pre-release on GitHub. The one before is then the latest again. Otherwise the older app would soon update itself once more.
+2. Quit the app and install the version before from its release.
+3. Delete `aam.sqlite`, `aam.sqlite-wal` and `aam.sqlite-shm`. All three have to go: what the newer version has left in the log would get into the copy and damage it.
+4. Put the copy there as `aam.sqlite` and open the app.
+
 ## Checking a build by hand
 
 ```sh
@@ -58,3 +94,5 @@ codesign --verify --deep --strict --verbose=2 "dist/Agent Activity Monitor.app"
 spctl --assess --verbose=2 "dist/Agent Activity Monitor.app"
 xcrun stapler validate dist/Agent-Activity-Monitor-*.dmg
 ```
+
+After `--no-notarize` the last two say no, because Apple has not seen the build.
