@@ -60,7 +60,7 @@ final class ReminderScheduleTests {
     #expect(!isTime(-1))
     #expect(isTime(1))
 
-    let message = try #require(schedule.remind(of: leftovers(5), now: nine + 60))
+    let message = try #require(schedule.remind(of: leftovers(5), for: settings, now: nine + 60))
 
     #expect(message.title == "5 things can go")
     #expect(message.text == "They hold 500 MB.")
@@ -78,7 +78,7 @@ final class ReminderScheduleTests {
     let monday = try #require(
       calendar.date(from: DateComponents(year: 2030, month: 5, day: 13, hour: hour)))
     #expect(schedule.isTime(chosen, canNotify: true, launch: Self.launch, now: monday))
-    #expect(schedule.remind(of: leftovers(5), now: monday) != nil)
+    #expect(schedule.remind(of: leftovers(5), for: chosen, now: monday) != nil)
 
     var west = calendar
     west.timeZone = .gmt
@@ -102,7 +102,7 @@ final class ReminderScheduleTests {
     let old = ReminderSettings(isOn: true, frequency: frequency, hour: 0)
     let later = ReminderSettings(isOn: true, frequency: frequency, hour: 17)
     try #require(schedule.isTime(old, canNotify: true, launch: Self.launch, now: midnight))
-    let message = schedule.remind(of: leftovers(count), now: midnight)
+    let message = schedule.remind(of: leftovers(count), for: old, now: midnight)
     #expect((message != nil) == (count == 5))
     schedule.didChoose(later, insteadOf: old, now: midnight + 300)
 
@@ -132,9 +132,9 @@ final class ReminderScheduleTests {
     let midnight = ReminderSettings(isOn: true, hour: 0)
     let monday = try #require(east.date(from: DateComponents(year: 2027, month: 1, day: 18)))
     if remindedOnSunday {
-      _ = first.remind(of: leftovers(5), now: monday - 86400)
+      _ = first.remind(of: leftovers(5), for: midnight, now: monday - 86400)
     }
-    _ = first.remind(of: leftovers(5), now: monday)
+    _ = first.remind(of: leftovers(5), for: midnight, now: monday)
 
     var restarted: ReminderSchedule { ReminderSchedule(in: defaults, calendar: west) }
     let five = ReminderSettings(isOn: true, hour: 17)
@@ -154,12 +154,57 @@ final class ReminderScheduleTests {
     #expect(due(tuesday))
   }
 
+  /// Tuesday morning in Auckland is still Monday in Honolulu. A quiet Tuesday leaves the
+  /// person free to choose a later hour for Tuesday, but not a second one for Monday.
+  @Test(
+    arguments: ReminderSettings.Frequency.allCases,
+    [(false, false), (true, false), (false, true), (true, true)])
+  func `a quiet check keeps the day of the last message across the date line`(
+    frequency: ReminderSettings.Frequency, delivery: (late: Bool, legacy: Bool)
+  ) throws {
+    var east = calendar
+    east.timeZone = try #require(TimeZone(identifier: "Pacific/Auckland"))
+    var west = calendar
+    west.timeZone = try #require(TimeZone(identifier: "Pacific/Honolulu"))
+    let old = ReminderSettings(isOn: true, hour: delivery.late ? 9 : 0)
+    let monday = try #require(
+      east.date(from: DateComponents(year: 2027, month: 1, day: 18, hour: old.hour)))
+    let first = ReminderSchedule(in: defaults, calendar: east)
+    first.didChoose(old, insteadOf: ReminderSettings(), now: monday - 60)
+    let shown = delivery.late ? monday + 15 * 3600 + 300 : monday
+    try #require(first.isTime(old, canNotify: true, launch: Self.launch, now: shown))
+    try #require(first.remind(of: leftovers(5), for: old, now: shown) != nil)
+    var utc = calendar
+    utc.timeZone = .gmt
+    let day = try #require(utc.date(from: DateComponents(year: 2027, month: 1, day: 18)))
+    #expect(defaults.object(forKey: "lastReminderScheduledLocalDay") as? Date == day)
+    if delivery.legacy { defaults.removeObject(forKey: "lastReminderScheduledLocalDay") }
+    let tuesday = monday + 86400
+    try #require(first.isTime(old, canNotify: true, launch: Self.launch, now: tuesday))
+    #expect(first.remind(of: leftovers(1), for: old, now: tuesday) == nil)
+
+    var restarted: ReminderSchedule { ReminderSchedule(in: defaults, calendar: west) }
+    let interim = ReminderSettings(isOn: true, hour: 22)
+    let new = ReminderSettings(isOn: true, frequency: frequency, hour: 23)
+    restarted.didChoose(interim, insteadOf: old, now: tuesday + 11 * 3600)
+    restarted.didChoose(new, insteadOf: interim, now: tuesday + 11 * 3600 + 60)
+    let repeated = try #require(
+      west.date(from: DateComponents(year: 2027, month: 1, day: 18, hour: 23)))
+    let next = repeated + (frequency == .daily ? 1 : 7) * 86400
+    func due(_ date: Date) -> Bool {
+      restarted.isTime(new, canNotify: true, launch: Self.launch, now: date)
+    }
+    #expect(!due(repeated))
+    #expect(!due(next - 1))
+    #expect(due(next))
+  }
+
   @Test(arguments: [true, false])
   func `a clock reset releases a future reminder even after another change of hour`(
     changedBeforeReset: Bool
   ) {
     let future = nine + 365 * 86400
-    _ = schedule.remind(of: leftovers(5), now: future)
+    _ = schedule.remind(of: leftovers(5), for: settings, now: future)
     let ten = ReminderSettings(isOn: true, hour: 10)
     if changedBeforeReset {
       schedule.didChoose(ten, insteadOf: settings, now: future + 60)
@@ -172,7 +217,7 @@ final class ReminderScheduleTests {
   @Test func `a reminder made up after midnight leaves the new hour free that day`() {
     choose(settings, insteadOf: ReminderSettings(), at: -60)
     #expect(isTime(15.5 * 60))
-    _ = schedule.remind(of: leftovers(5), now: nine + 15.5 * 3600)
+    _ = schedule.remind(of: leftovers(5), for: settings, now: nine + 15.5 * 3600)
     let later = ReminderSettings(isOn: true, hour: 17)
     choose(later, insteadOf: settings, at: 16 * 60)
     #expect(!isTime(32 * 60 - 1, for: later))
@@ -186,7 +231,7 @@ final class ReminderScheduleTests {
     let eleven = ReminderSettings(isOn: true, hour: 23)
     let at = nine + 15 * 3600
     #expect(first.isTime(eleven, canNotify: true, launch: Self.launch, now: at))
-    _ = first.remind(of: leftovers(5), now: at)
+    _ = first.remind(of: leftovers(5), for: eleven, now: at)
     let off = ReminderSettings()
     schedule.didChoose(off, insteadOf: eleven, now: at + 60)
     #expect(!isTime(24 * 60, for: off))
@@ -204,14 +249,14 @@ final class ReminderScheduleTests {
 
   /// Otherwise every look of that day would have to find out what can go.
   @Test func `when there is too little to say it does not ask again that day`() {
-    #expect(schedule.remind(of: leftovers(1), now: nine + 60) == nil)
+    #expect(schedule.remind(of: leftovers(1), for: settings, now: nine + 60) == nil)
 
     #expect(!isTime(2))
     #expect(isTime(24 * 60 + 1))
   }
 
   @Test func `it waits until the look has found out what can go`() {
-    #expect(schedule.remind(of: nil, now: nine + 60) == nil)
+    #expect(schedule.remind(of: nil, for: settings, now: nine + 60) == nil)
 
     #expect(isTime(2))
   }
@@ -258,7 +303,7 @@ final class ReminderScheduleTests {
   @Test func `another hour brings no second one on the same day`() {
     let ten = ReminderSettings(isOn: true, hour: 10)
     choose(settings, insteadOf: ReminderSettings(), at: -60)
-    _ = schedule.remind(of: leftovers(5), now: nine)
+    _ = schedule.remind(of: leftovers(5), for: settings, now: nine)
 
     choose(ten, insteadOf: settings, at: 5 * 60)
 
@@ -270,7 +315,7 @@ final class ReminderScheduleTests {
   @Test func `an hour that is moved to later brings no second one on the same day either`() {
     let five = ReminderSettings(isOn: true, hour: 17)
     let six = ReminderSettings(isOn: true, hour: 18)
-    _ = schedule.remind(of: leftovers(5), now: nine)
+    _ = schedule.remind(of: leftovers(5), for: settings, now: nine)
 
     choose(five, insteadOf: settings, at: 5)
     #expect(!isTime(8 * 60, for: five))
@@ -284,7 +329,7 @@ final class ReminderScheduleTests {
   /// They were told nothing that day, so the one they have moved is the first.
   @Test func `one that had too little to say does not count`() {
     let five = ReminderSettings(isOn: true, hour: 17)
-    #expect(schedule.remind(of: leftovers(1), now: nine) == nil)
+    #expect(schedule.remind(of: leftovers(1), for: settings, now: nine) == nil)
 
     choose(five, insteadOf: settings, at: 5)
 
@@ -293,9 +338,9 @@ final class ReminderScheduleTests {
 
   /// The Mac slept all day and woke up after midnight. Nobody has moved anything.
   @Test func `one that comes late does not take the place of the next one`() {
-    _ = schedule.remind(of: leftovers(5), now: nine - 24 * 3600)
+    _ = schedule.remind(of: leftovers(5), for: settings, now: nine - 24 * 3600)
     #expect(isTime(15.5 * 60))
-    _ = schedule.remind(of: leftovers(5), now: nine + 15.5 * 3600)
+    _ = schedule.remind(of: leftovers(5), for: settings, now: nine + 15.5 * 3600)
 
     #expect(!isTime(15.6 * 60))
     #expect(isTime(24 * 60))
@@ -315,7 +360,7 @@ final class ReminderScheduleTests {
   /// That day was a Tuesday, and the last one of a week would have been due the day before.
   @Test func `how often it comes counts from that moment as well`() {
     let mondays = ReminderSettings(isOn: true, frequency: .everyMonday, hour: 9)
-    _ = schedule.remind(of: leftovers(5), now: nine - 2 * 24 * 3600)
+    _ = schedule.remind(of: leftovers(5), for: settings, now: nine - 2 * 24 * 3600)
 
     choose(mondays, insteadOf: settings, at: 5 * 60)
 
@@ -370,7 +415,7 @@ final class ReminderScheduleTests {
   func `another hour holds from the next day on, and until then none comes`(
     choices: [(hour: Int, minutes: Double)], expected: Double
   ) {
-    _ = schedule.remind(of: leftovers(5), now: nine)
+    _ = schedule.remind(of: leftovers(5), for: settings, now: nine)
 
     var chosen = settings
     for choice in choices {
@@ -385,7 +430,7 @@ final class ReminderScheduleTests {
   @Test func `one that has come at midnight counts for the day that begins then`() {
     let midnight = ReminderSettings(isOn: true, hour: 0)
     let five = ReminderSettings(isOn: true, hour: 17)
-    _ = schedule.remind(of: leftovers(5), now: nine - 9 * 3600)
+    _ = schedule.remind(of: leftovers(5), for: midnight, now: nine - 9 * 3600)
 
     choose(five, insteadOf: midnight, at: -60)
 
@@ -404,7 +449,7 @@ final class ReminderScheduleTests {
     choices: [(often: ReminderSettings.Frequency, hour: Int)], days: Double, hours: Double
   ) {
     let monday = 6 * 24 * 60.0
-    _ = schedule.remind(of: leftovers(5), now: nine + monday * 60)
+    _ = schedule.remind(of: leftovers(5), for: settings, now: nine + monday * 60)
 
     var (chosen, minutes) = (settings, monday)
     for choice in choices {
@@ -421,7 +466,7 @@ final class ReminderScheduleTests {
   /// seven.
   @Test func `a Mac that slept over the new hour does not make up for it in the morning`() {
     let five = ReminderSettings(isOn: true, hour: 17)
-    _ = schedule.remind(of: leftovers(5), now: nine)
+    _ = schedule.remind(of: leftovers(5), for: settings, now: nine)
     choose(five, insteadOf: settings, at: 5)
 
     #expect(!isTime(22.5 * 60, for: five))
@@ -433,7 +478,7 @@ final class ReminderScheduleTests {
   /// That day they have heard of nothing yet, so the later one is made up for like any other.
   @Test func `one that had too little to say holds back no later one, not even after a sleep`() {
     let five = ReminderSettings(isOn: true, hour: 17)
-    #expect(schedule.remind(of: leftovers(1), now: nine) == nil)
+    #expect(schedule.remind(of: leftovers(1), for: settings, now: nine) == nil)
 
     choose(five, insteadOf: settings, at: 5)
 

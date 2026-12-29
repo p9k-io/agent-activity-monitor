@@ -397,7 +397,8 @@ final class AppModel {
 
   /// Reminds the person of what can go. Call it only when that is due.
   private func remind(of sample: Sample) {
-    guard let reminder = reminders.remind(of: sample.canGo, now: mac.now()) else { return }
+    guard let reminder = reminders.remind(of: sample.canGo, for: settings.reminder, now: mac.now())
+    else { return }
     mac.notifier.post(reminder.text, title: reminder.title, id: "reminder", opening: .cleanup)
   }
 

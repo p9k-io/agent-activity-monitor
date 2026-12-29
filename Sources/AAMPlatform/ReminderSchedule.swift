@@ -65,9 +65,9 @@ public struct ReminderSchedule {
     return utc.startOfDay(for: date + Double(calendar.timeZone.secondsFromGMT(for: date)))
   }
 
-  /// The old hour and frequency are still known at the first change. A reminder made up after
-  /// midnight belongs to the day it was due. Keep that day through any further changes.
-  private func rememberShownDay(for old: ReminderSettings) {
+  /// Older versions kept just the delivery time and offset. Recover the day before a change
+  /// of settings or a quiet check replaces the last record of that delivery.
+  private func recoverShownDay(for old: ReminderSettings) {
     guard date(Self.shownDayKey) == nil, let shown = date(Self.shownKey), shown == date(Self.key)
     else { return }
     var original = calendar
@@ -90,7 +90,7 @@ public struct ReminderSchedule {
     _ new: ReminderSettings, insteadOf old: ReminderSettings, now: Date
   ) {
     if new != old {
-      rememberShownDay(for: old)
+      recoverShownDay(for: old)
       defaults.set(now, forKey: Self.key)
       defaults.removeObject(forKey: Self.offsetKey)
     }
@@ -101,12 +101,19 @@ public struct ReminderSchedule {
   ///
   /// - Parameter canGo: What the look has found out. When that is nil it stays time.
   /// - Returns: Nil when there is nothing to say.
-  public func remind(of canGo: [StaleFinding]?, now: Date) -> (title: String, text: String)? {
-    guard let canGo else { return nil }
+  public func remind(
+    of canGo: [StaleFinding]?, for settings: ReminderSettings, now: Date
+  ) -> (title: String, text: String)? {
+    guard let canGo,
+      let due = reminder.due(settings, lastSentAt: date(Self.key), now: now, calendar: calendar)
+    else { return nil }
+    let text = reminder.text(for: canGo)
+    if text == nil { recoverShownDay(for: settings) }
     defaults.set(now, forKey: Self.key)
     defaults.set(calendar.timeZone.secondsFromGMT(for: now), forKey: Self.offsetKey)
-    guard let text = reminder.text(for: canGo) else { return nil }
-    defaults.removeObject(forKey: Self.shownDayKey)
+    guard let text else { return nil }
+    // A message after midnight can still belong to the previous day.
+    defaults.set(localDay(of: due, in: calendar), forKey: Self.shownDayKey)
     defaults.set(now, forKey: Self.shownKey)
     return (reminder.title(for: canGo), text)
   }
