@@ -134,6 +134,16 @@ struct ItemOddityTests {
     #expect(Self.odd(Self.knowing(Self.item(program: "/bin/zsh", script: path))) == [])
   }
 
+  /// Nix hides a program that way when it puts a starter in its place.
+  @Test func `a program that is hidden itself is judged by its folder`() {
+    func kinds(_ path: String) -> [Oddity.Kind] {
+      Self.odd(Self.knowing(Self.item(program: path))).map(\.kind)
+    }
+
+    #expect(kinds("/nix/store/abc-example-1.0/bin/.sync-wrapped") == [])
+    #expect(kinds("/Users/me/.example/.sync-wrapped") == [.oddPlace])
+  }
+
   @Test func `what a person keeps in a repository is no hidden place`() {
     let scene = Scene().with {
       $0.projects = ProgramOddityTests.Repositories(roots: [

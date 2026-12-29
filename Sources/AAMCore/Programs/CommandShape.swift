@@ -74,7 +74,7 @@ struct CommandShape {
 
   /// The name of a program as the rules know it: last path component, no version, no extension.
   private static func program(_ text: String) -> String {
-    var name = text.lastComponent
+    var name = text.lastComponent.withoutPackaging
     if let version = name.dropFirst().firstIndex(of: "@") {
       name = String(name[..<version])
     }

@@ -25,7 +25,21 @@ extension String {
     return split(separator: "/").last.map(String.init) ?? self
   }
 
-  /// The name of a program without the `.exe` that some packages of npm give its file on every
-  /// system.
-  var withoutExe: String { hasSuffix(".exe") && count > 4 ? String(dropLast(4)) : self }
+  /// The name of a program without what packaging has made of the name of its file: the `.exe` that
+  /// some packages of npm give it on every system, and what Nix calls it.
+  var withoutPackaging: String {
+    if let name = nameBeforeNix { return name.withoutPackaging }
+    return hasSuffix(".exe") && count > 4 ? String(dropLast(4)) : self
+  }
+
+  /// What a program was called before Nix has put a starter in its place. It moves the program aside
+  /// as `.<name>-wrapped`, with a `_` more for as long as that is taken. Nil for any other name.
+  private var nameBeforeNix: String? {
+    guard utf8.first == UInt8(ascii: ".") else { return nil }
+    let ending = "-wrapped"
+    var name = dropFirst()
+    while name.last == "_" { name.removeLast() }
+    return name.hasSuffix(ending) && name.count > ending.count
+      ? String(name.dropLast(ending.count)) : nil
+  }
 }

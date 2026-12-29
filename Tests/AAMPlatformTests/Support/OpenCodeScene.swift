@@ -72,11 +72,24 @@ struct OpenCodeScene {
       cwd: directory, startedAfter: start, markers: markers)
   }
 
-  /// The server a window started for itself.
-  static func server(_ pid: Int32, of window: Int32, at start: Double = 0) -> ProcessRecord {
+  /// The server a window started for itself, or that what an editor talks to did.
+  static func server(
+    _ pid: Int32, of front: Int32, at start: Double = 0, markers: [String: String] = [:]
+  ) -> ProcessRecord {
     .make(
-      pid, parent: window, path: "/opt/bin/opencode", arguments: ["opencode", "serve", "--stdio"],
-      startedAfter: start, terminal: false)
+      pid, parent: front, path: "/opt/bin/opencode",
+      arguments: ["/opt/bin/opencode", "serve", "--stdio", "--port", "0"],
+      startedAfter: start, terminal: false, markers: markers)
+  }
+
+  /// What an editor starts to talk to OpenCode.
+  static func acp(
+    _ pid: Int32, _ words: String..., below editor: Int32 = 1, at start: Double = 0,
+    markers: [String: String] = [:]
+  ) -> ProcessRecord {
+    .make(
+      pid, parent: editor, path: "/opt/bin/opencode", arguments: ["opencode", "acp"] + words,
+      startedAfter: start, terminal: false, markers: markers)
   }
 
   /// The server every window without one of its own is connected to.
@@ -113,10 +126,11 @@ struct OpenCodeScene {
   }
 
   /// The desktop application of OpenCode.
-  static func app(_ pid: Int32 = 90, at start: Double = 0) -> ProcessRecord {
-    .make(
-      pid, path: "/Applications/OpenCode.app/Contents/MacOS/OpenCode", cwd: "/",
-      startedAfter: start, terminal: false)
+  static func app(
+    _ pid: Int32 = 90, path: String = "/Applications/OpenCode.app/Contents/MacOS/OpenCode",
+    at start: Double = 0
+  ) -> ProcessRecord {
+    .make(pid, path: path, cwd: "/", startedAfter: start, terminal: false)
   }
 
   /// Something a conversation runs, with the marker OpenCode gives it.

@@ -20,7 +20,7 @@ public final class OpenCodeAdapter: HarnessAdapter {
 
   private let home: String
   private let database: OpenCodeDatabase
-  private let desktop: OpenCodeDesktop
+  private let desktops: OpenCodeDesktops
   private let tabs: OpenCodeTabs
   private let projects: any ProjectResolver
   private let wokeAt: @Sendable () -> Date?
@@ -35,7 +35,7 @@ public final class OpenCodeAdapter: HarnessAdapter {
     self.home = home.path
     database = OpenCodeDatabase(
       url: home.appendingPathComponent(".local/share/opencode/opencode.db"))
-    desktop = OpenCodeDesktop(home: home)
+    desktops = OpenCodeDesktops(home: home)
     tabs = OpenCodeTabs(home: home)
     self.projects = projects
     self.wokeAt = wokeAt
@@ -59,7 +59,7 @@ public final class OpenCodeAdapter: HarnessAdapter {
     guard processes.isRunning || !traces.conversations.isEmpty else { return HarnessReading() }
     let surroundings = OpenCodePass.Surroundings(
       snapshot: snapshot, processes: processes, traces: traces, memory: memory,
-      openInApp: processes.hasApplication ? desktop.conversations() : [],
+      openInApp: desktops.conversations(in: processes.applications),
       tabs: processes.windowsHere.isEmpty ? OpenCodeTabs.Lists() : tabs.lists(),
       wokeAt: wokeAt(), home: home)
     let found = claudeOwners.withLock { owners in

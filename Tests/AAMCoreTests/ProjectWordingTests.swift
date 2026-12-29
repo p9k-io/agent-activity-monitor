@@ -14,7 +14,7 @@ struct ProjectWordingTests {
   static func session(
     _ state: SessionState = .idle, of harness: HarnessID = .openCode, active hours: Double? = 5,
     ownsRoot: Bool = true, resume: String? = "opencode --session a", isOpenInApp: Bool? = false,
-    mayShow: OtherConversation? = nil
+    mayBeOpenInEditor: Bool = false, mayShow: OtherConversation? = nil
   ) -> Session {
     Session(
       id: SessionID(harness: harness, value: "a"), root: ownsRoot ? window.key : engine.key,
@@ -22,7 +22,7 @@ struct ProjectWordingTests {
       title: resume == nil ? nil : "Checkout redesign", state: state,
       lastActivityAt: hours.map { now.addingTimeInterval(-$0 * 3600) }, resumeCommand: resume,
       markers: [:], ownsRoot: ownsRoot, engines: ownsRoot ? [] : [engine.key],
-      isOpenInApp: isOpenInApp, mayShow: mayShow)
+      isOpenInApp: isOpenInApp, mayBeOpenInEditor: mayBeOpenInEditor, mayShow: mayShow)
   }
 
   static func other(_ title: String?) -> OtherConversation {
@@ -61,6 +61,23 @@ struct ProjectWordingTests {
     #expect(
       Self.session(active: 1, ownsRoot: false, isOpenInApp: nil).detail(at: nil, now: Self.now)
         == "OpenCode · last active 1h 0m ago · May be open in the OpenCode app")
+  }
+
+  @Test(
+    arguments: [
+      (false, "May be open in an editor"), (nil, "May be open in the OpenCode app or in an editor"),
+      (true, "Open in the OpenCode app"),
+    ] as [(Bool?, String)])
+  func `while an editor may have it open it says that`(isOpenInApp: Bool?, place: String) {
+    let session = Self.session(
+      active: 1, ownsRoot: false, isOpenInApp: isOpenInApp, mayBeOpenInEditor: true)
+
+    #expect(session.detail(at: nil, now: Self.now) == "OpenCode · last active 1h 0m ago · \(place)")
+    // One with a window is where that is.
+    #expect(
+      Self.session(active: 1, isOpenInApp: isOpenInApp, mayBeOpenInEditor: true)
+        .detail(at: Self.terminal, now: Self.now)
+        == "OpenCode · last active 1h 0m ago · Example Terminal › Shop › checkout")
   }
 
   @Test func `a window nobody can place tells what it may show and why nothing reopens it`() {

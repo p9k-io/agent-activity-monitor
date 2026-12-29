@@ -96,6 +96,7 @@ struct OpenCodeSession {
       branches: branches.map(\.top),
       engines: engines,
       isOpenInApp: isOpenInApp,
+      mayBeOpenInEditor: processes.hasEditor,
       mayShow: mayShow.map {
         OtherConversation(
           id: SessionID(harness: .openCode, value: $0.id), title: $0.title,
@@ -109,9 +110,10 @@ struct OpenCodeSession {
     let connected = windows.filter { $0.server == nil && !$0.isElsewhere }
     let wasToldWhich = connected.contains { $0.command.server != nil }
     let used = engines.union(branches.map(\.engine))
-    return processes.engines
-      .filter { wasToldWhich || !connected.isEmpty && $0.comesBack || used.contains($0.root) }
-      .map(\.root)
+    return processes.shared.filter { shared in
+      wasToldWhich && shared.takesWindows || !connected.isEmpty && shared.engine.comesBack
+        || used.contains(shared.engine.root)
+    }.map(\.engine.root)
   }
 
   /// Opens a conversation the way the window was opened. Nil when nobody can tell which one, or

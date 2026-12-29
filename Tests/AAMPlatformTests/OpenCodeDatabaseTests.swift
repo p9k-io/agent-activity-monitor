@@ -175,8 +175,9 @@ struct OpenCodeDatabaseTests {
       """)
 
     let ids: Set = ["ses_a", "ses_c", "ses_d", "ses_x"]
-    #expect(database.look { try $0.claudeSessions(of: ids) } == ["ses_a": "uuid-1"])
-    #expect(database.look { try $0.claudeSessions() } == ["ses_a": "uuid-1", "ses_b": "uuid-2"])
+    #expect(database.look { try $0.claudeSessions(of: ids) } == ["ses_a": ["uuid-1"]])
+    #expect(
+      database.look { try $0.claudeSessions() } == ["ses_a": ["uuid-1"], "ses_b": ["uuid-2"]])
   }
 
   /// What the plugin notes about a conversation is long, and every look asks for dozens of them.
@@ -200,20 +201,22 @@ struct OpenCodeDatabaseTests {
   }
 
   @Test func `a conversation that goes on in another session of Claude Code is told so`() throws {
-    func session() -> [String: String]? { database.look { try $0.claudeSessions(of: ["ses_a"]) } }
-    #expect(session() == [:])
+    func sessions() -> [String: Set<String>]? {
+      database.look { try $0.claudeSessions(of: ["ses_a"]) }
+    }
+    #expect(sessions() == [:])
 
     // As long as the one before, so that only the text itself tells them apart.
     for uuid in ["uuid-1", "uuid-2", "uuid-1"] {
       try home.setClaudeSession(uuid, of: "ses_a")
-      #expect(session() == ["ses_a": uuid])
+      #expect(sessions() == ["ses_a": [uuid]])
     }
     try home.change("UPDATE kv SET value = 'not JSON'")
-    #expect(session() == [:])
+    #expect(sessions() == [:])
     try home.setClaudeSession("uuid-1", of: "ses_a")
-    #expect(session() == ["ses_a": "uuid-1"])
+    #expect(sessions() == ["ses_a": ["uuid-1"]])
     try home.change("DELETE FROM kv")
-    #expect(session() == [:])
+    #expect(sessions() == [:])
   }
 
   @Test func `times that cannot be real are not known`() throws {
@@ -295,7 +298,7 @@ struct OpenCodeDatabaseTests {
   @Test func `without the table of the plugin only its answers are missing`() throws {
     try home.add("ses_a")
     try home.setClaudeSession("uuid-1", of: "ses_a")
-    #expect(database.look { try $0.claudeSessions() } == ["ses_a": "uuid-1"])
+    #expect(database.look { try $0.claudeSessions() } == ["ses_a": ["uuid-1"]])
     try home.change("DROP TABLE kv")
 
     // Whoever has the file open does not know yet. It is opened again for the next look.

@@ -145,22 +145,22 @@ struct ClaudeSessionOwners {
   private var owners: [String: String] = [:]
   private var searchedAt: Date?
 
-  /// The conversation of each of these sessions, as far as it can be told, and the sessions these
+  /// The conversation of each of these sessions, as far as it can be told, and of the sessions these
   /// conversations go on in.
   mutating func owners(
     of sessions: Set<String>, and conversations: Set<String>, at now: Date,
     in look: OpenCodeDatabase.Look
   ) throws -> [String: String] {
     owners = owners.filter { sessions.contains($0.key) }
-    for (conversation, session) in try look.claudeSessions(of: conversations) {
-      owners[session] = conversation
+    for (conversation, continued) in try look.claudeSessions(of: conversations) {
+      for session in continued { owners[session] = conversation }
     }
     let isDue =
       searchedAt.map { !(0..<Self.interval).contains(now.timeIntervalSince($0)) } ?? true
     if isDue, sessions.contains(where: { owners[$0] == nil }) {
       searchedAt = now
-      for (conversation, session) in try look.claudeSessions() where sessions.contains(session) {
-        owners[session] = conversation
+      for (conversation, continued) in try look.claudeSessions() {
+        for session in continued.intersection(sessions) { owners[session] = conversation }
       }
     }
     return owners

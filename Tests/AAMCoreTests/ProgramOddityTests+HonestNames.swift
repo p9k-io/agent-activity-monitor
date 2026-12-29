@@ -11,6 +11,9 @@ extension ProgramOddityTests {
     ("/usr/local/Cellar/container/1.8.0/bin/container-apiserver", true),
     ("/opt/local/libexec/container/container-apiserver", true),
     ("/nix/store/abc-container-1.8.0/bin/container-apiserver", true),
+    // Nix has moved it aside to put a starter in its place, and it goes by the name it had.
+    ("/nix/store/abc-container-1.8.0/bin/.container-apiserver-wrapped", true),
+    ("/Users/me/Library/Caches/example/.container-apiserver-wrapped", false),
     // What lies there somebody has downloaded or linked, or built for themselves.
     ("/Users/me/Library/Caches/example/container-apiserver", false),
     ("/Users/me/.cache/example/container-apiserver", false),

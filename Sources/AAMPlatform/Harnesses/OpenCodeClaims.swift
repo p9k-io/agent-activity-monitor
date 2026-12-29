@@ -28,7 +28,7 @@ extension OpenCodePass {
       }
       // The database has a new session of Claude Code only after a while.
       let started = Set(session.windows.flatMap(\.claudeSessions))
-        .filter { owners.claudeTops[$0] == nil }.union(others.compactMap { continued[$0] })
+        .filter { owners.claudeTops[$0] == nil }.union(others.flatMap { continued[$0] ?? [] })
       if !started.isEmpty { markers = markers.union([OpenCodeAdapter.claudeMarker: started]) }
       sessions[index].markers = markers
     }

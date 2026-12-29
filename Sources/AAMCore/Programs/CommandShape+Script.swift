@@ -104,7 +104,8 @@ extension CommandShape {
     guard Self.mayBeFile(word) else { return nil }
     let path = path(to: word)
     var folders = Self.parts(of: path ?? word)
-    guard let file = folders.popLast().map(String.init), Self.isName(file) else { return nil }
+    guard let file = folders.popLast().map({ String($0).withoutPackaging }), Self.isName(file)
+    else { return nil }
     // `node .` runs whatever the folder holds.
     if word.hasSuffix("/") || word.split(separator: "/").last?.allSatisfy({ $0 == "." }) == true {
       return Script(name: file, path: path)

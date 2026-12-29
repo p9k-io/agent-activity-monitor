@@ -38,13 +38,15 @@ struct OpenCodeServiceTests {
     reading.session(session)?.branches.map(\.pid).sorted()
   }
 
-  /// npm calls the file `.exe` on every system, and OpenCode starts its servers by the file. The
-  /// desktop application has a copy of the program that goes by another name.
+  /// npm calls the file `.exe` on every system, Nix hides it behind a starter, and OpenCode starts
+  /// its servers by the file. The desktop application has a copy of the program that goes by another
+  /// name, and so has the build that runs on Node. The command was called `opencode2` once.
   @Test(arguments: [
     "/opt/bin/opencode", "/opt/lib/node_modules/@opencode/cli/bin/opencode.exe",
     "/opt/lib/node_modules/opencode-ai/bin/opencode.exe", "\(desktop)/opencode-cli",
     "\(desktop)/opencode-cli.exe", "\(desktop)/opencode-cli-dev",
-    "\(desktop)/opencode-cli-dev.exe",
+    "\(desktop)/opencode-cli-dev.exe", "/nix/store/abc-opencode-2.7.0/bin/.opencode-wrapped",
+    "/opt/lib/node_modules/@opencode/cli-node/bin/opencode2-node.exe", "/opt/bin/opencode2",
   ])
   func `the servers of an OpenCode are found wherever that came from`(file: String) {
     let window = ProcessRecord.make(10, path: file, arguments: ["opencode"])

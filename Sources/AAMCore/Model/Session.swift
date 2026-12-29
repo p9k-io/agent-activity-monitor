@@ -98,6 +98,9 @@ public struct Session: Sendable, Equatable, Identifiable {
   /// Whether a desktop application of the Harness that runs has the conversation open. Nil when
   /// nobody can tell.
   public let isOpenInApp: Bool?
+  /// Whether an editor works with the Harness and may have the conversation open. It tells nobody
+  /// which ones it has.
+  public let mayBeOpenInEditor: Bool
   /// Set when the Harness does not tell which conversation the window shows, and it may be
   /// another one by now. While that one is at work, the state is unknown.
   public let mayShow: OtherConversation?
@@ -117,6 +120,7 @@ public struct Session: Sendable, Equatable, Identifiable {
     branches: [ProcessRecord.Key] = [],
     engines: [ProcessRecord.Key] = [],
     isOpenInApp: Bool? = false,
+    mayBeOpenInEditor: Bool = false,
     mayShow: OtherConversation? = nil
   ) {
     self.id = id
@@ -133,6 +137,7 @@ public struct Session: Sendable, Equatable, Identifiable {
     self.branches = branches
     self.engines = engines
     self.isOpenInApp = isOpenInApp
+    self.mayBeOpenInEditor = mayBeOpenInEditor
     self.mayShow = mayShow
   }
 

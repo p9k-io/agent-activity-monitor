@@ -74,7 +74,7 @@ Further down, **Cleanup** names what is worth a look: programs that nobody signe
 
 - **Claude Code** writes down whether a Session is working, waiting for your answer, idle, or has work in the background.
 - **Codex** writes down only when a turn begins and ends, so a Session that waits for your answer in between looks like one that works.
-- **OpenCode** does the work of all its windows in one shared service and writes down nowhere which conversation a window shows. At times the app can only say which one it may be. A Session that goes on there without a window, such as one started from a phone, says **No window**. OpenCode's desktop application, from version 2.6.0 on, tells nobody what is open in it. While it runs, nothing that a conversation has left running counts as left behind.
+- **OpenCode** windows can share a service or run their own servers. OpenCode does not record which conversation each window shows, so the app sometimes shows a possible match. A Session can also run without a window, for example when you start it from a phone. The app cannot tell which conversations are open in an editor connected through `opencode acp`, in OpenCode's desktop application since version 2.6.0, or in the Inbox layout of earlier versions. While any of these is running, Cleanup treats processes from any OpenCode conversation as potentially still in use.
 
 A state that cannot be read is Unknown.
 

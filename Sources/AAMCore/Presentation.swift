@@ -220,14 +220,26 @@ extension Session {
   /// Why nobody can end the Session as a whole. Nil when it has a window that can be closed.
   public var cannotEndReason: String? {
     guard !ownsRoot else { return nil }
-    let app = "the \(id.harness.label) app"
     let reason =
-      switch isOpenInApp {
-      case true?: "It is open in \(app), together with other conversations."
-      case false?: "It has no window to close."
-      case nil: "It has no window of its own, and may be open in \(app)."
+      if isOpenInApp == true {
+        "It is open in \(app), together with other conversations."
+      } else if let mayBeOpenIn {
+        "It has no window of its own, and may be open \(mayBeOpenIn)."
+      } else {
+        "It has no window to close."
       }
     return "\(reason) Its processes can be ended one by one."
+  }
+
+  /// The desktop application of its Harness in a sentence.
+  var app: String { "the \(id.harness.label) app" }
+
+  /// Where somebody may have it open although nobody can tell: "in an editor". Nil when that is
+  /// nowhere.
+  var mayBeOpenIn: String? {
+    let places =
+      (isOpenInApp == nil ? ["in \(app)"] : []) + (mayBeOpenInEditor ? ["in an editor"] : [])
+    return places.isEmpty ? nil : places.joined(separator: " or ")
   }
 
   /// What no command brings back once a Session has closed.

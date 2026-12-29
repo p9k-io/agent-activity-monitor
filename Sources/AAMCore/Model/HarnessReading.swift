@@ -2,7 +2,8 @@
 public struct Engine: Sendable, Hashable {
   public let root: ProcessRecord.Key
   public let harness: HarnessID
-  /// Whether the Harness starts it again when it is gone. One a person started stays away.
+  /// Whether the Harness starts it again when it is gone. One that a person or an editor has
+  /// started stays away.
   public let comesBack: Bool
 
   public init(root: ProcessRecord.Key, harness: HarnessID, comesBack: Bool) {

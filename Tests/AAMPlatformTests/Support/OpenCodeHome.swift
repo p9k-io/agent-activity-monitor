@@ -102,9 +102,12 @@ final class OpenCodeHome {
   }
 
   /// Notes which session of Claude Code a conversation goes on in, as the plugin for it does.
-  func setClaudeSession(_ uuid: String, of id: String) throws {
+  ///
+  /// - Parameter folder: The one Claude Code was given instead of its own. There is a note for each.
+  func setClaudeSession(_ uuid: String, of id: String, in folder: String? = nil) throws {
+    let key = OpenCodeDatabase.claudeKeys + id + (folder.map { ":" + $0 } ?? "")
     try Database(url: file).run(
-      "INSERT OR REPLACE INTO kv VALUES (?, ?)", .text(OpenCodeDatabase.claudeKeys + id),
+      "INSERT OR REPLACE INTO kv VALUES (?, ?)", .text(key),
       .text(#"{"claudeSessionID":"\#(uuid)","more":{"a":1}}"#))
   }
 
@@ -122,44 +125,66 @@ final class OpenCodeHome {
 extension OpenCodeHome {
   static let desktopSchema = "CREATE TABLE state (name text, key text, value text);"
 
-  /// Where the desktop application keeps what is open in it.
-  var desktopFolder: URL {
-    url.appendingPathComponent("Library/Application Support/ai.opencode.desktop")
-  }
+  /// The folder of the application most people have. Each other channel has one of its own.
+  static let desktop = "ai.opencode.desktop"
+
+  /// Where a desktop application keeps what is open in it.
+  var desktopFolder: URL { support(Self.desktop) }
   var desktopFile: URL { desktopFolder.appendingPathComponent("drafts.sqlite") }
 
-  /// Opens these conversations in tabs of the only window the desktop application has.
-  func openInApp(_ conversations: String...) throws {
-    try setTabs(["w1": conversations.map(Self.tab).joined(separator: ",")])
+  private func support(_ folder: String) -> URL {
+    url.appendingPathComponent("Library/Application Support/\(folder)")
   }
 
-  /// Notes the windows of the desktop application and the tabs of each, as text between brackets.
-  func setTabs(_ windows: [String: String], schema: String = desktopSchema) throws {
+  /// Opens these conversations in tabs of the only window a desktop application has.
+  func openInApp(_ conversations: String..., folder: String = desktop) throws {
+    try setTabs(["w1": conversations.map(Self.tab).joined(separator: ",")], folder: folder)
+  }
+
+  /// Notes the windows of a desktop application and the tabs of each, as text between brackets.
+  func setTabs(
+    _ windows: [String: String], schema: String = desktopSchema, folder: String = desktop
+  ) throws {
     try setWindows(
-      #"{"windowIds":[\#(windows.keys.sorted().map { "\"\($0)\"" }.joined(separator: ","))]}"#)
-    if !FileManager.default.fileExists(atPath: desktopFile.path) {
-      try Database(url: desktopFile).execute("PRAGMA journal_mode = WAL; \(schema)")
+      #"{"windowIds":[\#(windows.keys.sorted().map { "\"\($0)\"" }.joined(separator: ","))]}"#,
+      folder: folder)
+    let file = support(folder).appendingPathComponent("drafts.sqlite")
+    if !FileManager.default.fileExists(atPath: file.path) {
+      try Database(url: file).execute("PRAGMA journal_mode = WAL; \(schema)")
     }
     for (window, tabs) in windows {
-      try setRow("opencode.window.\(window).dat", "tabs", "[\(tabs)]")
+      try setRow("opencode.window.\(window).dat", "tabs", "[\(tabs)]", folder: folder)
     }
   }
 
   /// Puts the application of version 2.6.0 in the place of the one before. It leaves the files of
   /// that one as they are, and nobody else can read its own while it runs.
-  func updateApp() throws {
-    let folder = try scratch.directory("Library/Application Support/rune-opencode.stable")
+  func updateApp(folder: String = "rune-opencode.stable") throws {
+    let folder = try scratch.directory("Library/Application Support/\(folder)")
     try Data("nobody can read it".utf8).write(to: folder.appendingPathComponent("opencode.sqlite"))
   }
 
-  /// Writes the settings of the desktop application.
-  func setWindows(_ settings: String) throws {
-    try FileManager.default.createDirectory(at: desktopFolder, withIntermediateDirectories: true)
-    try Data(settings.utf8).write(to: desktopFolder.appendingPathComponent("opencode.settings"))
+  /// Writes the settings of a desktop application.
+  func setWindows(_ settings: String, folder: String = desktop) throws {
+    let folder = support(folder)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    try Data(settings.utf8).write(to: folder.appendingPathComponent("opencode.settings"))
   }
 
-  func setRow(_ name: String, _ key: String, _ value: String) throws {
-    let database = try Database(url: desktopFile)
+  /// Chooses how a desktop application shows its conversations: with tabs on one side or without.
+  func setLayout(_ layout: String, folder: String = desktop) throws {
+    try setSettings(
+      #"{"general":{"tabGroups":true},"appearance":{"fontSize":14,"tabLayout":"\#(layout)"}}"#,
+      folder: folder)
+  }
+
+  /// Writes what a person has chosen inside a desktop application.
+  func setSettings(_ settings: String, folder: String = desktop) throws {
+    try setRow("default.dat", "settings.v3", settings, folder: folder)
+  }
+
+  func setRow(_ name: String, _ key: String, _ value: String, folder: String = desktop) throws {
+    let database = try Database(url: support(folder).appendingPathComponent("drafts.sqlite"))
     try database.run("DELETE FROM state WHERE name = ? AND key = ?", .text(name), .text(key))
     try database.run(
       "INSERT INTO state (name, key, value) VALUES (?, ?, ?)", .text(name), .text(key),

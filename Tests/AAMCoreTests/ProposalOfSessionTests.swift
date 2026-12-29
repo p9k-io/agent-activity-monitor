@@ -354,13 +354,14 @@ struct ProposalOfSessionTests {
   // MARK: Nothing to propose
 
   @Test func `a Session without a window cannot be ended, and the reason is told`() {
-    func windowless(isOpenInApp: Bool?) -> Session {
+    func windowless(isOpenInApp: Bool?, mayBeOpenInEditor: Bool = false) -> Session {
       let engine = VerdictRulesTests.opencode
       return Session(
         id: SessionID(harness: .openCode, value: "w"), root: engine.key,
         project: Project(root: Scene.storefront), workingDirectory: Scene.storefront,
         title: "Import job", state: .working, lastActivityAt: nil, resumeCommand: nil,
-        markers: [:], ownsRoot: false, engines: [engine.key], isOpenInApp: isOpenInApp)
+        markers: [:], ownsRoot: false, engines: [engine.key], isOpenInApp: isOpenInApp,
+        mayBeOpenInEditor: mayBeOpenInEditor)
     }
     let scene = VerdictRulesTests.engine(runs: 1)
 
@@ -376,6 +377,18 @@ struct ProposalOfSessionTests {
       windowless(isOpenInApp: nil).cannotEndReason
         == "It has no window of its own, and may be open in the OpenCode app. Its processes can "
         + "be ended one by one.")
+    #expect(
+      windowless(isOpenInApp: false, mayBeOpenInEditor: true).cannotEndReason
+        == "It has no window of its own, and may be open in an editor. Its processes can be ended "
+        + "one by one.")
+    #expect(
+      windowless(isOpenInApp: nil, mayBeOpenInEditor: true).cannotEndReason
+        == "It has no window of its own, and may be open in the OpenCode app or in an editor. Its "
+        + "processes can be ended one by one.")
+    // What is known comes before what may be.
+    #expect(
+      windowless(isOpenInApp: true, mayBeOpenInEditor: true).cannotEndReason
+        == windowless(isOpenInApp: true).cannotEndReason)
     #expect(Self.session().sessions[0].cannotEndReason == nil)
   }
 

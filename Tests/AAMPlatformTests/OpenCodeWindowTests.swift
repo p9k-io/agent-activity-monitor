@@ -318,6 +318,21 @@ struct OpenCodeWindowTests {
     #expect(session?.resumeCommand == nil)
   }
 
+  /// All three are the same to OpenCode, and it tells nobody about two of them.
+  @Test(arguments: [
+    ["--yolo"], ["--dangerously-skip-permissions"],
+    ["--yolo", "--auto", "--dangerously-skip-permissions"],
+  ])
+  func `whoever has allowed it everything does so again, by whichever name`(
+    words: [String]
+  ) throws {
+    try home.add("ses_a", busy: 100, idle: 200)
+
+    let session = scene.read([Scene.window(10, ["--session", "ses_a"] + words)]).sessions.first
+
+    #expect(session?.resumeCommand == "opencode --session ses_a --auto")
+  }
+
   // MARK: A server somebody named
 
   @Test func `a window on a server of this Mac is like any other`() throws {

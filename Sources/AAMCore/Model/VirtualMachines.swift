@@ -97,7 +97,7 @@ package struct VirtualMachineProgram: Sendable {
   ///   - path: The file it runs.
   ///   - arguments: The whole command line.
   init?(path: String, arguments: [String]) {
-    let name = path.lastComponent.withoutExe
+    let name = path.lastComponent.withoutPackaging
     let isEmulator = name.hasPrefix(Self.emulator.prefix)
     guard let program = isEmulator ? Self.emulator.program : Self.programs[name],
       program.isAsked?(arguments.dropFirst()) ?? true

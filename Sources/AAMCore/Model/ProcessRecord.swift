@@ -66,13 +66,13 @@ public struct ProcessRecord: Sendable, Equatable, Identifiable {
       self.workingDirectory = workingDirectory
       virtualMachines = VirtualMachineProgram(path: executablePath, arguments: arguments)
       self.markers = markers
-      name = executablePath.lastComponent.withoutExe
+      name = executablePath.lastComponent.withoutPackaging
       startedAs = arguments.first.flatMap { [name] word in
-        guard word.containsBytes(of: " ") else { return word.lastComponent.withoutExe }
+        guard word.containsBytes(of: " ") else { return word.lastComponent.withoutPackaging }
         // Of what an interpreter runs, the whole command line may stand in this one word.
         let isTitle =
           !word.hasPrefix("/") || CommandGrammar.of(CommandGrammar.family(of: name)) != nil
-        return isTitle ? nil : word.lastComponent.withoutExe
+        return isTitle ? nil : word.lastComponent.withoutPackaging
       }
     }
 
@@ -208,8 +208,11 @@ public struct ProcessRecord: Sendable, Equatable, Identifiable {
   }
 
   /// What the program of OpenCode is called. The desktop application starts the shared server from
-  /// a copy that goes by another name, and by a third one in what developers build.
-  package static let openCodeNames = ["opencode", "opencode-cli", "opencode-cli-dev"]
+  /// a copy that goes by another name, and by a third one in what developers build. The command was
+  /// called `opencode2` before, and the build that runs on Node still has a name like that.
+  package static let openCodeNames = [
+    "opencode", "opencode-cli", "opencode-cli-dev", "opencode2", "opencode2-node",
+  ]
 
   /// Whether it runs the program of OpenCode, by whichever of its names.
   package var isOpenCode: Bool {

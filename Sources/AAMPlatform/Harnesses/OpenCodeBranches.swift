@@ -64,7 +64,7 @@ struct OpenCodeBranches {
   /// a marker in there, and it runs for everybody.
   private mutating func findDetached(in snapshot: Snapshot, home: String?) {
     let engines = processes.shared.map(\.process)
-    let roots = Set(processes.windows.map(\.process.pid) + engines.map(\.pid))
+    let roots = Set(processes.windows.map(\.process.pid) + processes.engines.map(\.root.pid))
     for process in snapshot.processes {
       let conversations = owners.conversations(of: process, besides: engines)
       guard !conversations.isSubset(of: detached) else { continue }

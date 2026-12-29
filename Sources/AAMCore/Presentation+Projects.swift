@@ -22,12 +22,8 @@ extension Session {
   /// in the same place.
   private func whereabouts(_ terminal: String?) -> String? {
     guard !ownsRoot else { return terminal }
-    let app = "the \(id.harness.label) app"
-    return switch isOpenInApp {
-    case true?: "Open in \(app)"
-    case false?: "No window"
-    case nil: "May be open in \(app)"
-    }
+    if isOpenInApp == true { return "Open in \(app)" }
+    return mayBeOpenIn.map { "May be open \($0)" } ?? "No window"
   }
 
   /// What nobody can tell about its window: what that may show by now, and why no command opens it

@@ -28,7 +28,8 @@ final class OpenCodeDatabase: @unchecked Sendable {
     let lastWrittenAt: Date?
   }
 
-  /// What the plugin for Claude Code puts before the identifier of a conversation.
+  /// What the plugin for Claude Code puts before the identifier of a conversation. Behind that may
+  /// be a colon and a folder. Nobody needs to know that one, so it never leaves the database.
   static let claudeKeys =
     "plugin:006f00700065006e0063006f00640065002e00700072006f00760069006400650072002e"
     + "0063006c0061007500640065002d006100670065006e0074:sessions/"
@@ -51,7 +52,7 @@ final class OpenCodeDatabase: @unchecked Sendable {
   fileprivate struct Note {
     let text: [UInt8]
     /// The session of Claude Code that is in there, if there is one.
-    var session: String?
+    let session: String?
   }
 
   fileprivate struct Connection {
@@ -70,7 +71,7 @@ final class OpenCodeDatabase: @unchecked Sendable {
   /// The conversation at the top of each that the last look asked for. It never changes.
   private var tops: [String: String] = [:]
   /// What the plugin for Claude Code had noted about each conversation the last look asked for.
-  private var notes: [String: Note] = [:]
+  private var notes: [String: [Note]] = [:]
 
   init(url: URL) {
     self.url = url
@@ -125,7 +126,7 @@ extension OpenCodeDatabase {
     fileprivate final class Found {
       /// Both are for the next look as well.
       var tops: [String: String] = [:]
-      var notes: [String: Note] = [:]
+      var notes: [String: [Note]] = [:]
       /// For this one alone, in which nothing changes.
       var activities: [String: Activity] = [:]
       var questions: [String: Bool] = [:]
@@ -134,7 +135,7 @@ extension OpenCodeDatabase {
 
     fileprivate let connection: Connection
     fileprivate let knownTops: [String: String]
-    fileprivate let knownNotes: [String: Note]
+    fileprivate let knownNotes: [String: [Note]]
     fileprivate let found = Found()
 
     private var database: Database { connection.database }
@@ -295,52 +296,58 @@ extension OpenCodeDatabase {
       return isAsking
     }
 
-    /// The session of Claude Code each of these conversations goes on in now. It changes, and
-    /// nothing in the database tells what it was before.
-    func claudeSessions(of ids: Set<String>) throws -> [String: String] {
+    /// The sessions of Claude Code each of these conversations goes on in now, one for each folder
+    /// that was given to Claude Code for it. They change, and nothing in the database tells what
+    /// they were before.
+    func claudeSessions(of ids: Set<String>) throws -> [String: Set<String>] {
       guard connection.hasPlugins else { return [:] }
-      let ofThese = "key IN (SELECT ?1 || value FROM json_each(?2))"
-      var changed: Set<String> = []
+      // A folder stands behind a colon, and the next character after that is a semicolon. Another
+      // conversation that only begins alike may be in between.
       try database.rows(
-        "SELECT substr(key, length(?1) + 1), value FROM kv WHERE \(ofThese)", .text(claudeKeys),
-        .json(ids.filter { found.notes[$0] == nil })
+        """
+        SELECT id.value, kv.value FROM json_each(?2) id
+          CROSS JOIN kv ON kv.key >= ?1 || id.value AND kv.key < ?1 || id.value || ';'
+        WHERE substr(kv.key, length(?1 || id.value) + 1, 1) IN ('', ':')
+        """, .text(claudeKeys), .json(ids.filter { found.notes[$0] == nil })
       ) { row in
         let id = row.text(0)
-        if let known = knownNotes[id], row.holds(known.text, in: 1) {
-          found.notes[id] = known
-        } else {
-          found.notes[id] = Note(text: row.bytes(1))
-          changed.insert(id)
-        }
+        let known = knownNotes[id]?.first { row.holds($0.text, in: 1) }
+        found.notes[id, default: []].append(
+          try known ?? Note(text: row.bytes(1), session: claudeSession(in: row.text(1))))
       }
-      if !changed.isEmpty {
-        for (id, session) in try claudeSessions(
-          where: ofThese, .text(claudeKeys), .json(changed))
-        {
-          found.notes[id]?.session = session
-        }
+      return ids.reduce(into: [:]) { sessions, id in
+        let these = Set((found.notes[id] ?? []).compactMap(\.session))
+        if !these.isEmpty { sessions[id] = these }
       }
-      return ids.reduce(into: [:]) { $0[$1] = found.notes[$1]?.session }
     }
 
     /// The same for all conversations there are, which takes longer.
-    func claudeSessions() throws -> [String: String] {
-      try claudeSessions(
-        where: "key >= ?1 AND key < ?2", .text(claudeKeys), .text(claudeKeys + "~"))
+    func claudeSessions() throws -> [String: Set<String>] {
+      guard connection.hasPlugins else { return [:] }
+      var sessions: [String: Set<String>] = [:]
+      try database.rows(
+        """
+        SELECT substr(key, length(?1) + 1, instr(substr(key, length(?1) + 1) || ':', ':') - 1),
+          \(Self.claudeSession)
+        FROM kv WHERE key >= ?1 AND key < ?1 || '~'
+        """, .text(claudeKeys)
+      ) { row in
+        guard let session = row.optionalText(1) else { return }
+        sessions[row.text(0), default: []].insert(session)
+      }
+      return sessions
     }
 
-    private func claudeSessions(
-      where condition: String, _ first: Database.Value, _ second: Database.Value
-    ) throws -> [String: String] {
-      guard connection.hasPlugins else { return [:] }
-      let found = try database.rows(
-        """
-        SELECT substr(key, length(?1) + 1), json_extract(value, '$.claudeSessionID') FROM kv
-        WHERE \(condition) AND CASE WHEN json_valid(value)
-          THEN json_type(value, '$.claudeSessionID') = 'text' END
-        """, first, second
-      ) { ($0.text(0), $0.text(1)) }
-      return Dictionary(found, uniquingKeysWith: { first, _ in first })
+    private func claudeSession(in note: String) throws -> String? {
+      try database.rows("SELECT \(Self.claudeSession) FROM (SELECT ? AS value)", .text(note)) {
+        $0.optionalText(0)
+      }.first ?? nil
     }
+
+    /// The session of Claude Code in a note. Nobody has promised that it is in there.
+    private static let claudeSession = """
+      CASE WHEN json_valid(value) THEN CASE json_type(value, '$.claudeSessionID')
+        WHEN 'text' THEN json_extract(value, '$.claudeSessionID') END END
+      """
   }
 }

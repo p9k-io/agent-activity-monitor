@@ -360,7 +360,7 @@ struct BoundariesTests {
     ]
     let known = [
       #"let tool = "/bin/ps""#, #"let tool = "/usr/bin/nettop""#,
-      #"let application = "/OpenCode.app/Contents/MacOS/OpenCode""#,
+      #"let folder = ".app/Contents/MacOS/""#,
       #"/// Not `launchctl print`, and no "/usr/bin/curl" either."#, #"let folder = "/usr/lib/""#,
       "let runner = ToolRunner(tool, limit: limit)",
     ]

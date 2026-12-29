@@ -33,7 +33,8 @@ struct OpenCodeDesktopTests {
       "w1": "\(OpenCodeHome.tab("ses_a")),\(others)", "w2": OpenCodeHome.tab("ses_b"),
     ])
 
-    #expect(OpenCodeDesktop(home: home.url).conversations() == ["ses_a", "ses_b"])
+    #expect(
+      OpenCodeDesktop(home: home.url, channel: .stable).conversations() == ["ses_a", "ses_b"])
   }
 
   /// It has the shared one unless it says something else.
@@ -45,12 +46,51 @@ struct OpenCodeDesktopTests {
       """
     ])
 
-    #expect(OpenCodeDesktop(home: home.url).conversations() == ["ses_a", "ses_b"])
+    #expect(
+      OpenCodeDesktop(home: home.url, channel: .stable).conversations() == ["ses_a", "ses_b"])
   }
 
-  @Test func `nothing is read but one row for each window`() throws {
-    // Whoever asks for the value of another row gets an error instead of what somebody wrote.
+  /// One layout shows a conversation and opens no tab for it, so the tabs say nothing about what is
+  /// open, whether there are some or not.
+  @Test func `without tabs nobody can tell what is open`() throws {
+    try home.openInApp("ses_a")
+    let desktop = OpenCodeDesktop(home: home.url, channel: .stable)
+
+    for layout in ["horizontal", "inbox", "vertical", "inbox", "a new one"] {
+      try home.setLayout(layout)
+      #expect(desktop.conversations() == (layout == "inbox" ? nil : ["ses_a"]), "\(layout)")
+    }
+    try home.setLayout("inbox")
+    try home.openInApp()
+    #expect(desktop.conversations() == nil)
+    // Where no window is, nothing is on show.
+    try home.setWindows(#"{"windowIds":[]}"#)
+    #expect(desktop.conversations() == [])
+  }
+
+  @Test(arguments: [
+    "{}", "null", #"["inbox"]"#, #""inbox""#, #"{"tabLayout":"inbox"}"#, #"{"appearance":"inbox"}"#,
+    #"{"appearance":{"mono":"inbox"}}"#, #"{"appearance":{"tabLayout":null}}"#,
+    #"{"appearance":{"tabLayout":["inbox"]}}"#, #"{"appearance":{"tabLayout":{"inbox":1}}}"#,
+    #"{"general":{"tabLayout":"inbox"}}"#,
+  ])
+  func `whoever has not chosen that layout has tabs`(settings: String) throws {
+    try home.openInApp("ses_a")
+    try home.setSettings(settings)
+    // Other rows with such a word say something else.
+    let layout = #"{"appearance":{"tabLayout":"inbox"}}"#
+    try home.setRow("opencode.global.dat", "settings.v3", layout)
+    try home.setRow("default.dat", "settings.v2", layout)
+
+    #expect(OpenCodeDesktop(home: home.url, channel: .stable).conversations() == ["ses_a"])
+  }
+
+  @Test func `nothing is read but one row for each window and one word of the settings`() throws {
+    // Whoever asks for the value of another row gets an error instead of what somebody wrote. The
+    // settings are in the form SQLite has for itself. It finds the word in there, and whoever takes
+    // the whole of them has something that nobody can read.
     try home.setTabs(["w1": OpenCodeHome.tab("ses_a"), "w2": OpenCodeHome.tab("ses_b")])
+    try home.setLayout("vertical")
     for closed in ["w0", "w3"] {
       try home.setRow("opencode.window.\(closed).dat", "tabs", "[\(OpenCodeHome.tab("ses_x"))]")
     }
@@ -60,27 +100,30 @@ struct OpenCodeDesktopTests {
       ALTER TABLE state RENAME TO kept;
       CREATE VIEW state AS SELECT name, key,
         CASE WHEN key = 'tabs' AND name IN ('opencode.window.w1.dat', 'opencode.window.w2.dat')
-          THEN value ELSE abs(-9223372036854775807 - 1) END AS value
+            THEN value
+          WHEN key = 'settings.v3' AND name = 'default.dat' THEN jsonb(value)
+          ELSE abs(-9223372036854775807 - 1) END AS value
         FROM kept;
       """)
     #expect(throws: StoreError.self) {
       try Database(url: home.desktopFile).rows("SELECT value FROM state") { $0.text(0) }
     }
 
-    #expect(OpenCodeDesktop(home: home.url).conversations() == ["ses_a", "ses_b"])
+    #expect(
+      OpenCodeDesktop(home: home.url, channel: .stable).conversations() == ["ses_a", "ses_b"])
   }
 
   @Test func `a window that has noted no tabs yet has none`() throws {
     try home.openInApp("ses_a")
     try home.setWindows(#"{"windowIds":["w1","w2"]}"#)
-    #expect(OpenCodeDesktop(home: home.url).conversations() == ["ses_a"])
+    #expect(OpenCodeDesktop(home: home.url, channel: .stable).conversations() == ["ses_a"])
 
     try home.setWindows(#"{"windowIds":[]}"#)
-    #expect(OpenCodeDesktop(home: home.url).conversations() == [])
+    #expect(OpenCodeDesktop(home: home.url, channel: .stable).conversations() == [])
   }
 
   @Test func `what changes is known at the next look`() throws {
-    let desktop = OpenCodeDesktop(home: home.url)
+    let desktop = OpenCodeDesktop(home: home.url, channel: .stable)
     #expect(desktop.conversations() == nil)
 
     try home.openInApp("ses_a")
@@ -145,6 +188,9 @@ struct OpenCodeDesktopTests {
     Flaw(testDescription: "a tab does not say which conversation it is of") {
       try $0.setTabs(["w1": #"{"type":"session","server":"sidecar","session":"ses_a"}"#])
     },
+    Flaw(testDescription: "what somebody has chosen inside it is something else") {
+      try $0.setSettings("not JSON")
+    },
     Flaw(testDescription: "one of several windows cannot be read") {
       try $0.setTabs(["w1": OpenCodeHome.tab("ses_a"), "w2": "{"])
     },
@@ -153,24 +199,24 @@ struct OpenCodeDesktopTests {
   @Test(arguments: flaws)
   func `nobody can tell what is open`(when flaw: Flaw) throws {
     try home.openInApp("ses_a")
-    let desktop = OpenCodeDesktop(home: home.url)
+    let desktop = OpenCodeDesktop(home: home.url, channel: .stable)
     #expect(desktop.conversations() == ["ses_a"])
     try flaw.make(home)
 
     #expect(desktop.conversations() == nil)
-    #expect(OpenCodeDesktop(home: home.url).conversations() == nil)
+    #expect(OpenCodeDesktop(home: home.url, channel: .stable).conversations() == nil)
   }
 
   /// What stands there is what was open on the day of the update.
   @Test func `the list counts no more once a newer application has one of its own`() throws {
     try home.openInApp("ses_a")
-    let desktop = OpenCodeDesktop(home: home.url)
+    let desktop = OpenCodeDesktop(home: home.url, channel: .stable)
     #expect(desktop.conversations() == ["ses_a"])
 
     try home.updateApp()
 
     #expect(desktop.conversations() == nil)
-    #expect(OpenCodeDesktop(home: home.url).conversations() == nil)
+    #expect(OpenCodeDesktop(home: home.url, channel: .stable).conversations() == nil)
     // Nor does it say that nothing is open.
     try home.setWindows(#"{"windowIds":[]}"#)
     #expect(desktop.conversations() == nil)
@@ -179,7 +225,7 @@ struct OpenCodeDesktopTests {
   @Test func `nobody can tell either while somebody else holds the file`() throws {
     try home.openInApp("ses_a")
     try Database(url: home.desktopFile).execute("PRAGMA journal_mode = DELETE")
-    let desktop = OpenCodeDesktop(home: home.url)
+    let desktop = OpenCodeDesktop(home: home.url, channel: .stable)
     let other = try Database(url: home.desktopFile)
     try other.execute("BEGIN EXCLUSIVE")
 
@@ -206,7 +252,7 @@ struct OpenCodeDesktopTests {
 
     for home in [home, crashed] {
       do {
-        let desktop = OpenCodeDesktop(home: home.url)
+        let desktop = OpenCodeDesktop(home: home.url, channel: .stable)
         for _ in 1...2 { #expect(desktop.conversations() == ["ses_b"]) }
       }
       let after = try home.files(in: home.desktopFolder)
@@ -305,9 +351,20 @@ struct OpenCodeDesktopTests {
         == [nil, nil])
   }
 
-  @Test func `while nobody can tell what is open, anything may be, from any folder`() throws {
+  static let secrets = [
+    Flaw(testDescription: "the windows cannot be read") { try $0.setWindows("something else") },
+    Flaw(testDescription: "the layout has no tabs") {
+      try $0.openInApp()
+      try $0.setLayout("inbox")
+    },
+  ]
+
+  @Test(arguments: secrets)
+  func `while nobody can tell what is open, anything may be, from any folder`(
+    because flaw: Flaw
+  ) throws {
     let scene = try scene()
-    try home.setWindows("something else")
+    try flaw.make(home)
 
     let reading = scene.read([service, Scene.app()] + left, at: Self.now)
     #expect(reading.sessions.map(\.id.value) == ["ses_a", "ses_b"])

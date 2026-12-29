@@ -8,8 +8,10 @@ struct OpenCodeCommand {
   enum Role: Equatable {
     /// A person or a script talks to it.
     case window
-    /// Works for the window that started it and for nobody else.
-    case windowServer
+    /// An editor talks to it, about any number of conversations and until it closes the connection.
+    case editor
+    /// Works for the one of these that started it and for nobody else.
+    case ownServer
     /// Works for whoever connects to it. The shared one is started again when it is gone.
     case engine(comesBack: Bool)
     /// Any other command, over in a moment or of no conversation.
@@ -31,14 +33,18 @@ struct OpenCodeCommand {
   ]
   /// The commands that are neither a window nor a server. Any other first word is a folder.
   private static let others: Set<String> = [
-    "acp", "api", "auth", "debug", "login", "machine", "mcp", "models", "pair", "plugin",
+    "api", "auth", "debug", "login", "machine", "mcp", "models", "pair", "plugin",
     "reload", "service", "session", "stats", "uninstall", "update", "upgrade",
   ]
   /// The options that make any command tell something about the program instead of doing its work.
   private static let questions: Set<String> = [
     "--version", "-v", "--help", "-h", "--wizard", "--completions",
   ]
-  private static let keptOptions: Set<String> = ["--standalone", "--auto"]
+  /// The options that are kept, by every name they have. OpenCode tells nobody about the last two.
+  private static let keptOptions = [
+    "--standalone": "--standalone", "--auto": "--auto", "--yolo": "--auto",
+    "--dangerously-skip-permissions": "--auto",
+  ]
 
   /// Nil when the system did not tell the arguments.
   init?(_ arguments: [String]) {
@@ -68,7 +74,9 @@ struct OpenCodeCommand {
         .other
       } else if command == "serve" {
         options.contains("--stdio")
-          ? .windowServer : .engine(comesBack: options.contains("--service"))
+          ? .ownServer : .engine(comesBack: options.contains("--service"))
+      } else if command == "acp" {
+        options.contains("--login") ? .other : .editor
       } else if let command, Self.others.contains(command) {
         .other
       } else {
@@ -78,7 +86,9 @@ struct OpenCodeCommand {
     // With this option it goes on in a copy, and nobody knows yet which one that is.
     conversation = options.contains("--fork") || told?.isEmpty == true ? nil : told
     server = values["--server"]
-    kept = options.filter(Self.keptOptions.contains)
+    kept = options.compactMap { Self.keptOptions[$0] }.reduce(into: []) { kept, option in
+      if !kept.contains(option) { kept.append(option) }
+    }
   }
 
   /// Whether the server it was told to connect to is one of this Mac, as far as the address says.

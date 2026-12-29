@@ -62,6 +62,7 @@ extension OpenCodePass {
   /// of these reasons:
   ///
   /// - It is in a tab of the desktop application or of a window.
+  /// - An editor runs, and nobody can tell what is open in that.
   /// - Its run goes on in the server of a window that shows another conversation by now.
   /// - A window nobody can place was opened before somebody last worked in it, or could begin with
   ///   it, because it is the last one of its folder.
@@ -74,7 +75,9 @@ extension OpenCodePass {
     let id = conversation.id
     let neighbours = neighbours(of: conversation)
     // While nobody can tell what is in the tabs, it may be in one of any window that could have it.
-    if isOpenInApp(id) ?? true || isInTab(id) ?? !neighbours.isEmpty { return true }
+    if processes.hasEditor || isOpenInApp(id) ?? true || isInTab(id) ?? !neighbours.isEmpty {
+      return true
+    }
     let standing = try standing(of: id, in: neighbours)
     if standing.isAtWork || !standing.isReadable { return true }
     let lost = Set(lost.map(\.process.key))
