@@ -308,11 +308,15 @@ struct SlowedFamilyPass {
 
   /// Whether macOS has started something for itself, for an application or for an extension of
   /// one. Some of these it slows down itself.
+  ///
+  /// It starts nothing but what a bundle is for. Whatever else lies in there was started by another
+  /// process, and has inherited it when that one was slow.
   private func isOfSystem(_ process: ProcessRecord) -> Bool {
     let facts = look.catalog.facts(about: process)
-    return facts.isForMacOS || facts.application != nil
-      || process.executablePath.containsBytes(of: ".xpc/")
-      || process.executablePath.containsBytes(of: ".appex/")
+    if facts.isForMacOS { return true }
+    guard let bundle = SystemPlaces.bundle(startedAs: process.executablePath) else { return false }
+    // The browser of a test tool is called like an application and is none.
+    return !bundle.hasSuffix(".app") || facts.application != nil
   }
 
   // MARK: Who must not be slow

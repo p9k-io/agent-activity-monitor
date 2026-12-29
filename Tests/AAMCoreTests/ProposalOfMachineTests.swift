@@ -11,6 +11,8 @@ struct ProposalOfMachineTests {
   static let quitText = "It is asked to quit, as with ⌘Q, and can ask about unsaved work."
   static let containersStop = Caution(
     key: "containers", text: "Every container and image build inside it stops.")
+  static let everythingStops = Caution(
+    key: "containers", text: "Everything that runs in the virtual machine stops.")
   static let powerCut = Caution(
     key: "containers",
     text: "Every container and image build inside it stops at once, as in a power cut.")
@@ -57,6 +59,15 @@ struct ProposalOfMachineTests {
     #expect(proposal.ending.map(\.process.pid) == [60, 61])
     #expect(proposal.cautions == [Self.containersStop])
     #expect(proposal.command == nil)
+  }
+
+  /// Everything else of the application is below that one.
+  @Test func `the outermost process of an application is asked, whichever comes first`() throws {
+    let scene = BelongingTests.machine(of: "Docker Desktop").with {
+      $0.processes += [Self.window, Self.supervisor]
+    }
+
+    #expect(try proposal(scene).applications == [Self.supervisor.key])
   }
 
   @Test func `whoever quits the application itself is told about its machine`() throws {
@@ -107,10 +118,7 @@ struct ProposalOfMachineTests {
     let ending = try proposal(BelongingTests.machine(of: nil))
 
     #expect(quitting.applications == [app.key])
-    #expect(
-      quitting.cautions == [
-        Caution(key: "containers", text: "Everything that runs in the virtual machine stops.")
-      ])
+    #expect(quitting.cautions == [Self.everythingStops])
     #expect(ending.title == "End \"Virtual machine\"?")
     #expect(
       ending.cautions == [
@@ -140,10 +148,7 @@ struct ProposalOfMachineTests {
     let proposal = try proposal(Scene(processes: [tart]))
 
     #expect(proposal.applications == [tart.key])
-    #expect(
-      proposal.cautions == [
-        Caution(key: "containers", text: "Everything that runs in the virtual machine stops.")
-      ])
+    #expect(proposal.cautions == [Self.everythingStops])
   }
 
   /// An application that nobody knows for its virtual machines, and what it has started.
@@ -158,6 +163,8 @@ struct ProposalOfMachineTests {
     (example(mayRun: 60), mayRun(in: "Example")),
     (example(.make(200, parent: 60, path: "/opt/bin/sandbox"), mayRun: 200), mayRun(in: "sandbox")),
     (example(.make(210, parent: 60, path: agent.executablePath)), containersStop),
+    (example(.make(210, parent: 60, path: "/opt/bin/colima")), containersStop),
+    (example(.make(210, parent: 60, path: "/opt/bin/gvproxy")), containersStop),
     // macOS lets it run one, and that is the one it keeps running.
     (example(.make(210, parent: 60, path: agent.executablePath), mayRun: 210), containersStop),
   ])
@@ -278,9 +285,20 @@ struct ProposalOfMachineTests {
   @Test(arguments: [
     ("Colima", "COLIMA_HOME='/work/machines' colima stop --profile 'web'"),
     ("Lima", "limactl stop 'web'"), ("Podman", "podman machine stop 'web'"),
+    ("container", "container stop 'web'"),
   ])
   func `the command is the one of this very machine`(tool: String, command: String) throws {
     #expect(try proposal(Self.lima(tool, command: command)).command == command)
+  }
+
+  /// Its machine would go on.
+  @Test func `an application that is only called like the tool is not asked`() throws {
+    let app = ProcessRecord.make(60, path: "/Applications/Colima.app/Contents/MacOS/Colima")
+
+    let proposal = try proposal(Self.colima.with { $0.processes.append(app) })
+
+    #expect(proposal.applications.isEmpty)
+    #expect(proposal.command == "colima stop")
   }
 
   @Test func `what holds the machine takes it along, whether it is ended alone or not`() throws {
@@ -291,6 +309,21 @@ struct ProposalOfMachineTests {
       #expect(proposal.cautions == [Self.powerCutWithCommand])
       #expect(proposal.command == "colima stop")
     }
+  }
+
+  /// It has the machine that macOS runs for it, and both are one.
+  @Test func `whoever ends the program that macOS runs a machine for is told the same`() throws {
+    let vfkit = ProcessRecord.make(210, path: "/opt/podman/bin/vfkit")
+    let scene = Scene(
+      processes: [Self.machine, vfkit], parents: [200: 210],
+      inducedLoad: [Self.load(200, "Podman", holder: vfkit, command: "podman machine stop 'web'")])
+
+    let proposal = try proposal(scene, ending: 210)
+
+    #expect(proposal.signalled == [210, 200])
+    #expect(proposal.cautions == [Self.powerCutWithCommand])
+    #expect(proposal.command == "podman machine stop 'web'")
+    #expect(scene.proposal(ending: 210, alone: true) == nil)
   }
 
   @Test func `a machine goes by its tool among what ends`() throws {

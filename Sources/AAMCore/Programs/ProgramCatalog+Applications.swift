@@ -1,6 +1,8 @@
-/// What applications have running outside their own folder, where the place says nothing about it.
+/// What applications have running outside their own folder, where the place says nothing about it, and
+/// what the place says too little about.
 extension ProgramCatalog {
-  static let applicationPrograms: [Entry] = [swiftTools, connections, updaters].flatMap { $0 }
+  static let applicationPrograms: [Entry] = [swiftTools, machines, connections, updaters]
+    .flatMap { $0 }
 
   // MARK: Xcode
 
@@ -20,6 +22,20 @@ extension ProgramCatalog {
       "CoreDeviceService",
       "Usually connects Xcode and other developer tools to iPhones, iPads and other devices.",
       lost: "Connections to devices break off."),
+  ]
+
+  // MARK: Virtual machines
+
+  private static let machines: [Entry] = [
+    Entry(
+      "Docker Desktop", part: "virtual machine", files: ["com.docker.sailor", "com.docker.krun"],
+      "Runs the virtual computer that all containers of Docker Desktop are in.",
+      busyWhen: "containers work or an image is built",
+      lost: "Running containers stop. What they keep in volumes stays."),
+    Entry(
+      "UTM", part: "emulator", files: ["QEMULauncher"],
+      "Runs a virtual computer of UTM, or prepares a disk for one.",
+      busyWhen: "something in it works", lost: "Everything that runs in it stops."),
   ]
 
   // MARK: Connections to other networks

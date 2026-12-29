@@ -141,8 +141,15 @@ struct ProgramCatalogTests {
     #expect(program.part == part)
   }
 
+  @Test func `the machine of an application is told apart from its other helpers`() {
+    for path in ProposalOfMachineTests.engines {
+      #expect(program(path).label == "Docker Desktop · virtual machine")
+      #expect(note(path)?.lost == "Running containers stop. What they keep in volumes stays.")
+    }
+  }
+
   @Test func `a known tool an application brought along is explained by what it does`() {
-    let git = "/Applications/Example Editor.app/Contents/Resources/git/bin/git"
+    let git = "/Applications/Example Editor.app/Contents/Resources/git/git"
 
     #expect(program(git, ["git", "status"]).label == "Example Editor · git")
     #expect(note(git, ["git", "status"]) == note("/opt/bin/git", ["git", "status"]))

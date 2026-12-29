@@ -128,6 +128,21 @@ struct CleanupDialogTests {
     #expect(scene.look.proposer.leftAlone(by: flow).map(\.name) == ["server", "importer"])
   }
 
+  /// Who has started a tool decides what it is called.
+  @Test func `what has to stay is called there what the list calls it`() {
+    let editor = "/Applications/Example Editor.app/Contents/"
+    let scene = Self.staying([300, 501]).with {
+      $0.processes += [
+        .make(500, path: editor + "MacOS/Electron"),
+        .make(501, parent: 500, path: editor + "Resources/bin/rg"),
+      ]
+    }
+    let flow = flow(ending: 300, 501, in: scene)
+
+    #expect(
+      scene.look.proposer.leftAlone(by: flow).map(\.name) == ["importer", "Example Editor · rg"])
+  }
+
   /// Its message says who asks.
   @Test func `a request nobody can carry out says so, and why`() {
     let scene = Self.staying([300])

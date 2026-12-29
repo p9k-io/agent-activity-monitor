@@ -91,6 +91,25 @@ struct CleanupPlanApplicationTests {
     #expect(plan.applications.isEmpty)
   }
 
+  /// A tool that lies in an application can start the application, and that can start the tool.
+  @Test func `whoever has started the tool above its program decides whether that is one`() {
+    let path = "/Applications/Example.app/Contents/Resources/bin/example-tool"
+    let typed = ProcessRecord.make(130, parent: 113, path: path, terminal: true)
+    let opened = ProcessRecord.make(131, parent: 130, path: Self.example)
+    let run = ProcessRecord.make(140, parent: 110, path: path)
+    let second = ProcessRecord.make(141, parent: 140, path: Self.example)
+    let terminal = ProcessRecord.make(
+      112, path: "/Applications/Other.app/Contents/MacOS/Other")
+    let all = ProcessTree([
+      application, terminal, .make(113, parent: 112, path: "/bin/zsh", terminal: true), typed,
+      opened, run, second,
+    ])
+
+    #expect(planner.plan(for: [opened.key], in: all).applications == [opened.key])
+    #expect(planner.plan(for: [second.key], in: all).applications == [])
+    #expect(pids(planner.plan(for: [second.key], in: all).targets) == [141])
+  }
+
   @Test func `an application that must stay is refused, and nothing below it is touched`() {
     let planner = CleanupPlanner(ownUser: 501, protected: [110])
 

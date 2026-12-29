@@ -170,9 +170,35 @@ struct ProcessClassifierTests {
     ("/opt/bin/lume", ["lume", "run", "example"]),
     // Whoever asks this server for a machine gets one in it.
     ("/opt/bin/lume", ["lume", "serve", "--port", "7777"]),
+    (orbStackHelper, [orbStackHelper, "vmgr", "-build-id", "1"]),
+    (ProposalOfMachineTests.engines[0], []), (ProposalOfMachineTests.engines[1], []),
+    (
+      ProposalOfMachineTests.utm().executablePath,
+      ProposalOfMachineTests.utm("qemu-x86_64-softmmu").arguments
+    ),
   ])
   func `a virtual machine and what keeps it alive are one kind`(path: String, arguments: [String]) {
     #expect(classifier.kind(of: .make(1, path: path, arguments: arguments)) == .virtualMachine)
+  }
+
+  static let orbStackHelper =
+    "/Applications/OrbStack.app/Contents/Frameworks/OrbStack Helper.app/Contents/MacOS/"
+    + "OrbStack Helper"
+
+  @Test(arguments: [
+    // The program does other things as well, and then it runs no machine.
+    (orbStackHelper, [orbStackHelper, "ssh-agent-proxy"]), (orbStackHelper, [orbStackHelper]),
+    ("/opt/lib/tart.app/Contents/MacOS/tart", ["tart", "pull", "example"]),
+    (
+      ProposalOfMachineTests.utm().executablePath,
+      ProposalOfMachineTests.utm("qemu-img").arguments
+    ),
+    (ProposalOfMachineTests.utm().executablePath, ["QEMULauncher"]),
+  ])
+  func `a program that also runs machines is none for whatever else it does`(
+    path: String, arguments: [String]
+  ) {
+    #expect(classifier.kind(of: .make(1, path: path, arguments: arguments)) == .other)
   }
 
   @Test(arguments: [

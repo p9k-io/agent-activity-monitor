@@ -35,6 +35,9 @@ public struct Sample: Sendable {
   public let findings: [StaleFinding]
   /// What the look found out about the Mac besides its processes.
   public let facts: MachineFacts
+  /// Has learned about every process here. Whoever names one asks this, because it also knows who
+  /// has started it.
+  public let catalog: ProgramCatalog
   /// One for each process, from the oldest. Empty when nobody asked for them.
   public var profiles: [ProcessProfile]
   /// The findings that can go, as the app offers them to a person. It takes the sockets to tell.
@@ -64,8 +67,8 @@ public struct Sample: Sendable {
   public init(
     observation: Reading, usage: Usage, memory: Memory, groups: [LoadGroup],
     culprits: [TrackedCulprit], findings: [StaleFinding], facts: MachineFacts,
-    profiles: [ProcessProfile] = [], machine: MachineLoad?, recent: [MachineLoad],
-    overload: Overload?
+    catalog: ProgramCatalog = .standard, profiles: [ProcessProfile] = [], machine: MachineLoad?,
+    recent: [MachineLoad], overload: Overload?
   ) {
     self.observation = observation
     self.usage = usage
@@ -74,6 +77,7 @@ public struct Sample: Sendable {
     self.culprits = culprits
     self.findings = findings
     self.facts = facts
+    self.catalog = catalog
     self.profiles = profiles
     self.machine = machine
     self.recent = recent

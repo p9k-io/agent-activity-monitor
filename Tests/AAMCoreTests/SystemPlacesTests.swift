@@ -172,9 +172,51 @@ struct SystemPlacesTests {
     "/Applications/Docker.app/Contents/Resources/cli-plugins/docker-compose",
     "/Applications/Docker.app/Contents/Resources/cli-plugins/docker-buildx",
     "/Applications/cmux.app/Contents/Resources/bin/cmux",
+    // In the folders applications have for what a person runs in a terminal.
+    "/Applications/Docker.app/Contents/Resources/bin/kubectl",
+    "/Applications/Docker.app/Contents/Resources/cli-plugins/docker-mcp",
+    "/Applications/Postgres.app/Contents/Versions/18/bin/psql",
+    "/Users/me/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code-tunnel",
+    "/Applications/OrbStack.app/Contents/MacOS/bin/orb",
+    "/Applications/OrbStack.app/Contents/MacOS/xbin/kubectl",
+    // A dot alone makes no bundle of a name.
+    "/Applications/Example.app/Contents/Resources/sbin/mkfs.ext4",
+    "/Applications/Example.app/Contents/Resources/bin/clang-format-18.1.8",
+    // In others, where only their names tell.
+    "/Applications/Example.app/Contents/Resources/docker",
+    "/Applications/Ollama.app/Contents/Resources/ollama",
+    "/work/build/Agent Activity Monitor.app/Contents/Helpers/aam",
+    "/Applications/BBEdit.app/Contents/Helpers/bbedit_tool",
+    "/Applications/Wireshark.app/Contents/MacOS/tshark",
   ])
   func `a command that only lies in an application is no part of it`(path: String) {
     #expect(SystemPlaces.application(of: path) == nil)
+  }
+
+  /// Much of it ends up below launchd, so nothing but its place tells whose it is.
+  @Test(arguments: [
+    // Data and machines that others work with, and what an editor asks about code.
+    "/Contents/Versions/18/bin/postgres", "/Contents/Resources/lima/bin/limactl",
+    "/Contents/Resources/bin/qemu-system-aarch64", "/Contents/Resources/bin/gopls",
+    // Called like a bundle, or by what it is.
+    "/Contents/Resources/bin/com.example.diagnose", "/Contents/Resources/bin/example-agent",
+    "/Contents/Resources/bin/exampleDaemon", "/Contents/Resources/bin/Example Helper",
+    "/Contents/Resources/bin/example_server", "/Contents/Resources/bin/ExampleService",
+    // Nobody can tell what it runs.
+    "/Contents/jbr/Contents/Home/bin/java",
+    // In another folder, and in a bundle of its own.
+    "/Contents/Resources/worker", "/Contents/Resources/bin/arm64/worker",
+    "/Contents/Helpers/Reader.app/Contents/Resources/bin/worker",
+    "/Contents/Frameworks/Example.framework/Versions/A/bin/worker",
+    "/Contents/XPCServices/Example.xpc/Contents/Resources/bin/worker",
+    "/Contents/PlugIns/Example.appex/Contents/Resources/bin/worker",
+    "/Contents/PlugIns/Example.bundle/bin/worker", "/Contents/PlugIns/Example.plugin/bin/worker",
+    "/Contents/Library/SystemExtensions/com.example.tunnel.systemextension/Contents/bin/worker",
+    // The names of tools that lie in other applications.
+    "/Contents/Resources/ollama", "/Contents/Helpers/aam", "/Contents/MacOS/tshark",
+  ])
+  func `what an application may run for itself is a part of it`(file: String) {
+    #expect(SystemPlaces.application(of: "/Applications/Example.app" + file) != nil)
   }
 
   @Test func `the same name in the place of the main program is the application`() {
@@ -184,6 +226,9 @@ struct SystemPlacesTests {
     #expect(
       SystemPlaces.application(of: "/Applications/Docker.app/Contents/MacOS/com.docker.backend")
         == "/Applications/Docker.app")
+    #expect(
+      SystemPlaces.application(of: "/Applications/docker.app/Contents/MacOS/docker")
+        == "/Applications/docker.app")
   }
 
   // MARK: Xcode
@@ -234,7 +279,7 @@ struct SystemPlacesTests {
     "/System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app/Contents/MacOS/Safari",
   ])
   func `an application in a folder for applications is installed`(path: String) {
-    #expect(SystemPlaces.isInstalledApplication(path, home: "/Users/me"))
+    #expect(SystemPlaces.isInstalledApplication(.make(1, path: path), home: "/Users/me"))
   }
 
   @Test(arguments: [
@@ -247,19 +292,21 @@ struct SystemPlacesTests {
     "/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder",
   ])
   func `anything else is not an installed application`(path: String) {
-    #expect(!SystemPlaces.isInstalledApplication(path, home: "/Users/me"))
+    #expect(!SystemPlaces.isInstalledApplication(.make(1, path: path), home: "/Users/me"))
   }
 
   @Test func `without a home folder only the shared places count`() {
     #expect(
       SystemPlaces.isInstalledApplication(
-        "/Applications/Sketches.app/Contents/MacOS/Sketches", home: nil))
+        .make(1, path: "/Applications/Sketches.app/Contents/MacOS/Sketches"), home: nil))
     #expect(
       !SystemPlaces.isInstalledApplication(
-        "/Users/me/Applications/Sketches.app/Contents/MacOS/Sketches", home: nil))
+        .make(1, path: "/Users/me/Applications/Sketches.app/Contents/MacOS/Sketches"),
+        home: nil))
     #expect(
       !SystemPlaces.isInstalledApplication(
-        "/Users/me/Applications/Sketches.app/Contents/MacOS/Sketches", home: ""))
+        .make(1, path: "/Users/me/Applications/Sketches.app/Contents/MacOS/Sketches"),
+        home: ""))
   }
 
   // MARK: The main process of an application

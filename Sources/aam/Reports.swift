@@ -70,11 +70,12 @@ struct ProcessRow: Encodable {
   /// Whether it belongs to a Session and nobody can tell to which.
   private(set) var isOwnerUnknown: Bool?
 
-  init(_ process: ProcessRecord, evidence: Evidence?) {
+  /// - Parameter catalog: Has learned about the process, so that it is called what the app calls it.
+  init(_ process: ProcessRecord, evidence: Evidence?, catalog: ProgramCatalog) {
     pid = process.pid
     parentPID = process.parentPID
     name = process.name
-    program = ProgramCatalog.standard.program(of: process).label
+    program = catalog.program(of: process).label
     executablePath = process.executablePath
     self.evidence = evidence?.rawValue
     memoryBytes = process.isMeasured ? process.memoryBytes : nil
@@ -83,8 +84,8 @@ struct ProcessRow: Encodable {
     startedAt = process.startedAt
   }
 
-  init(loose attributed: AttributedProcess) {
-    self.init(attributed.process, evidence: attributed.evidence)
+  init(loose attributed: AttributedProcess, catalog: ProgramCatalog) {
+    self.init(attributed.process, evidence: attributed.evidence, catalog: catalog)
     isOrphan = attributed.isOrphan
     isOwnerUnknown = attributed.isOwnerUnknown
   }
@@ -106,9 +107,11 @@ struct SessionDetail: Encodable {
   let session: SessionRow
   let processes: [ProcessRow]
 
-  init(_ group: SessionInventory) {
+  init(_ group: SessionInventory, catalog: ProgramCatalog) {
     session = SessionRow(group)
-    processes = group.processes.map { ProcessRow($0.process, evidence: $0.evidence) }
+    processes = group.processes.map {
+      ProcessRow($0.process, evidence: $0.evidence, catalog: catalog)
+    }
   }
 }
 
@@ -133,10 +136,12 @@ struct EngineRow: Encodable {
     case harness, rootPID, processes
   }
 
-  init(_ group: EngineInventory) {
+  init(_ group: EngineInventory, catalog: ProgramCatalog) {
     harness = group.engine.harness.rawValue
     rootPID = group.engine.root.pid
-    processes = group.processes.map { ProcessRow($0.process, evidence: $0.evidence) }
+    processes = group.processes.map {
+      ProcessRow($0.process, evidence: $0.evidence, catalog: catalog)
+    }
     title = group.engine.title
   }
 }
@@ -149,19 +154,22 @@ struct ProcessesReport: Encodable {
   let unattributed: [ProcessRow]?
 
   init(_ observation: Reading, includeUnattributed: Bool) {
+    let catalog = ProgramCatalog.learned(observation.snapshot.processes)
     takenAt = observation.snapshot.takenAt
     projects = observation.inventory.projects.map { project in
       ProjectRow(
         name: project.project.name,
         root: project.project.root,
-        sessions: project.sessions.map(SessionDetail.init),
-        loose: project.loose.map(ProcessRow.init(loose:)))
+        sessions: project.sessions.map { SessionDetail($0, catalog: catalog) },
+        loose: project.loose.map { ProcessRow(loose: $0, catalog: catalog) })
     }
-    engines = observation.engines.map(EngineRow.init)
+    engines = observation.engines.map { EngineRow($0, catalog: catalog) }
     unattributedCount = observation.inventory.unattributed.count
     unattributed =
       includeUnattributed
-      ? observation.inventory.unattributed.map { ProcessRow($0, evidence: nil) } : nil
+      ? observation.inventory.unattributed.map {
+        ProcessRow($0, evidence: nil, catalog: catalog)
+      } : nil
   }
 }
 
@@ -212,10 +220,12 @@ struct MineReport: Encodable {
   let session: SessionRow
   let processes: [ProcessRow]
 
-  init(takenAt: Date, group: SessionInventory) {
+  init(takenAt: Date, group: SessionInventory, catalog: ProgramCatalog = .standard) {
     self.takenAt = takenAt
     session = SessionRow(group)
-    processes = group.processes.map { ProcessRow($0.process, evidence: $0.evidence) }
+    processes = group.processes.map {
+      ProcessRow($0.process, evidence: $0.evidence, catalog: catalog)
+    }
   }
 }
 

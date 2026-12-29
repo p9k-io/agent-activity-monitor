@@ -10,7 +10,7 @@ public struct CleanupProposer: Sendable {
   private let memory: Memory
   private let findings: [StaleFinding]
   private let requests: [CleanupRequest]
-  private let catalog: ProgramCatalog
+  let catalog: ProgramCatalog
 
   /// - Parameters:
   ///   - planner: Knows what may be ended and what must be left running.

@@ -14,16 +14,17 @@ public struct InducedLoad: Sendable, Equatable, Identifiable {
   public let id: String
   public let kind: Kind
   public let title: String
-  /// The program a person has this load from. The system starts it, so its processes are called
-  /// something nobody has heard of. All of them count as this program.
+  /// The program a person has this load from. The system starts most of it, so its processes are
+  /// called something nobody has heard of. All of them count as this program.
   public let program: Program
   public let processes: [ProcessRecord.Key]
-  /// The process of its tool that a virtual machine runs for and ends with. The system starts the
-  /// machine, so the process table does not tell. Nil when there is none, or none that is known.
+  /// The process of its tool that a virtual machine runs for and ends with. The system may have
+  /// started the machine, and then the process table does not tell. Nil when there is none, or none
+  /// that is known.
   public let holder: ProcessRecord.Key?
   /// The command that stops this virtual machine the way its tool does, so that what works in it
-  /// can finish. Nil for one that belongs to an application, and when it is not sure which machine
-  /// the command would stop.
+  /// can finish. Nil for one of an application that has none, and when it is not sure which machine
+  /// the command would stop. While its application runs, that is asked to quit instead.
   public let stopCommand: String?
 
   public init(

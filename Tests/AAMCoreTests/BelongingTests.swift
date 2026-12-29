@@ -33,6 +33,7 @@ struct BelongingTests {
       + "com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/"
       + "com.apple.Virtualization.VirtualMachine")
   static let docker = "/Applications/Docker.app/Contents/Resources/bin/docker"
+  static let kubectl = "/Applications/Docker.app/Contents/Resources/bin/kubectl"
 
   static func load(
     _ kind: InducedLoad.Kind, of program: String, _ process: ProcessRecord
@@ -61,6 +62,23 @@ struct BelongingTests {
       "what a Session left behind", .project(Project(root: Scene.storefront)),
       in: .leftBehind(.make(200, path: "/opt/bin/worker", markers: ["ID": "gone"]))),
     Case(
+      "a tool from an application that a Session left running", checkout,
+      in: .session(.working, .make(200, path: kubectl, markers: ["ID": "a"]))),
+    Case(
+      "a build that has the Java of an application, left behind",
+      .project(Project(root: Scene.storefront)),
+      in: .leftBehind(
+        .make(
+          200, path: SystemPlacesTests.java, arguments: SystemPlacesTests.gradle,
+          markers: ["ID": "gone"]))),
+    Case(
+      "the database of an application that a Session has opened", .application("Postgres"),
+      in: .session(
+        .working,
+        .make(
+          200, path: "/Applications/Postgres.app/Contents/Versions/18/bin/postgres",
+          markers: ["ID": "a"]))),
+    Case(
       "what an engine runs for nobody in particular", .engine(.openCode), of: 201,
       in: VerdictRulesTests.engine(runs: 1, .make(201, parent: 200, path: "/opt/bin/worker"))),
     Case(
@@ -83,6 +101,9 @@ struct BelongingTests {
         $0.processes = [.make(200, path: machine.executablePath, user: 502)]
       }),
     Case("the virtual machine of OrbStack", .application("OrbStack"), in: machine(of: "OrbStack")),
+    Case(
+      "the virtual machine of Rancher Desktop", .application("Rancher Desktop"),
+      in: machine(of: "Rancher Desktop")),
     Case("the virtual machine of UTM", .application("UTM"), in: machine(of: "UTM")),
     Case("a virtual machine of a command line tool", .unknown, in: machine(of: "Colima")),
     Case("a virtual machine nobody knows the tool of", .unknown, in: machine(of: nil)),
@@ -164,6 +185,12 @@ struct BelongingTests {
         .make(200, parent: 90, path: docker, arguments: ["docker", "ps"], terminal: true),
       ])),
     Case(
+      "a tool that an application has started", .application("Example Editor"),
+      in: Scene(processes: [
+        SystemPlacesTests.editor, SystemPlacesTests.editorHelper,
+        .make(200, parent: 11, path: SystemPlacesTests.search),
+      ])),
+    Case(
       "a script with an icon in the Dock", .application("viewer.py"),
       in: Scene(processes: [
         .make(
@@ -199,6 +226,23 @@ struct BelongingTests {
   @Test(arguments: cases)
   func `a process belongs to the first of them that has to do with it`(row: Case) {
     #expect(row.scene.profiler.profile(of: row.pid)?.belonging == row.belonging)
+  }
+
+  /// Docker Desktop puts a link to it into the path.
+  @Test func `a tool that lies in an application is asked about by its own name`() throws {
+    let scene = Scene(processes: [
+      Scene.terminal, Scene.shell,
+      .make(
+        200, parent: 90, path: Self.kubectl, arguments: ["kubectl", "port-forward", "svc/example"],
+        terminal: true),
+    ])
+
+    let profile = try #require(scene.profile(of: 200))
+
+    #expect(profile.program.label == "kubectl")
+    #expect(profile.belonging == Self.terminal)
+    #expect(profile.verdict.reason == "Idle for 3h 2m.")
+    #expect(scene.proposal(ending: 200)?.title == "End \"kubectl\"?")
   }
 
   @Test func `processes that were given to each other belong to nobody and hang nothing`() {

@@ -59,7 +59,10 @@ enum MCPTools {
         guard let group = observation.inventory.session(owning: getpid()) else {
           throw Failure(description: "This server is not running in a Session.")
         }
-        return try jsonText(MineReport(takenAt: observation.snapshot.takenAt, group: group))
+        return try jsonText(
+          MineReport(
+            takenAt: observation.snapshot.takenAt, group: group,
+            catalog: .learned(observation.snapshot.processes)))
       },
       tool(
         "list_culprits",

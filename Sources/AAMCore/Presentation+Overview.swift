@@ -226,11 +226,14 @@ extension MachineMemory {
   /// The program that has let go of more than half of what is freed. Nil when none has.
   ///
   /// macOS tells this of nobody. But whatever is still there of a program and is not held by it any
-  /// more has been freed, or is shared with others.
+  /// more has been freed, or is shared with others. A virtual machine shares it with the computer in
+  /// it, and that uses it.
   public func mostlyFreed(by processes: [ProcessProfile]) -> String? {
     guard let freed = muchFreed else { return nil }
     var letGo: [String: UInt64] = [:]
-    for profile in processes { letGo[profile.program.name, default: 0] += profile.bytesNotHeld }
+    for profile in processes where !profile.isMachine {
+      letGo[profile.program.name, default: 0] += profile.bytesNotHeld
+    }
     return letGo.first { $0.value > freed / 2 && $0.value == letGo.values.max() }?.key
   }
 

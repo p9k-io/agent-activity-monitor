@@ -26,8 +26,10 @@ extension AppModel {
   /// Keeps what a finding is about for as long as it runs. The moment tells apart what was kept with
   /// another click, so it is not the one of the latest look.
   func keep(_ finding: StaleFinding) {
-    guard let tree = newest?.sample.observation.tree else { return }
-    let kept = Kept.marks(on: processes(finding.processes), in: tree, since: mac.now())
+    guard let sample = newest?.sample else { return }
+    let kept = Kept.marks(
+      on: processes(finding.processes), in: sample.observation.tree, since: mac.now(),
+      catalog: sample.catalog)
     change { try $0.keep(kept) }
   }
 

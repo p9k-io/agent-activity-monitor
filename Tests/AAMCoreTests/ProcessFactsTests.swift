@@ -187,8 +187,7 @@ struct ProcessFactsTests {
         == "\(Format.memory(40_000_000)), with what it shares")
   }
 
-  /// What both the machine and the program around it have written is resident twice. Nobody can tell
-  /// how much that is, so nothing is said about it.
+  /// What both the machine and the program around it have written is resident twice.
   @Test func `a virtual machine is not said to share what macOS counts twice`() throws {
     let machine = ProcessRecord.make(
       200, path: BelongingTests.machine.executablePath, rss: 24_000_000_000,
@@ -197,6 +196,29 @@ struct ProcessFactsTests {
     #expect(
       try Self.facts(about: 200, in: Scene(processes: [machine]))["Memory"]
         == Format.memory(16_000_000_000))
+  }
+
+  /// The guest has its memory from the program around the machine. Docker Desktop shares it with the
+  /// machine, and then nobody is said to hold it.
+  @Test func `a virtual machine says how much there is besides what it holds`() throws {
+    let machine = ProcessRecord.make(
+      200, path: ProposalOfMachineTests.engines[0], rss: 10_160_000_000, footprint: 80_000_000)
+
+    #expect(
+      try Self.facts(about: 200, in: Scene(processes: [machine]))["Memory"]
+        == "\(Format.memory(80_000_000)) and \(Format.memory(10_000_000_000)) "
+        + "it shares or can give back")
+  }
+
+  /// macOS runs that in a process of its own.
+  @Test func `a program that only holds a machine has its memory like any other`() throws {
+    let vfkit = ProcessRecord.make(
+      200, path: "/opt/bin/vfkit", rss: 3_000_000_000, footprint: 1_000_000_000)
+
+    #expect(
+      try Self.facts(about: 200, in: Scene(processes: [vfkit]))["Memory"]
+        == "\(Format.memory(1_000_000_000)) and \(Format.memory(2_000_000_000)) "
+        + "it shares or can give back")
   }
 
   /// Whatever runs has used something, so without anything it was never measured.

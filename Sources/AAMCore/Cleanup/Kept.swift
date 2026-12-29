@@ -25,19 +25,20 @@ public struct Kept: Sendable, Hashable, Codable {
   /// - Parameters:
   ///   - processes: What the person has pointed at, as far as it still runs.
   ///   - tree: The one in which an engine hangs below nobody, because it works for others as well.
+  ///   - catalog: The one that has learned about them, so that they are called what the person sees.
   public static func marks(
-    on processes: [ProcessRecord], in tree: ProcessTree, since: Date
+    on processes: [ProcessRecord], in tree: ProcessTree, since: Date,
+    catalog: ProgramCatalog = .standard
   ) -> [Kept] {
     var marked: Set<ProcessRecord.Key> = []
     return processes.flatMap { [$0] + tree.descendants(of: $0.pid) }
       .filter { !$0.isZombie && marked.insert($0.key).inserted }
-      .map { Kept($0, since: since) }
+      .map { Kept($0, since: since, catalog: catalog) }
   }
 
-  fileprivate init(_ process: ProcessRecord, since: Date) {
+  fileprivate init(_ process: ProcessRecord, since: Date, catalog: ProgramCatalog) {
     self.init(
-      key: process.key, name: ProgramCatalog.standard.program(of: process).recordedName,
-      since: since)
+      key: process.key, name: catalog.program(of: process).recordedName, since: since)
   }
 }
 
@@ -61,7 +62,10 @@ public struct KeptFollowers: Sendable {
   /// - Parameters:
   ///   - marks: What is kept already and still runs.
   ///   - tree: The one in which an engine hangs below nobody, because it works for others as well.
-  public mutating func join(_ marks: [Kept], in tree: ProcessTree, now: Date) -> [Kept] {
+  ///   - catalog: The one that has learned about them, as for `Kept.marks`.
+  public mutating func join(
+    _ marks: [Kept], in tree: ProcessTree, now: Date, catalog: ProgramCatalog = .standard
+  ) -> [Kept] {
     guard !marks.isEmpty || !young.isEmpty else { return [] }
     let known = KeptProcesses(all: marks, in: tree)
     func isRunning(_ key: ProcessRecord.Key) -> Bool {
@@ -74,7 +78,7 @@ public struct KeptFollowers: Sendable {
       guard isRunning(key), !known.contains(key), known.marks(above: key.pid).isEmpty,
         known.contains(above.key) || !isRunning(above.key)
       else { return nil }
-      return tree.process(key.pid).map { Kept($0, since: above.since) }
+      return tree.process(key.pid).map { Kept($0, since: above.since, catalog: catalog) }
     }
 
     young = [:]
@@ -84,7 +88,7 @@ public struct KeptFollowers: Sendable {
       where !process.isZombie && !known.contains(process.key) && seen.insert(process.key).inserted {
         guard let above = known.marks(above: process.pid).first else { continue }
         if now.timeIntervalSince(process.startedAt) >= Self.settled {
-          joined.append(Kept(process, since: above.since))
+          joined.append(Kept(process, since: above.since, catalog: catalog))
         } else {
           young[process.key] = above
         }

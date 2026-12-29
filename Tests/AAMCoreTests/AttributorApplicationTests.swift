@@ -27,11 +27,11 @@ struct AttributorApplicationTests {
 
   func look(
     _ processes: [ProcessRecord], _ sessions: [Session] = [], memory: Memory = .empty,
-    unknown: Set<String> = []
+    unknown: Set<String> = [], catalog: ProgramCatalog = .standard
   ) -> Inventory {
     Attributor(home: "/Users/someone").inventory(
       of: Snapshot(takenAt: now, processes: processes), sessions: sessions, memory: memory,
-      unknownMarkers: ["ID": unknown])
+      unknownMarkers: ["ID": unknown], catalog: catalog)
   }
 
   @Test(arguments: [
@@ -101,6 +101,9 @@ struct AttributorApplicationTests {
 
   @Test(arguments: [
     "/Applications/Containers.app/Contents/Resources/bin/docker",
+    "/Applications/Containers.app/Contents/Resources/bin/kubectl",
+    "/Applications/Data.app/Contents/Versions/18/bin/psql",
+    "/Applications/Ollama.app/Contents/Resources/ollama",
     "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/Library/"
       + "Xcode/Agents/xctest",
   ])
@@ -115,6 +118,59 @@ struct AttributorApplicationTests {
     #expect(result.session(owning: 100)?.processes.map(\.process.pid) == [100, 300])
     #expect(result.projects.flatMap(\.loose).map(\.formerSession) == [gone])
     #expect(result.unattributed.isEmpty)
+  }
+
+  /// It ends up below launchd, so nothing but its place and its name tell whose it is.
+  @Test(arguments: [
+    "/Applications/Data.app/Contents/Versions/18/bin/postgres",
+    "/Applications/Containers.app/Contents/Resources/lima/bin/limactl",
+    "/Applications/Containers.app/Contents/Resources/bin/com.example.backend",
+    "/Applications/Editor.app/Contents/Resources/bin/example-daemon",
+  ])
+  func `what an application runs for itself is nothing a Session has left behind`(path: String) {
+    let marked = ProcessRecord.make(300, path: path, markers: ["ID": "s1"])
+    let left = ProcessRecord.make(310, path: path, markers: ["ID": "gone"])
+
+    let result = look([root, marked, left], [session], memory: memory(of: [left]))
+
+    #expect(result.unattributed.map(\.pid) == [300, 310])
+  }
+
+  /// Flutter has Gradle run with the Java of Android Studio.
+  @Test func `what an interpreter from an application runs decides whose it is`() {
+    let java = SystemPlacesTests.java
+    let daemon = ProcessRecord.make(
+      300, path: java, arguments: SystemPlacesTests.gradle, markers: ["ID": "s1"])
+    let left = ProcessRecord.make(
+      310, path: java, arguments: SystemPlacesTests.gradle, markers: ["ID": "gone"])
+    let own = ProcessRecord.make(
+      320, path: java,
+      arguments: ["java", "-jar", SystemPlacesTests.studio + "/Contents/lib/indexer.jar"],
+      markers: ["ID": "gone"])
+
+    let result = look([root, daemon, left, own], [session], memory: memory(of: []))
+
+    #expect(result.session(owning: 100)?.processes.map(\.process.pid) == [100, 300])
+    #expect(result.projects.flatMap(\.loose).map(\.process.pid) == [310])
+    #expect(result.unattributed.map(\.pid) == [320])
+  }
+
+  @Test func `a tool its application has started stays with it when that has quit`() {
+    let editor = ProcessRecord.make(
+      300, path: "/Applications/Editor.app/Contents/MacOS/Editor", markers: ["ID": "gone"])
+    func tool(below parent: Int32) -> ProcessRecord {
+      .make(
+        301, parent: parent, path: "/Applications/Editor.app/Contents/Resources/bin/indexer",
+        markers: ["ID": "gone"])
+    }
+    var catalog = ProgramCatalog.standard
+    catalog.learn([editor, tool(below: 300)])
+
+    let followed = look([tool(below: 1)], memory: memory(of: []), catalog: catalog)
+    let unseen = look([tool(below: 1)], memory: memory(of: []))
+
+    #expect(followed.unattributed.map(\.pid) == [301])
+    #expect(unseen.projects.flatMap(\.loose).map(\.process.pid) == [301])
   }
 
   @Test func `an application that was built in a Project is attributed as any other process`() {

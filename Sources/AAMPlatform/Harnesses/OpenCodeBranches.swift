@@ -72,7 +72,7 @@ struct OpenCodeBranches {
       let above = [process] + processes.tree.ancestors(of: process.pid)
       let isPlaced =
         above.contains { roots.contains($0.pid) }
-        || above.contains { SystemPlaces.isInstalledApplication($0.executablePath, home: home) }
+        || above.contains { SystemPlaces.isInstalledApplication($0, home: home) }
       if !isPlaced { detached.formUnion(conversations) }
     }
   }

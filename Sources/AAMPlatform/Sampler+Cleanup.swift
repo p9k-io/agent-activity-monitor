@@ -37,7 +37,8 @@ extension Sampler {
   func whatIsKept(at reading: Reading) -> [Kept]? {
     guard let kept = try? store?.kept(in: reading.snapshot) else { return nil }
     var followers = followers
-    let joined = followers.join(kept, in: reading.tree, now: reading.snapshot.takenAt)
+    let joined = followers.join(
+      kept, in: reading.tree, now: reading.snapshot.takenAt, catalog: builder.catalog)
     // What could not be written down joins once more at the next look.
     if joined.isEmpty || (try? store?.keep(joined)) != nil { self.followers = followers }
     return kept + joined

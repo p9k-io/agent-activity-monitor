@@ -24,10 +24,6 @@ public enum Belonging: Sendable, Equatable {
 }
 
 extension LookIndex {
-  /// Virtual machine tools a person has as an application. The others are command line tools, and
-  /// a machine of theirs belongs to whoever started it.
-  static let machineApplications: Set<String> = ["Docker Desktop", "OrbStack", "UTM"]
-
   /// The answers are tried from the one that says most: a Session or an engine that is known to
   /// have started the process, then whoever the system runs it for, then where it lies and what
   /// is above it.
@@ -47,7 +43,7 @@ extension LookIndex {
     return switch load.kind {
     case .simulator, .webContent: load.program.name
     case .virtualMachine(let tool):
-      tool.flatMap { Self.machineApplications.contains($0) ? $0 : nil }
+      tool.flatMap { VirtualMachineTool.named($0).isApplication ? $0 : nil }
     }
   }
 

@@ -1,6 +1,7 @@
 /// Tells from where a file lies whether it came with macOS, is part of an application, or neither.
 ///
-/// This is the only definition of an application, so names, Attribution and Cleanup agree on it.
+/// This and what `ProgramCatalog` adds about a process are the only definition of an application, so
+/// names, Attribution and Cleanup agree on it.
 public enum SystemPlaces {
   private static let systemFolders = [
     "/System/", "/usr/libexec/", "/usr/sbin/", "/usr/bin/", "/usr/lib/", "/bin/", "/sbin/",
@@ -19,6 +20,12 @@ public enum SystemPlaces {
     "firefox": ["firefox/Nightly.app/"],
     "webkit": ["Playwright.app/", "com.apple.WebKit."],
   ]
+  /// Where applications keep what a person runs in a terminal.
+  private static let foldersForTools: Set<Substring> = ["bin", "sbin", "xbin", "cli-plugins"]
+  /// How a folder is called that is something of its own, with files that are there for it alone.
+  private static let bundles = [
+    ".app", ".appex", ".xpc", ".framework", ".bundle", ".plugin", ".systemextension",
+  ]
   /// They stay behind when an application crashes, and must not be taken for it then.
   private static let crashWatchers: Set<String> = ["crashpad_handler", "chrome_crashpad_handler"]
 
@@ -30,10 +37,14 @@ public enum SystemPlaces {
       && !path.containsBytes(of: "/../")
   }
 
-  /// Whether the file is part of an application in one of the folders for applications, as
+  /// Whether a process is part of an application in one of the folders for applications, as
   /// opposed to one that was built in a Project.
-  public static func isInstalledApplication(_ path: String, home: String?) -> Bool {
-    guard let application = application(of: path) else { return false }
+  ///
+  /// - Parameter catalog: What it has learned also goes by who has started the process.
+  public static func isInstalledApplication(
+    _ process: ProcessRecord, home: String?, catalog: ProgramCatalog = .standard
+  ) -> Bool {
+    guard let application = catalog.application(of: process) else { return false }
     return application.hasPrefix("/Applications/") || isPartOfMacOS(application)
       || home.map { application.hasPrefix($0 + "/Applications/") } ?? false
   }
@@ -61,12 +72,23 @@ public enum SystemPlaces {
     }
   }
 
-  /// The path of the application a file is part of: the outermost bundle around it.
+  /// The path of the application a file is part of, as far as its path tells. Nil for a command line
+  /// tool that only lies in one. Whoever has a process asks for that: what it runs tells more.
+  public static func application(of path: String) -> String? {
+    ProgramCatalog.standard.application(
+      of: ProcessRecord(
+        pid: 0, parentPID: 0, groupID: 0, userID: 0, startedAt: .distantPast, executablePath: path,
+        arguments: [], workingDirectory: nil, cpuTime: .zero, residentBytes: 0, isZombie: false,
+        hasTerminal: false, markers: [:]))
+  }
+
+  /// The path of the application a file lies in, whatever it is for: the outermost bundle around it.
+  /// The signature of that covers every file in it.
   ///
   /// Nil for what a person would not call an application, although a bundle is around it: a
   /// framework's own program, which is how every Python script runs, a part of macOS outside its
-  /// applications, the browser of a test tool, and a command line tool that only lies there.
-  public static func application(of path: String) -> String? {
+  /// applications, and the browser of a test tool.
+  static func application(around path: String) -> String? {
     // Most programs are in no bundle, so that is settled before the path is taken apart.
     guard path.containsBytes(of: ".app/Contents/") else { return nil }
     let parts = path.split(separator: "/", omittingEmptySubsequences: false)
@@ -83,12 +105,20 @@ public enum SystemPlaces {
     }
     let application = String(path[..<parts[bundle].endIndex])
     if isPartOfMacOS(path), !application.containsBytes(of: "/System/Applications/") { return nil }
-    if ProgramCatalog.commands.contains(String(parts[parts.endIndex - 1])),
-      !isMainFile(path, of: application)
-    {
-      return nil
-    }
     return application
+  }
+
+  /// Whether a file lies where an application keeps its command line tools, or is known to be one.
+  static func isAmongTools(_ path: String, of application: String) -> Bool {
+    if ProgramCatalog.toolsOfEverybody.contains(path.lastComponent) {
+      return !isMainFile(path, of: application)
+    }
+    let inside = path.dropFirst(application.count + "/Contents/".count)
+    let folders = inside.split(separator: "/").dropLast()
+    if folders.last.map(foldersForTools.contains) == true {
+      return !folders.contains { folder in bundles.contains(where: folder.hasSuffix) }
+    }
+    return isLinkedTool(path, of: application)
   }
 
   /// The path of the application a process is the main process of, or of its own file when it
@@ -99,11 +129,11 @@ public enum SystemPlaces {
     startedAs process: ProcessRecord, in tree: ProcessTree, catalog: ProgramCatalog = .standard
   ) -> String? {
     let path = process.executablePath
-    let application = catalog.facts(about: process).application
+    let application = catalog.application(of: process)
     // It has windows, and maybe unsaved work in them, even when it is only a script.
     if process.isInDock { return application ?? path }
     guard let application, isMainFile(path, of: application) else { return nil }
-    let parent = tree.process(process.parentPID).flatMap { catalog.facts(about: $0).application }
+    let parent = tree.process(process.parentPID).flatMap { catalog.application(of: $0, in: tree) }
     return parent == application ? nil : application
   }
 
@@ -143,6 +173,25 @@ public enum SystemPlaces {
     guard path.hasPrefix(folder) else { return false }
     let file = path.dropFirst(folder.count)
     return !file.contains("/") && !crashWatchers.contains(String(file))
+      && !isLinkedTool(path, of: application)
+  }
+
+  /// Whether a file is a tool that lies in no folder for tools, and is known by its place.
+  private static func isLinkedTool(_ path: String, of application: String) -> Bool {
+    let inside = path.dropFirst(application.count + "/Contents/".count)
+    return ProgramCatalog.linkedTools[application.lastComponent]?.contains(String(inside)) == true
+  }
+
+  /// The name of the bundle that macOS opens or runs by starting this very file: an application, also
+  /// one inside another, or a service or an extension of one. Nil for any other file in a bundle.
+  static func bundle(startedAs path: String) -> Substring? {
+    guard path.containsBytes(of: "/Contents/MacOS/") else { return nil }
+    let parts = path.split(separator: "/")
+    guard parts.count > 3, parts.dropLast().suffix(2) == ["Contents", "MacOS"],
+      !crashWatchers.contains(path.lastComponent)
+    else { return nil }
+    let bundle = parts[parts.count - 4]
+    return [".app", ".xpc", ".appex"].contains(where: bundle.hasSuffix) ? bundle : nil
   }
 
   /// The first component that is a bundle of an application with something in it. A folder can be

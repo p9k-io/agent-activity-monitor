@@ -129,11 +129,6 @@ private struct Pass {
       uniquingKeysWith: max)
   }()
 
-  /// The virtual machines that are judged. Their kind also covers what starts a machine or keeps
-  /// it alive, and that says nothing about whether the machine is still needed.
-  private static let judgedMachines: Set<String> = [
-    "com.apple.Virtualization.VirtualMachine", "vfkit", "qemu-system-aarch64",
-  ]
   private static let restingStates: Set<SessionState> = [.idle, .waiting, .background]
   /// How much later a server must have started for an earlier copy to count as left behind.
   private static let restartGap: TimeInterval = 60
@@ -301,7 +296,8 @@ private struct Pass {
   private static func isInduced(_ attributed: AttributedProcess) -> Bool {
     switch attributed.kind {
     case .simulator, .browserContent: true
-    case .virtualMachine: judgedMachines.contains(attributed.process.name)
+    // What starts a machine or keeps it alive says nothing about whether the machine is needed.
+    case .virtualMachine: !ProcessClassifier.keepsMachine(attributed.process)
     // Nobody can tell from here who uses a container or a database, so they are not offered.
     case .container, .database, .buildServer: false
     case .harness, .mcpServer, .devServer, .languageServer, .testRunner, .other: false

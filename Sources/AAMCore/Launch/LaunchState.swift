@@ -65,7 +65,7 @@ public struct LaunchItem: Sendable, Equatable, Identifiable {
   /// The same label can stand for something else in another folder.
   public var id: String { file }
   /// Whether an application brought it along. It is up to the person then to switch it on.
-  var isInApplication: Bool { SystemPlaces.application(of: file) != nil }
+  var isInApplication: Bool { SystemPlaces.application(around: file) != nil }
   /// Whether it starts, does its work and ends again, over and over.
   var isScheduled: Bool { everySeconds != nil || hasSchedule }
   /// The path of every file it runs, its own program first.

@@ -26,33 +26,39 @@ extension LookIndex {
     }
   }
 
+  /// The tool that has the machine a process is or holds. Nil when nobody can tell.
+  private func tool(of process: ProcessRecord) -> VirtualMachineTool? {
+    guard let load = machineLoad(heldBy: process), case .virtualMachine(let tool) = load.kind
+    else { return VirtualMachineProgram(process)?.tool }
+    return tool.map(VirtualMachineTool.named)
+  }
+
   /// Whether there may be containers in the machine a process is or holds.
   func isForContainers(_ process: ProcessRecord) -> Bool {
-    guard let load = machineLoad(heldBy: process), case .virtualMachine(let tool) = load.kind
-    else { return ProcessClassifier.keepsContainers(process) }
-    return tool.map { $0 != "UTM" } ?? false
+    tool(of: process)?.isForContainers ?? VirtualMachineProgram(process)?.isForContainers ?? false
   }
 
   /// The main process of the application a machine belongs to. Nil when it belongs to none, and
   /// when that does not run.
   ///
-  /// The system starts the machines of most applications, so the tree does not tell. The name of
-  /// the application does.
+  /// Who has started a machine does not tell: the system does that for most applications, and a
+  /// person does it in a terminal. An application that brings along what its machine runs in, or
+  /// what holds that, has it in its bundle. Of all others the name of the tool tells.
   func application(of machine: ProcessRecord) -> ProcessRecord? {
     guard isMachine(machine) else { return nil }
-    let above = tree.ancestors(of: machine.pid).filter(isMachineApplication)
-    if let nearest = above.first { return nearest }
-    guard let name = applicationServed(by: machine) else { return nil }
-    let running = machineApplications.filter { names.program(of: $0).name == name }
-    // An application may have another process above the one with the icon.
-    return running.first { candidate in
-      !tree.ancestors(of: candidate.pid).contains { above in running.contains { $0 == above } }
+    let bundle = [machine, tree.holder(of: machine)].lazy.compactMap(\.self).compactMap {
+      self.names.catalog.facts(about: $0).application
+    }.first
+    if let bundle, let main = mainProcess(above: machine, where: { $0.application == bundle }) {
+      return main
     }
+    guard let tool = tool(of: machine), tool.isApplication else { return nil }
+    return mainProcess(above: machine) { $0.program.name == tool.name }
   }
 
   /// The machines that stop when an application quits.
   func machines(of application: ProcessRecord) -> [ProcessRecord] {
-    guard isMachineApplication(application) else { return [] }
+    guard isMain(application) else { return [] }
     return reading.snapshot.processes.filter {
       !$0.isZombie && self.application(of: $0) == application
     }
@@ -63,13 +69,27 @@ extension LookIndex {
     machines(of: application).contains(where: isForContainers)
   }
 
-  private var machineApplications: [ProcessRecord] {
-    reading.snapshot.processes.filter(isMachineApplication)
+  /// What a person quits to be rid of an application. Nil when it does not run.
+  ///
+  /// - Parameters:
+  ///   - machine: Of an application that runs twice it is the one that has started this.
+  ///   - isPart: Whether something is a part of the application, by what is known about it.
+  private func mainProcess(
+    above machine: ProcessRecord, where isPart: (ProgramFacts) -> Bool
+  ) -> ProcessRecord? {
+    let running = reading.snapshot.processes.filter {
+      isPart(names.catalog.facts(about: $0)) && isMain($0) && !isMachine($0)
+    }
+    func nearest(above process: ProcessRecord) -> ProcessRecord? {
+      tree.ancestors(of: process.pid).first { above in running.contains { $0 == above } }
+    }
+    // An application may have another process above the one with the icon.
+    return nearest(above: machine) ?? running.first { nearest(above: $0) == nil }
   }
 
-  private func isMachineApplication(_ process: ProcessRecord) -> Bool {
-    Self.machineApplications.contains(names.program(of: process).name)
-      && process.userID == planner.ownUser
+  /// Whether a process is the main process of an application of this person.
+  private func isMain(_ process: ProcessRecord) -> Bool {
+    process.userID == planner.ownUser
       && SystemPlaces.application(startedAs: process, in: tree, catalog: names.catalog) != nil
   }
 }

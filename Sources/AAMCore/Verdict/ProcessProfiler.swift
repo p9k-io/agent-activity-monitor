@@ -5,13 +5,6 @@ import Foundation
 /// The app, the command line tool and the MCP server all ask this one, so that they say the same
 /// about a process.
 public struct ProcessProfiler {
-  /// Commands that use a virtual machine of containers, by the tools they belong to. With any
-  /// other tool they cannot reach its machine. A command that is not in here can reach every one.
-  private static let ownCommands: [String: Set<String>] = [
-    // Apple's own tool, whose machines nobody can tell from others.
-    "podman": ["Podman"], "container": [],
-  ]
-
   private let look: LookIndex
   private let findings: JudgedFindings
   private let usage: Usage
@@ -101,21 +94,30 @@ public struct ProcessProfiler {
   /// another one started is a part of that, and what a tool runs for itself says nothing.
   private func commands(in machine: ProcessRecord) -> [ContainerCommand] {
     guard let load = look.names.load(of: machine), case .virtualMachine(let tool) = load.kind,
-      tool != "UTM"
+      tool.map({ VirtualMachineTool.named($0).isForContainers })
+        ?? VirtualMachineProgram(machine)?.isForContainers ?? true
     else { return [] }
     return look.reading.snapshot.processes.filter { process in
       guard !process.isZombie, look.kind(of: process) == .container else { return false }
-      if let tools = Self.ownCommands[process.name], let tool, !tools.contains(tool) {
-        return false
-      }
+      if let tool, !Self.canReach(tool, with: process.name) { return false }
       guard let parent = look.tree.process(process.parentPID) else { return true }
       return look.kind(of: parent) != .container
-        && !LookIndex.machineApplications.contains(look.names.program(of: parent).name)
+        && !VirtualMachineTool.named(look.names.program(of: parent).name).isApplication
     }
     .sorted { ($0.startedAt, $0.pid) < ($1.startedAt, $1.pid) }
     .map {
       ContainerCommand(
         program: look.names.program(of: $0), belonging: look.belonging(of: $0), since: $0.startedAt)
+    }
+  }
+
+  /// Whether a command can have to do with the containers of a tool. `docker` and others speak to
+  /// whatever answers them, and that is every tool but Apple's.
+  private static func canReach(_ tool: String, with command: String) -> Bool {
+    switch command {
+    case "podman": tool == VirtualMachineTool.podman.name
+    case "container": tool == VirtualMachineTool.container.name
+    default: tool != VirtualMachineTool.container.name
     }
   }
 }

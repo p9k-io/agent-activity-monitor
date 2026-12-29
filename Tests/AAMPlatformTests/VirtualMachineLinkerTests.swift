@@ -55,6 +55,17 @@ struct VirtualMachineLinkerTests {
       ])
   }
 
+  /// The person who runs it calls it that, and so does the tool itself.
+  @Test(arguments: ["containers/web/rootfs.ext4", "machines/web/rootfs.ext4"])
+  func `a machine of Apple's own tool for containers is told as well`(file: String) throws {
+    let folder = "/Users/dev/Library/Application Support/com.apple.container/"
+
+    let load = try load(holding: ["/dev/null", folder + file])
+
+    #expect(load.title == "Virtual machine of container")
+    #expect(load.kind == .virtualMachine(tool: "container"))
+  }
+
   @Test func `a disk image that is mapped and not open tells the tool as well`() throws {
     let files = DeclaredOpenFiles(
       byPID: [30: ["/dev/null"]], mapped: [30: ["/usr/lib/dyld", Self.docker]])
@@ -83,6 +94,99 @@ struct VirtualMachineLinkerTests {
     #expect(load.processes.map(\.pid) == [30])
   }
 
+  /// Podman runs its machines in this one on a Mac since version 6.0, unless it is told otherwise.
+  static let krunkit = ProcessRecord.make(
+    30, path: "/opt/podman/bin/krunkit", arguments: ["/opt/podman/bin/krunkit", "--cpus", "4"])
+
+  @Test func `a machine that runs in a program of its own counts as its tool as well`() throws {
+    let image = "/Users/dev/.local/share/containers/podman/machine/libkrun/web-arm64.raw"
+    let linker = VirtualMachineLinker(
+      files: DeclaredOpenFiles(byPID: [30: ["/dev/null", image]]))
+
+    let load = try #require(linker.inducedLoad(in: .of(Self.krunkit)).first)
+
+    #expect(load.title == "Virtual machine of Podman")
+    #expect(load.kind == .virtualMachine(tool: "Podman"))
+    #expect(
+      load.program == Program(name: "Podman", part: "virtual machine", recordedName: "Podman"))
+    #expect(load.processes == [Self.krunkit.key])
+    #expect(load.stopCommand == "podman machine stop 'web'")
+  }
+
+  /// The machine of OrbStack runs in this one, and `orb stop` stops everything of OrbStack.
+  static let vmgr: ProcessRecord = {
+    let path =
+      "/Applications/OrbStack.app/Contents/Frameworks/OrbStack Helper.app/Contents/MacOS/"
+      + "OrbStack Helper"
+    return .make(30, path: path, arguments: [path, "vmgr", "-handoff"])
+  }()
+
+  static let bundle = "/Applications/Docker.app/Contents/"
+
+  /// Programs that only one tool has, with a machine in them. An application stops its machine when
+  /// it quits, and has no command for when it is gone.
+  static let programs: [(process: ProcessRecord, tool: String, command: String?)] = [
+    (vmgr, "OrbStack", "orb stop"),
+    (
+      .make(30, path: bundle + "Helpers/Docker Sailor.app/Contents/MacOS/com.docker.sailor"),
+      "Docker Desktop", nil
+    ),
+    (.make(30, path: bundle + "MacOS/com.docker.krun"), "Docker Desktop", nil),
+    (
+      .make(
+        30,
+        path: "/Applications/UTM.app/Contents/XPCServices/QEMUHelper.xpc/Contents/MacOS/"
+          + "QEMULauncher.app/Contents/MacOS/QEMULauncher",
+        arguments: ["QEMULauncher", "/opt/lib/qemu-aarch64-softmmu"]),
+      "UTM", nil
+    ),
+  ]
+
+  @Test(arguments: programs)
+  func `a program that only one tool has tells whose machine it is`(
+    process: ProcessRecord, tool: String, command: String?
+  ) throws {
+    let files = CountingFiles()
+
+    let load = try #require(VirtualMachineLinker(files: files).inducedLoad(in: .of(process)).first)
+
+    #expect(load.title == "Virtual machine of \(tool)")
+    #expect(load.kind == .virtualMachine(tool: tool))
+    #expect(load.processes == [process.key])
+    #expect(load.holder == nil)
+    #expect(load.stopCommand == command)
+    // Its files would say no more.
+    #expect(files.timesAsked == 0)
+  }
+
+  static let emulator = "qemu-system-aarch64"
+
+  /// A program with a machine in it that nobody has heard of, what it is called, and what it counts
+  /// as. An application brings such a program along for itself.
+  static let unknown: [(process: ProcessRecord, title: String, program: Program)] = [
+    (krunkit, "krunkit", Program(name: "krunkit", recordedName: "krunkit")),
+    (.make(30, path: "/opt/bin/" + emulator), "QEMU", Program(name: "QEMU", recordedName: "QEMU")),
+    (
+      .make(30, path: "/Applications/Example.app/Contents/Resources/bin/" + emulator),
+      "Virtual machine of Example",
+      Program(name: "Example", part: "virtual machine", recordedName: "Example")
+    ),
+  ]
+
+  @Test(arguments: unknown)
+  func `one that nobody recognises keeps the name of its program or application`(
+    process: ProcessRecord, title: String, program: Program
+  ) throws {
+    let linker = VirtualMachineLinker(files: DeclaredOpenFiles(byPID: [30: ["/dev/null"]]))
+
+    let load = try #require(linker.inducedLoad(in: .of(process)).first)
+
+    #expect(load.title == title)
+    #expect(load.kind == .virtualMachine(tool: nil))
+    #expect(load.program == program)
+    #expect(load.stopCommand == nil)
+  }
+
   /// The files a machine of Lima holds open, and the tool it is a machine of.
   static let machines: [(files: [String], tool: String)] = [
     // Where they usually are.
@@ -106,7 +210,13 @@ struct VirtualMachineLinkerTests {
     // Neither the folder around it nor a name that begins the same makes it one of Colima.
     (["/Users/dev/.colima/_lima/web/cidata.iso"], "Lima"),
     (["/Users/dev/.lima/colimata/cidata.iso"], "Lima"),
+    // Rancher Desktop brings its own Lima, which has only this machine.
+    (["\(rancher)/0/diffdisk", "\(rancher)/0/cidata.iso"], "Rancher Desktop"),
+    (["/Volumes/Machines/rancher-desktop/lima/0/cidata.iso"], "Rancher Desktop"),
+    (["\(rancher)/web/cidata.iso"], "Lima"), (["/Users/dev/.lima/0/cidata.iso"], "Lima"),
   ]
+
+  static let rancher = "/Users/dev/Library/Application Support/rancher-desktop/lima"
 
   @Test(arguments: machines)
   func `a machine of Lima or Colima is told by its folder`(files: [String], tool: String) throws {

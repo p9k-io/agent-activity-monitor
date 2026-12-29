@@ -113,7 +113,9 @@ extension CleanupProposal.Target {
 // MARK: What is still there afterwards
 
 extension CleanupProposer {
-  private var names: ProcessNames { ProcessNames(inducedLoad: facts.inducedLoad) }
+  private var names: ProcessNames {
+    ProcessNames(inducedLoad: facts.inducedLoad, catalog: catalog)
+  }
 
   /// All of what a Session leaves running that ends. The sentence about it names only two.
   public func goingOn(after proposal: CleanupProposal) -> CleanupProposal.GoingOn {

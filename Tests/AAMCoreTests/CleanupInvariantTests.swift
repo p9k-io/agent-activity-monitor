@@ -88,12 +88,13 @@ struct CleanupInvariantTests {
       }
     }
 
-    /// The main process of Docker Desktop for a machine it keeps. That ends by quitting this one.
+    /// The main process of Docker Desktop for a machine it keeps. That ends by quitting this one. A
+    /// machine of another tool is none of it, also when it was started from there.
     private func applicationOfMachine(_ key: ProcessRecord.Key) -> ProcessRecord.Key? {
-      guard let machine = now.machines.first(where: { $0.key == key }) else { return nil }
+      guard let machine = now.machines.first(where: { $0.key == key }), machine.isDockers
+      else { return nil }
       let above = ancestors(of: machine).first { $0.isDocker && $0.user == 501 }
-      let any = now.specs.first { $0.isDocker && $0.user == 501 }
-      return (above ?? (machine.isDockers ? any : nil))?.key
+      return (above ?? now.specs.first { $0.isDocker && $0.user == 501 })?.key
     }
 
     /// The same finding as it is now, or what of it is still there when it is none any more.

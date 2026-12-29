@@ -10,6 +10,6 @@ extension CleanupProposer {
       reading: sample.observation,
       planner: CleanupPlanner(ownUser: getuid(), protectingAppIn: sample.observation.tree),
       memory: sample.memory, findings: sample.findings, groups: sample.groups, requests: requests,
-      facts: sample.facts)
+      facts: sample.facts, catalog: sample.catalog)
   }
 }

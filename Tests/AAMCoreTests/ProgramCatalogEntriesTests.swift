@@ -148,6 +148,7 @@ struct ProgramCatalogEntriesTests {
         .union(rule.argumentsRequireProgram).union(rule.jobs.keys).subtracting(own)
       #expect(names.filter { !known.contains($0.lowercased()) } == [], "\(rule.kind)")
     }
+    #expect(VirtualMachineProgram.programs.keys.filter { !known.contains($0.lowercased()) } == [])
   }
 
   @Test(arguments: [

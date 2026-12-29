@@ -28,6 +28,29 @@ struct SlowdownReturnTests {
     #expect(scene.fullSpeed().fullSpeedPIDs == [100, 101, 200, 201])
   }
 
+  /// macOS starts only what a bundle is for. Everything else in there was started by another
+  /// process, and here that was slow: a build with the Java of an editor, as Flutter has it.
+  @Test(arguments: [
+    "/Applications/Android Studio.app/Contents/jbr/Contents/Home/bin/java",
+    "/Applications/Example.app/Contents/Resources/bin/example-daemon",
+    "/Applications/Example.app/Contents/Resources/worker",
+    "/Applications/Example.app/Contents/Frameworks/Example.framework/Versions/A/Helpers/worker",
+    "/Applications/Example.app/Contents/MacOS/bin/worker",
+    "/Applications/Example.app/Contents/MacOS/Reader.app/Contents/Resources/worker",
+    "/Applications/Example.app/Contents/MacOS/crashpad_handler",
+    "/opt/example/Sync.xpc/Contents/Resources/worker",
+    "/opt/example/Share.appex/Contents/Resources/worker",
+    // It only looks like an application. The test itself has started it.
+    "/work/cache/ms-playwright/chromium-1200/chrome-mac/Chromium.app/Contents/MacOS/Chromium",
+  ])
+  func `a daemon that lies in a bundle goes back like any other`(path: String) {
+    var scene = SlowdownScene.building()
+    scene.start(200, group: 200, path: path)
+    scene.start(201, below: 200, group: 201)
+
+    #expect(scene.fullSpeed().fullSpeedPIDs == [100, 101, 200, 201])
+  }
+
   @Test func `full speed for one of them is full speed for all`() {
     var scene = SlowdownScene.building()
     scene.watch.end([scene.records[0].members[1]])
@@ -49,6 +72,7 @@ struct SlowdownReturnTests {
   /// by hand.
   @Test(arguments: [
     "/usr/libexec/exampled", "/Applications/Example.app/Contents/MacOS/Example",
+    "/Applications/Example.app/Contents/Library/LoginItems/Sync.app/Contents/MacOS/Sync",
     "/opt/example/Sync.xpc/Contents/MacOS/Sync", "/opt/example/Share.appex/Contents/MacOS/Share",
   ])
   func `nothing of macOS, of an application or an extension goes back`(path: String) {

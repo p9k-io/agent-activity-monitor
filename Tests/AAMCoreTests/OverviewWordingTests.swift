@@ -255,12 +255,15 @@ struct OverviewWordingTests {
     #expect(program(of: nil) == nil)
   }
 
-  /// More of it is resident than it holds, because macOS counts twice what both the machine and the
-  /// program around it have written.
-  @Test func `a virtual machine is never the one that let go of memory`() {
+  /// More of it is resident than it holds. macOS counts twice what both the machine and the program
+  /// around it have written, and what the guest has may be shared with it.
+  @Test(arguments: [
+    (BelongingTests.machine.executablePath, UInt64(16)),
+    (ProposalOfMachineTests.engines[0], UInt64(1)),
+  ])
+  func `a virtual machine is never the one that let go of memory`(path: String, held: UInt64) {
     let machine = ProcessRecord.make(
-      1, path: BelongingTests.machine.executablePath, rss: 24 * Self.gigabyte,
-      footprint: 16 * Self.gigabyte)
+      1, path: path, rss: 24 * Self.gigabyte, footprint: held * Self.gigabyte)
     let editor = ProcessRecord.make(
       2, path: "/opt/bin/editor", rss: 7 * Self.gigabyte, footprint: Self.gigabyte)
     func program(of freed: UInt64) -> String? {

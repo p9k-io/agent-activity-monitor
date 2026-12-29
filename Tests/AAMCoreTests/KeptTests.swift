@@ -60,6 +60,16 @@ struct KeptTests {
 
   // MARK: What is marked
 
+  @Test func `a tool that an application has started is kept as a part of it`() {
+    let tool = ProcessRecord.make(12, parent: 11, path: SystemPlacesTests.search)
+    let all = [SystemPlacesTests.editor, SystemPlacesTests.editorHelper, tool]
+
+    let marks = Kept.marks(
+      on: [tool], in: ProcessTree(all), since: Scene.now, catalog: .learned(all))
+
+    #expect(marks.map(\.name) == ["Example Editor"])
+  }
+
   @Test func `whoever keeps something keeps what runs in it as well, from the same moment`() {
     #expect(Self.left.findings.map(\.processes.count).sorted() == [1, 2])
 
@@ -148,6 +158,19 @@ struct KeptTests {
       tree: scene.reading.tree, now: Scene.now)
     #expect(list.kept.map(\.name) == ["vite"])
     #expect(list.kept.map { Set($0.processes) } == [Set(Self.joined.map(\.key))])
+  }
+
+  @Test func `a tool that a kept application has started joins it as a part of it`() {
+    let tool = ProcessRecord.make(12, parent: 11, path: SystemPlacesTests.search)
+    let all = [SystemPlacesTests.editor, SystemPlacesTests.editorHelper, tool]
+    let kept = Kept(
+      key: SystemPlacesTests.editor.key, name: "Example Editor", since: tool.startedAt - 60)
+    var followers = KeptFollowers()
+
+    let joined = followers.join(
+      [kept], in: ProcessTree(all), now: tool.startedAt + 60, catalog: .learned(all))
+
+    #expect(joined.first { $0.key == tool.key }?.name == "Example Editor")
   }
 
   /// The app may be started again before npm ends, and has seen neither of them then.

@@ -36,9 +36,6 @@ public struct ProgramCatalog: Sendable {
     }
   }
 
-  /// Command line tools that lie in an application without being part of it, by file name.
-  public static let commands: Set<String> = ["docker", "docker-compose", "docker-buildx", "cmux"]
-
   /// Helpers that wait for the next command and lose nothing when they end before it, by
   /// `Program.name`. Their own documentation says that the next command starts them again.
   public static let idleHelpers: Set<String> = [
@@ -78,18 +75,33 @@ public struct ProgramCatalog: Sendable {
     scripts = programs.mapValues { $0.filter(\.isScript) }
   }
 
+  /// The standard one with everything it can learn about these processes, for whoever looks only
+  /// once.
+  public static func learned(_ processes: [ProcessRecord]) -> ProgramCatalog {
+    var catalog = standard
+    catalog.learn(processes)
+    return catalog
+  }
+
   public func program(of process: ProcessRecord) -> Program {
-    known(process)?.program ?? identify(process).program
+    known(process)?.program ?? identify(process, in: application(of: process)).program
   }
 
   /// Works out everything there is to say about these processes, so that asking for it is quick,
   /// and forgets all others. It is worked out once for as long as a process runs. Whoever looks
   /// again and again calls this at every look.
+  ///
+  /// - Parameter processes: Everything that runs, because who has started a process tells whether it
+  ///   is part of an application. That it is one it stays, also when the application has quit.
   public mutating func learn(_ processes: [ProcessRecord]) {
+    // Building one at every look would be dear, and hardly any look finds somebody to ask it about.
+    lazy var tree = ProcessTree(processes)
     var facts: [ProcessRecord.Key: ProgramFacts] = [:]
     facts.reserveCapacity(processes.count)
     for process in processes {
-      facts[process.key] = self.facts(about: process)
+      facts[process.key] =
+        known(process)
+        ?? self.facts(about: process, in: application(of: process, in: tree))
     }
     learned = facts
   }
@@ -99,20 +111,24 @@ public struct ProgramCatalog: Sendable {
   }
 
   func facts(about process: ProcessRecord) -> ProgramFacts {
-    if let known = known(process) { return known }
-    let identity = identify(process)
+    known(process) ?? facts(about: process, in: application(of: process))
+  }
+
+  /// - Parameter application: The path of the application it is a part of.
+  private func facts(about process: ProcessRecord, in application: String?) -> ProgramFacts {
+    let identity = identify(process, in: application)
     let kind = ProcessClassifier.standard.kind(of: process)
     let script = identity.reading?.script
     return ProgramFacts(
       process, program: identity.program, note: identity.note, kind: kind,
       soundsLikeDatabase: ProcessClassifier.soundsLikeDatabase(
         kind, called: [process.name] + (script.map { [$0.name] + $0.keys } ?? [])),
-      application: SystemPlaces.application(of: process.executablePath),
+      application: application,
       interpreter: identity.reading?.interpreter, script: script?.path,
       isForMacOS: SystemPlaces.isForMacOS(process))
   }
 
-  private func known(_ process: ProcessRecord) -> ProgramFacts? {
+  func known(_ process: ProcessRecord) -> ProgramFacts? {
     learned[process.key].flatMap { $0.fits(process) ? $0 : nil }
   }
 
@@ -123,7 +139,7 @@ public struct ProgramCatalog: Sendable {
   /// what its interpreter does would say nothing about it.
   public func note(on process: ProcessRecord) -> ProgramNote? {
     let known = known(process)
-    return known == nil ? identify(process).note : known?.note
+    return known == nil ? identify(process, in: application(of: process)).note : known?.note
   }
 
   /// One sentence about a process: what the catalogue says, or else what its place tells. Nil
@@ -247,11 +263,9 @@ extension ProgramCatalog {
     }
   }
 
-  private func identify(_ process: ProcessRecord) -> Identity {
+  private func identify(_ process: ProcessRecord, in application: String?) -> Identity {
     let path = process.executablePath
-    if let application = SystemPlaces.application(of: path) {
-      return identify(process, partOf: application)
-    }
+    if let application { return identify(process, partOf: application) }
     if let browser = testBrowser(process) { return browser }
     if SystemPlaces.isPartOfMacOS(path), let entry = systemByFile[process.name] {
       return Identity(entry)
@@ -303,11 +317,16 @@ extension ProgramCatalog {
     }
 
     let isNamesake = file == name || file == folder
-    // A tool the application brought along. An interpreter tells nothing but what it is part of.
-    if !isNamesake, programs[file] != nil,
-      CommandGrammar.of(CommandGrammar.family(of: file)) == nil,
+    if CommandGrammar.of(CommandGrammar.family(of: file)) != nil {
+      // An interpreter tells nothing itself but what it is part of.
+      let reading = CommandShape(process).reading
+      if let known = reading.script.flatMap({ entry(for: $0, reading) }) {
+        return identity(known.name, known.note)
+      }
+    } else if !isNamesake, programs[file] != nil,
       let known = entry(for: [file], in: programs, CommandShape(process).reading)
     {
+      // A tool the application brought along.
       let isSame = known.name == name || file.lowercased() == name.lowercased()
       return identity(known.part ?? (isSame ? nil : file), known.note)
     }
@@ -324,7 +343,7 @@ extension ProgramCatalog {
     let itself = programs[interpreter]?.first
     let recordedName = itself?.name ?? interpreter
     guard let script = reading.script else { return Identity(name: recordedName, itself?.note) }
-    if let entry = entry(for: script.keys, in: scripts, reading) { return Identity(entry) }
+    if let entry = entry(for: script, reading) { return Identity(entry) }
     if shape.matches(ProcessClassifier.mcpServer) {
       return Identity(name: script.name, recordedName: Self.mcpServerName, Self.mcpServer)
     }
@@ -339,6 +358,11 @@ extension ProgramCatalog {
       let entry = programs[path.contains("/puppeteer/") ? "puppeteer" : "ms-playwright"]?.first
     else { return nil }
     return Identity(entry, part: Role(of: process)?.rawValue)
+  }
+
+  /// What the catalogue has about something an interpreter runs.
+  func entry(for script: CommandShape.Script, _ reading: CommandShape.Reading) -> Entry? {
+    entry(for: script.keys, in: scripts, reading)
   }
 
   private func entry(

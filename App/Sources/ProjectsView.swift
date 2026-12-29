@@ -214,7 +214,9 @@ private struct ProcessRows: View {
   let processes: [AttributedProcess]
 
   var body: some View {
-    let names = ProcessNames(inducedLoad: model.sample?.facts.inducedLoad ?? [])
+    let names = ProcessNames(
+      inducedLoad: model.sample?.facts.inducedLoad ?? [],
+      catalog: model.sample?.catalog ?? .standard)
     ForEach(processes) { attributed in
       let process = attributed.process
       let name = names.program(of: process).label

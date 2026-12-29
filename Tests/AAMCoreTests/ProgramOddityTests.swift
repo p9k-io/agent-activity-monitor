@@ -264,6 +264,7 @@ struct ProgramOddityTests {
   @Test(arguments: [
     ("/Contents/MacOS/Example", true), ("/Example", true),
     ("/Contents/Resources/Scripting/bin/mono", false),
+    ("/Contents/Resources/bin/example-tool", false),
     ("/Contents/Frameworks/Example Helper.app/Contents/MacOS/Example Helper", false),
     ("/Contents/Library/LoginItems/Helper.app/Contents/MacOS/Helper", false),
   ])

@@ -230,9 +230,25 @@ struct ProcessProfileTests {
 
     #expect(commandsOfMachine("Podman") == early + ["podman run"] + late)
     #expect(commandsOfMachine("Colima") == early + late)
+    // Nothing but its own command speaks to the one of Apple.
+    #expect(commandsOfMachine("container") == ["container run"])
     // Nobody knows whose machine it is, so all of them may use it.
     #expect(commandsOfMachine(nil) == early + ["podman run", "container run"] + late)
     #expect(commandsOfMachine("UTM") == [])
+  }
+
+  /// Without a tool of containers it is an Android phone, or whatever a person runs in there.
+  @Test func `an emulator is used by container commands only when it is one of such a tool`() {
+    func commands(_ tool: String?) -> [ContainerCommand]? {
+      Self.commands(using: tool).with {
+        $0.processes = $0.processes.map { process in
+          process.pid == 200 ? .make(200, path: "/opt/bin/qemu-system-aarch64") : process
+        }
+      }.profile(of: 200)?.commands
+    }
+
+    #expect(commands(nil) == [])
+    #expect(commands("Lima")?.count == 4)
   }
 
   @Test func `nothing but a virtual machine has commands that use it`() {

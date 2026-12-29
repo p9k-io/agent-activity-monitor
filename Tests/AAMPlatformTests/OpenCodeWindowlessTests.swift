@@ -103,6 +103,13 @@ struct OpenCodeWindowlessTests {
           50, path: "/Applications/Containers.app/Contents/MacOS/Containers", terminal: false,
           markers: [Scene.marker: "ses_a"])
       ], state: nil),
+    Case(
+      testDescription: "it has a tool running that only lies in an application", write: over(0.1),
+      processes: [
+        .make(
+          50, path: "/Applications/Containers.app/Contents/Resources/bin/kubectl",
+          terminal: false, markers: [Scene.marker: "ses_a"])
+      ], state: .idle),
     // A window from which nobody can tell what it shows may show it.
     Case(
       testDescription: "a window in its folder may show it", write: over(5),

@@ -16,7 +16,9 @@ struct Mine: ParsableCommand {
     guard let group = observation.inventory.session(owning: getpid()) else {
       throw failure("this command is not running in a Session.")
     }
-    let report = MineReport(takenAt: observation.snapshot.takenAt, group: group)
+    let report = MineReport(
+      takenAt: observation.snapshot.takenAt, group: group,
+      catalog: .learned(observation.snapshot.processes))
     if output.json {
       try printJSON(report)
     } else {

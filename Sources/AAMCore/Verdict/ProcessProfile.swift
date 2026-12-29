@@ -37,15 +37,17 @@ public struct ProcessProfile: Sendable, Equatable, Identifiable {
 
   public var id: ProcessRecord.Key { process.key }
 
+  /// Whether a virtual machine runs in the process itself.
+  var isMachine: Bool { VirtualMachineProgram(process)?.role == .machine }
+
   /// What of its memory is still there although it does not hold it: shared with others, or freed and
   /// not taken back yet.
   ///
-  /// Nobody can tell that of a virtual machine. What both the machine and the program around it have
-  /// written is resident twice.
+  /// What both a virtual machine and the program around it have written is resident twice, so that
+  /// much says nothing. The rest is memory of the machine that the program does not count as its own.
   var bytesNotHeld: UInt64 {
-    let isMachine = kind == .virtualMachine && !ProcessClassifier.keepsMachine(process)
-    guard !isMachine, process.residentBytes > process.memoryBytes else { return 0 }
-    return process.residentBytes - process.memoryBytes
+    let told = process.memoryBytes * (isMachine ? 2 : 1)
+    return process.residentBytes > told ? process.residentBytes - told : 0
   }
 }
 

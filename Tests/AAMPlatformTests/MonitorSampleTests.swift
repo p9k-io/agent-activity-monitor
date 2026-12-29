@@ -153,6 +153,26 @@ struct MonitorSampleTests {
     #expect(sample.culprits.isEmpty)
   }
 
+  @Test func `the dialog calls a tool as the list does when its application has started it`() throws
+  {
+    let application = "/Applications/Example Editor.app/Contents/"
+    let tool = ProcessRecord.make(
+      401, parent: 400, path: application + "Resources/bin/rg", user: getuid())
+    let source = ScriptedSource([
+      .of(.make(400, path: application + "MacOS/Electron", user: getuid()), tool)
+    ])
+    let monitor = Monitor(observer: Observer(source: source, adapters: []), store: nil)
+
+    let sample = monitor.sample(over: 0, detail: .profiles)
+    let listed = try #require(sample.profiles.first { $0.process.key == tool.key })
+    let proposal = try #require(
+      CleanupProposer(of: sample, requests: []).proposal(
+        for: .process(tool.key, withWhatItStarted: true)))
+
+    #expect(listed.program.label == "Example Editor · rg")
+    #expect(proposal.ending.map(\.name) == [listed.program.label])
+  }
+
   // MARK: Findings
 
   /// Something a Session has left behind, started by nobody known.

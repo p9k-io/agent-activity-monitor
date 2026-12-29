@@ -104,6 +104,32 @@ struct SessionReportTests {
     #expect(told("program", of: report["unattributed"]) == ["node"])
   }
 
+  @Test func `a tool that its application has started is told as a part of it`() throws {
+    let application = "/work/gamma/build/Sketches.app/Contents/"
+    let sketches = ProcessRecord.make(61, parent: 60, path: application + "MacOS/Sketches")
+    let tool = ProcessRecord.make(62, parent: 61, path: application + "Resources/bin/indexer")
+    var memory = Memory.empty
+    let reading = try OpenCodeScene().look(
+      [
+        .make(60, path: "/opt/bin/claude", arguments: ["claude"], cwd: "/work/gamma"), sketches,
+        tool,
+        .make(80, path: "/Applications/Example Editor.app/Contents/MacOS/Electron"),
+        .make(
+          81, parent: 80, path: "/Applications/Example Editor.app/Contents/Resources/bin/rg"),
+      ], remembering: &memory)
+    let group = try #require(reading.inventory.session(owning: 62))
+
+    let all = try json(ProcessesReport(reading, includeUnattributed: true))
+    let mine = try json(
+      MineReport(takenAt: epoch, group: group, catalog: .learned(reading.snapshot.processes)))
+
+    func programs(_ rows: JSONValue?) -> [String?]? { rows?.array?.map { $0["program"]?.string } }
+    let session = all["projects"]?.array?.first?["sessions"]?.array?.first
+    #expect(programs(all["unattributed"]) == ["Example Editor", "Example Editor · rg"])
+    #expect(programs(session?["processes"]) == ["Claude Code", "Sketches", "Sketches · indexer"])
+    #expect(programs(mine["processes"]) == ["Claude Code", "Sketches", "Sketches · indexer"])
+  }
+
   @Test func `a person reads the names they know in every list of processes`() throws {
     /// What each process is called in the tables of a text. The memory stands behind the name.
     func names(in text: String) -> [Int32: String] {

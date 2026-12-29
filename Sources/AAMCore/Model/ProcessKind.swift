@@ -53,6 +53,9 @@ public struct ProcessClassifier: Sendable {
     public var argumentPrefixes: [String] = []
     /// When not empty, `arguments` and `argumentPrefixes` count only for these programs.
     public var argumentsRequireProgram: Set<String> = []
+    /// Whether everything in the list of programs that run virtual machines or look after them is one
+    /// of this kind.
+    var hasVirtualMachines = false
 
     public init(_ kind: ProcessKind) {
       self.kind = kind
@@ -67,7 +70,9 @@ public struct ProcessClassifier: Sendable {
 
   public func kind(of process: ProcessRecord) -> ProcessKind {
     let shape = CommandShape(process)
-    return rules.first { shape.matches($0) }?.kind ?? .other
+    return rules.first {
+      $0.hasVirtualMachines && VirtualMachineProgram(process) != nil || shape.matches($0)
+    }?.kind ?? .other
   }
 }
 
@@ -84,17 +89,7 @@ extension ProcessClassifier {
       $0.programs = ["chrome-headless-shell"]
       $0.argumentPrefixes = ["--type=renderer", "--type=gpu-process"]
     },
-    rule(.virtualMachine) {
-      $0.programs = ["com.apple.virtualization.virtualmachine", "vfkit", "qemu-system-aarch64"]
-      $0.namePrefixes = ["qemu-system-"]
-      // What starts a machine, keeps it alive or connects it.
-      $0.executables = ["krunkit", "gvproxy", "limactl", "colima"]
-    },
-    rule(.virtualMachine) {
-      // These also fetch images and tell which there are, and then no machine runs in them.
-      $0.arguments = ["run", "serve"]
-      $0.argumentsRequireProgram = ["tart", "lume"]
-    },
+    rule(.virtualMachine) { $0.hasVirtualMachines = true },
     // Before every rule about arguments: `docker run -w /app` does not watch anything, and
     // `docker exec web biome lsp-proxy` is no language server.
     rule(.container) {
@@ -320,12 +315,7 @@ extension ProcessClassifier {
   /// Whether a process of the kind `virtualMachine` only starts a machine, keeps it alive or
   /// connects it, and is none itself.
   static func keepsMachine(_ process: ProcessRecord) -> Bool {
-    keepsContainers(process) || ["tart", "lume"].contains(process.name)
-  }
-
-  /// Whether the machine that a process keeps alive is there for containers.
-  static func keepsContainers(_ process: ProcessRecord) -> Bool {
-    ["limactl", "colima", "gvproxy"].contains(process.name)
+    VirtualMachineProgram(process)?.role == .keeper
   }
 
   /// Whether a container command was asked to wait for files to change.

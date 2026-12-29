@@ -1,26 +1,36 @@
 import AAMCore
 import Foundation
 
-/// What the files a virtual machine holds open tell about the tool it belongs to.
+/// What is known about the tool a virtual machine belongs to, most often from the files the machine
+/// holds open.
 struct MachineImage: Sendable, Equatable {
-  /// The tool, by the name a person knows it by.
-  let tool: String
+  let tool: VirtualMachineTool
   /// The folder in which Lima keeps this machine and nothing else. Nil with other tools.
   private(set) var folder: String?
   /// The command that stops this machine and no other, the way its tool does.
   private(set) var stopCommand: String?
 
   /// Text in the path of a disk image, and the tool it gives away.
-  private static let places: [(text: String, tool: String)] = [
-    ("com.docker.docker", "Docker Desktop"),
-    ("/containers/podman/", "Podman"),
-    ("/OrbStack/", "OrbStack"),
-    ("/com.utmapp.UTM/", "UTM"),
+  private static let places: [(text: String, tool: VirtualMachineTool)] = [
+    ("com.docker.docker", .dockerDesktop),
+    ("/containers/podman/", .podman),
+    ("/OrbStack/", .orbStack),
+    ("/com.utmapp.UTM/", .utm),
+    ("/com.apple.container/", .container),
   ]
+
+  /// Where Rancher Desktop keeps its own Lima. That has one machine, with the name `0`.
+  private static let placeOfRancher = "/rancher-desktop/lima"
 
   /// Whether a file gives away the tool.
   static func isTelling(_ path: String) -> Bool {
     places.contains { path.contains($0.text) } || folder(ofLima: path) != nil
+  }
+
+  /// For a machine in a program that only this tool has.
+  init(of tool: VirtualMachineTool) {
+    self.tool = tool
+    stopCommand = tool.stopCommand
   }
 
   /// - Parameters:
@@ -30,22 +40,42 @@ struct MachineImage: Sendable, Equatable {
   init?(files: [String], home: String) {
     guard let telling = files.first(where: Self.isTelling) else { return nil }
     if let place = Self.places.first(where: { telling.contains($0.text) }) {
-      tool = place.tool
-      if tool == "Podman" { stopCommand = Self.stopCommand(ofPodman: files) }
+      self.init(of: place.tool)
+      if tool == .podman { stopCommand = Self.stopCommand(ofPodman: files) }
+      if tool == .container { stopCommand = Self.stopCommand(ofContainer: files, home: home) }
+      return
+    }
+    guard let folder = Self.folder(ofLima: telling) else { return nil }
+    let (place, name) = Self.split(folder)
+    if name == "0", place.hasSuffix(Self.placeOfRancher) {
+      self.init(of: .rancherDesktop)
+      self.folder = folder
+      // It looks for its machine nowhere else.
+      if place != home + "/Library/Application Support" + Self.placeOfRancher { stopCommand = nil }
       return
     }
     // Colima has its machines from Lima. It calls the folder of one `colima`, or
     // `colima-<profile>`, and people keep both wherever they like.
-    guard let folder = Self.folder(ofLima: telling) else { return nil }
-    let (place, name) = Self.split(folder)
     let isColima = name == "colima" || name.hasPrefix("colima-")
-    tool = isColima ? "Colima" : "Lima"
+    self.init(of: isColima ? .colima : .lima)
     self.folder = folder
     let (above, folderOfAll) = Self.split(place)
     stopCommand =
       isColima && folderOfAll == "_lima"
       ? Self.stopCommand(ofColima: name, in: above, home: home)
       : Self.stopCommand(ofLima: name, in: place, home: home)
+  }
+
+  /// The images that `vfkit` was told to give a machine: `virtio-blk,path=/work/disk.raw,readonly`.
+  /// Other devices have a path as well, such as the socket of the network.
+  static func disks(on commandLine: [String]) -> [String] {
+    commandLine.flatMap { argument -> [String] in
+      let parts = argument.split(separator: ",")
+      guard let device = parts.first?.split(separator: "=").last,
+        ["virtio-blk", "nvme", "usb-mass-storage"].contains(device)
+      else { return [] }
+      return parts.filter { $0.hasPrefix("path=") }.map { String($0.dropFirst("path=".count)) }
+    }
   }
 
   /// The folder of a machine of Lima, which starts from an image with this name in there.
@@ -73,15 +103,32 @@ struct MachineImage: Sendable, Equatable {
     return word(for: name).map { setting + "limactl stop " + $0 }
   }
 
-  /// Podman calls the image after the machine. Without the name it would stop its default one.
+  /// How Podman calls a file of a machine after the machine: its image, and what QEMU keeps of the
+  /// firmware for it. By any other name nobody can tell which machine it is.
+  private static let endingsOfPodman = ["-arm64.raw", "-amd64.raw", "_ovmf_vars.fd"]
+
+  /// Without the name of a machine Podman would stop its default one.
   private static func stopCommand(ofPodman files: [String]) -> String? {
-    let ending = "-arm64.raw"
-    guard
-      let image = files.first(where: { $0.contains("/containers/podman/") && $0.hasSuffix(ending) })
-    else { return nil }
-    return word(for: String(split(image).name.dropLast(ending.count))).map {
-      "podman machine stop " + $0
+    for file in files where file.contains("/containers/podman/") {
+      guard let ending = endingsOfPodman.first(where: file.hasSuffix) else { continue }
+      return word(for: String(split(file).name.dropLast(ending.count))).map {
+        "podman machine stop " + $0
+      }
     }
+    return nil
+  }
+
+  /// The disk of a container lies in a folder with the name of that. Others it uses do not, and
+  /// neither do the disks of the machines that this tool has besides.
+  private static func stopCommand(ofContainer files: [String], home: String) -> String? {
+    let place = home + "/Library/Application Support/com.apple.container/containers"
+    for file in files {
+      let (folder, name) = split(file)
+      let (above, container) = split(folder)
+      guard name == "rootfs.ext4", above == place else { continue }
+      return word(for: container).map { "container stop " + $0 }
+    }
+    return nil
   }
 
   /// The name of a machine as one word of a command. Nil for one that none of these tools would

@@ -331,7 +331,7 @@ private struct Sorter {
   /// Whether the process is part of an application a person installed, or runs because of one.
   private func isInApplication(_ process: ProcessRecord) -> Bool {
     func isOne(_ process: ProcessRecord) -> Bool {
-      SystemPlaces.isInstalledApplication(process.executablePath, home: home)
+      SystemPlaces.isInstalledApplication(process, home: home, catalog: catalog)
     }
     return isOne(process) || tree.hasAncestor(of: process.pid, where: isOne)
   }

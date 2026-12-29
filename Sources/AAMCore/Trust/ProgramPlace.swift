@@ -79,7 +79,7 @@ enum ProgramPlace {
   /// Whether it lies in an application and is not what a person opens. The signature of the
   /// application covers everything in it, and when there is none, its own program tells.
   private static func isPartOfApplication(_ path: String) -> Bool {
-    guard let application = SystemPlaces.application(of: path) else { return false }
+    guard let application = SystemPlaces.application(around: path) else { return false }
     let folders = path.dropFirst(application.count).split(separator: "/").dropLast()
     return !folders.isEmpty && folders != ["Contents", "MacOS"]
   }

@@ -48,6 +48,8 @@ public struct ProcessRecord: Sendable, Equatable, Identifiable {
     let arguments: [String]
     let workingDirectory: String?
     let markers: [String: String]
+    /// What it has to do with virtual machines, which every look asks about each process.
+    let virtualMachines: VirtualMachineProgram?
     /// What the program is called. Every look compares it many times.
     let name: String
     /// The program in the first word it was started with, which every look compares as well. Nil
@@ -62,6 +64,7 @@ public struct ProcessRecord: Sendable, Equatable, Identifiable {
       self.executablePath = executablePath
       self.arguments = arguments
       self.workingDirectory = workingDirectory
+      virtualMachines = VirtualMachineProgram(path: executablePath, arguments: arguments)
       self.markers = markers
       name = executablePath.lastComponent.withoutExe
       startedAs = arguments.first.flatMap { [name] word in

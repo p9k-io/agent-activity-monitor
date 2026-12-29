@@ -237,13 +237,14 @@ struct StalenessRulesTests {
   }
 
   @Test(arguments: [
-    ("com.apple.Virtualization.VirtualMachine", true), ("vfkit", true),
-    ("qemu-system-aarch64", true),
-    // These run a machine for a tool or look after one. Nobody has asked yet whether it is needed.
-    ("limactl", false), ("colima", false), ("gvproxy", false), ("krunkit", false),
-    ("qemu-system-x86_64", false),
+    ("com.apple.Virtualization.VirtualMachine", true), ("vfkit", true), ("krunkit", true),
+    ("qemu-system-aarch64", true), ("qemu-system-x86_64", true),
+    // These start a machine, keep it alive or connect it, and are none.
+    ("limactl", false), ("colima", false), ("gvproxy", false),
   ])
-  func `of virtual machines only the known ones are judged`(name: String, isJudged: Bool) {
+  func `a virtual machine is judged, and what only looks after one is not`(
+    name: String, isJudged: Bool
+  ) {
     let machine = ProcessRecord.make(710, path: "/opt/bin/" + name, cwd: "/work/alpha")
 
     let result = findings([root, machine], sessions: [session(.idle, active: ago(hours: 3))])
