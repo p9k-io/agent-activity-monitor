@@ -11,9 +11,14 @@ extension CommandShape {
   }
 
   /// `/Users/me/Library/Jupyter/runtime/kernel-4711.json`, by itself or behind `--control_file=`.
+  ///
+  /// A shell gets a whole command line as one argument. What it runs is another process, and that
+  /// one is known by itself.
   private static func isMeeting(_ word: String) -> Bool {
     let (start, end) = ("kernel-", ".json")
-    guard word.hasSuffix(end) else { return false }
+    guard word.hasSuffix(end), !word.contains(" /") else { return false }
+    let path = word.hasPrefix("-") ? word.drop { $0 != "=" }.dropFirst() : word[...]
+    guard path.hasPrefix("/") else { return false }
     let file = word.lastComponent
     guard file.hasPrefix(start) else { return false }
     let id = file.dropFirst(start.count).dropLast(end.count)

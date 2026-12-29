@@ -42,6 +42,10 @@ extension ProgramCatalogTests {
     ("/opt/bin/node", ["node", "build.js", "/work/storefront/kernel-6.12.json"]),
     // That is what it is called itself, and nothing stands in front of it.
     ("/work/kernel-1.json", ["/work/kernel-1.json", "600"]),
+    // What it runs is another process, and that one is known by itself.
+    ("/bin/zsh", ["zsh", "-c", "cd /work && julia -i \(connection)"]),
+    ("/opt/bin/bash", ["bash", "-c", "/opt/julia/bin/julia -i \(connection)"]),
+    ("/bin/sh", ["sh", "-c", "julia -i ~/Library/Jupyter/runtime/kernel-1.json"]),
     // Whoever runs it in a container has to be told of the container.
     ("/opt/bin/docker", ["docker", "run", "example/julia", "julia", connection]),
   ]
