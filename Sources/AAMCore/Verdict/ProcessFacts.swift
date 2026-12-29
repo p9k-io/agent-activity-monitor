@@ -3,19 +3,40 @@ import Foundation
 /// One thing there is to know about a process, by the name the app and the command line tool give
 /// it.
 public struct ProcessFact: Sendable, Equatable {
+  /// What there is to say where only macOS could.
+  static let notTold = "macOS does not say"
+
   public let label: String
   public let text: String
+  /// What a person should know about it, as a sentence. Nil for nearly all of them.
+  public let note: String?
+  /// What finds everything it is about in the list of processes. Nil for nearly all of them.
+  public let search: String?
+  /// Whether it is about amounts and times, and not about names.
+  public let isAmount: Bool
 
-  public init(_ label: String, _ text: String) {
+  public init(
+    _ label: String, _ text: String, note: String? = nil, search: String? = nil,
+    isAmount: Bool = false
+  ) {
     self.label = label
     self.text = text
+    self.note = note
+    self.search = search
+    self.isAmount = isAmount
+  }
+
+  /// The text for a narrow place, where it takes more than one line.
+  public var wrappingText: String {
+    isAmount ? Format.keepingAmountsWhole(text) : Format.beginningLinesWithPaths(text)
   }
 }
 
 extension ProcessProfile {
+  private static let mayLeak =
+    "A program that keeps growing may have a leak. Restarting it frees the memory."
   /// From this many bytes on it is worth telling that a process shares memory or can give it back.
   private static let muchShared: UInt64 = 1 << 30
-  private static let notTold = "macOS does not say"
 
   /// What there is to know about the process besides its Verdict and what it is for, always in the
   /// same order. What nobody knows is either left out or said to be unknown, and never passes for
@@ -24,20 +45,29 @@ extension ProcessProfile {
   /// - Parameters:
   ///   - profiles: Every process of the same look, to name whoever it is connected with.
   ///   - tree: Knows what it has started.
+  ///   - home: The home folder of the person. Paths in it begin with `~` then.
+  ///   - isReadingSignatures: Whether the signature may still come. It is said then that it is being
+  ///     read, because a person would take it for nobody's when it was left out.
   public func facts(
-    among profiles: [ProcessProfile], in tree: ProcessTree, now: Date, locale: Locale = .current
+    among profiles: [ProcessProfile], in tree: ProcessTree, now: Date, home: String? = nil,
+    isReadingSignatures: Bool = false, calendar: Calendar = .current, locale: Locale = .current
   ) -> [ProcessFact] {
-    var facts = [ProcessFact("Belongs to", belonging.text)]
+    var facts = [ProcessFact("Belongs to", belonging.text, search: belonging.search)]
     // Whoever has started it may have ended since. So with nobody left it is not launchd's doing.
     if !startedBy.isEmpty {
       facts.append(ProcessFact("Started by", startedBy.joined(separator: ", ")))
     }
     facts += [
-      ProcessFact("Started", "\(Format.span(from: process.startedAt, to: now)) ago"),
-      ProcessFact("Idle", idle.factText(now: now)),
-      ProcessFact("CPU", cpuText(locale)),
-      ProcessFact("Memory", memoryText(in: tree, now: now)),
-      ProcessFact("Disk", process.disk == nil ? Self.notTold : usage.diskText(locale) ?? "–"),
+      ProcessFact(
+        "Started", startText(now: now, calendar: calendar, locale: locale), isAmount: true),
+      ProcessFact("Idle", idle.factText(now: now), isAmount: true),
+      ProcessFact("CPU", cpuText(locale), isAmount: true),
+      ProcessFact(
+        "Memory", memoryText(in: tree, now: now), note: growth == nil ? nil : Self.mayLeak,
+        isAmount: true),
+      ProcessFact(
+        "Disk", process.disk == nil ? ProcessFact.notTold : usage.diskText(locale) ?? "–",
+        isAmount: true),
       ProcessFact("Ports", portsText),
       ProcessFact("Connected to", peersText(among: profiles)),
     ]
@@ -45,28 +75,51 @@ extension ProcessProfile {
       facts.append(
         ProcessFact("Used right now by", commands.map(\.text).joined(separator: ", ")))
     }
-    if let signature { facts.append(ProcessFact("Signed by", signature.signer.label)) }
     // Of a process that has ended only the name is left, and that is not where its file is.
-    if process.executablePath.hasPrefix("/") {
-      facts.append(ProcessFact("File", process.executablePath))
+    let hasFile = process.executablePath.hasPrefix("/")
+    if let signature {
+      facts.append(ProcessFact("Signed by", signature.signer.label))
+    } else if hasFile, isReadingSignatures {
+      facts.append(ProcessFact("Signed by", "Being read…"))
+    }
+    if hasFile {
+      facts.append(ProcessFact("File", Format.path(process.executablePath, home: home)))
     }
     if let folder = process.workingDirectory {
-      facts.append(ProcessFact("Working directory", folder))
+      facts.append(ProcessFact("Working directory", Format.path(folder, home: home)))
     }
     if let launchItem {
-      facts.append(ProcessFact("Starts by itself", "\(launchItem.label), \(launchItem.file)"))
+      let file = Format.path(launchItem.file, home: home)
+      facts.append(ProcessFact("Starts by itself", "\(launchItem.label), \(file)"))
     }
-    return facts + oddities.map { ProcessFact("Worth a look", $0.explanation) }
+    return facts
+  }
+
+  /// What it is for, or that nobody knows. Who has made it says at least something then.
+  public var whatItIs: String {
+    if let summary { return summary }
+    let unknown = "Nothing is known about this program."
+    return switch signature?.signer {
+    case .apple, .developer: "\(unknown) \(signature?.signer.label ?? "") signed it."
+    case .localOnly, .unsigned, .invalid, .unreadable, nil: unknown
+    }
+  }
+
+  /// `Today 8:02, 5h 20m ago`
+  private func startText(now: Date, calendar: Calendar, locale: Locale) -> String {
+    let day = Format.day(process.startedAt, now: now, calendar: calendar).startingLine
+    let time = Format.timeOfDay(process.startedAt, calendar: calendar, locale: locale)
+    return "\(day) \(time), \(Format.span(from: process.startedAt, to: now)) ago"
   }
 
   /// Whether anybody could tell what it takes. Whatever runs holds some memory and has used some
   /// CPU time.
-  private var isMeasured: Bool {
+  var isMeasured: Bool {
     process.isZombie || process.memoryBytes > 0 || process.cpuTime > .zero
   }
 
   private func cpuText(_ locale: Locale) -> String {
-    guard isMeasured else { return Self.notTold }
+    guard isMeasured else { return ProcessFact.notTold }
     let own = Format.cpu(usage.ownPercent, locale: locale)
     let children = Format.cpu(usage.collectedPercent, locale: locale)
     return children == Format.cpu(0, locale: locale)
@@ -74,7 +127,7 @@ extension ProcessProfile {
   }
 
   private func memoryText(in tree: ProcessTree, now: Date) -> String {
-    guard isMeasured else { return Self.notTold }
+    guard isMeasured else { return ProcessFact.notTold }
     let held = process.memoryBytes
     var text = Format.memory(held)
     if process.footprintBytes == nil {
@@ -98,7 +151,7 @@ extension ProcessProfile {
   public var knowsSockets: Bool { peers != nil }
 
   private var portsText: String {
-    guard !ports.isEmpty else { return knowsSockets ? "–" : Self.notTold }
+    guard !ports.isEmpty else { return knowsSockets ? "–" : ProcessFact.notTold }
     return ports.map { use in
       let clients = use.clients.flatMap { $0 > 0 ? ", \($0) connected" : nil } ?? ""
       return "\(use.port) (\(use.reach.label)\(clients))"
@@ -107,7 +160,7 @@ extension ProcessProfile {
   }
 
   private func peersText(among profiles: [ProcessProfile]) -> String {
-    guard let peers else { return Self.notTold }
+    guard let peers else { return ProcessFact.notTold }
     var names: [String] = []
     var isSomebodyUnknown = peers.unknown > 0
     let known = Dictionary(
@@ -122,6 +175,32 @@ extension ProcessProfile {
     if isSomebodyUnknown { names.append("something on this Mac") }
     if peers.outsideThisMac > 0 { names.append("something outside this Mac") }
     return names.isEmpty ? "Nobody" : names.joined(separator: ", ")
+  }
+}
+
+extension Format {
+  /// The same text, in which no line ends between a number and its unit, within a unit or within a
+  /// span of time.
+  fileprivate static func keepingAmountsWhole(_ text: String) -> String {
+    text
+      .replacing(#/(\d) ([KMGT]B|bytes|%)/#) { "\($0.output.1)\u{a0}\($0.output.2)" }
+      .replacing(#/(\d[dhm]) (\d+[hms])/#) { "\($0.output.1)\u{a0}\($0.output.2)" }
+      .replacing("B/s", with: "B/\u{2060}s")
+  }
+
+  /// The same text, in which a path after other words begins a line. Otherwise the line before
+  /// could end right after its first slash. Nothing gets into the path itself, because people copy
+  /// it.
+  fileprivate static func beginningLinesWithPaths(_ text: String) -> String {
+    text.replacing(#/, (~?/)/#) { ",\n\($0.output.1)" }
+  }
+
+  /// A path the way a person writes it: `~/code/storefront` for what is in their home folder.
+  fileprivate static func path(_ path: String, home: String?) -> String {
+    guard let home, home.hasPrefix("/") else { return path }
+    let folder = home.hasSuffix("/") ? String(home.dropLast()) : home
+    guard !folder.isEmpty, path == folder || path.hasPrefix(folder + "/") else { return path }
+    return "~" + path.dropFirst(folder.count)
   }
 }
 
@@ -146,6 +225,14 @@ extension ProcessUsage {
 }
 
 extension Belonging {
+  /// What finds everything that belongs to the same. Nil where that would be no single thing.
+  fileprivate var search: String? {
+    switch self {
+    case .session, .engine, .project, .application, .backgroundItem: label
+    case .macOS, .otherUser, .unknown: nil
+    }
+  }
+
   /// Whom something belongs to, with what kind of thing that is: `Session "Fix the login" in
   /// storefront`.
   public var text: String {

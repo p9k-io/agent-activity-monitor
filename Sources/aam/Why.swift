@@ -34,8 +34,13 @@ struct WhyReport: Encodable {
 
   /// Nil when no such process runs.
   ///
-  /// - Parameter interval: How long to measure what it uses, in seconds.
-  init?(pid: Int32, in monitor: Monitor, over interval: TimeInterval = 1) {
+  /// - Parameters:
+  ///   - interval: How long to measure what it uses, in seconds.
+  ///   - home: The home folder of the person. A path in it is short in the text.
+  init?(
+    pid: Int32, in monitor: Monitor, over interval: TimeInterval = 1,
+    home: String = NSHomeDirectory()
+  ) {
     // Who is connected to it, whether it keeps the Mac awake and whether a virtual machine may run
     // in it come with the sockets. A Verdict without them would not be the one the app shows.
     let sample = monitor.sample(over: interval, detail: [.sockets, .profiles], signatureOf: pid)
@@ -43,12 +48,18 @@ struct WhyReport: Encodable {
     row = ProfileRow(profile, names: ProfileRow.names(of: sample.profiles))
 
     let facts =
-      [ProcessFact("What it is", profile.summary ?? "Nothing is known about this program.")]
+      [ProcessFact("What it is", profile.whatItIs)]
       + profile.facts(
-        among: sample.profiles, in: sample.observation.tree, now: sample.takenAt)
+        among: sample.profiles, in: sample.observation.tree, now: sample.takenAt, home: home)
+      + profile.oddities.map { ProcessFact("Worth a look", $0.explanation) }
     let width = facts.map(\.label.count).max() ?? 0
     let head = ["\(profile.program.label) (\(pid))"] + profile.verdict.lines
-    let lines = head + [""] + facts.map { "\($0.label.padded(to: width))  \($0.text)" }
+    let lines =
+      head + [""]
+      + facts.flatMap { fact in
+        [(fact.label, fact.text)] + (fact.note.map { [("", $0)] } ?? [])
+      }
+      .map { "\($0.padded(to: width))  \($1)" }
     // There are names in most of them. What follows a line break in one would look like a line
     // of its own.
     text = lines.map(ShellText.printable).joined(separator: "\n")

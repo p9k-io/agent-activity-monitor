@@ -102,14 +102,13 @@ extension AppModel {
   }
 
   func showInProcesses(_ process: ProcessRecord.Key) {
-    processes.search = ""
-    processes.selection = process
+    processes.show(process, in: processesLook)
     section = .processes
   }
 
   /// - Parameter text: What to look for: the name of a program, or a port as `:3000`.
   func showInProcesses(searching text: String) {
-    processes.search = text
+    processes.search(for: text)
     section = .processes
   }
 

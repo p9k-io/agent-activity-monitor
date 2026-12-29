@@ -137,6 +137,56 @@ struct WhyReportTests {
     #expect(facts?.contains(["File", "/opt/bin/example-server"]) == true)
   }
 
+  /// What it means stands right below, and what is odd comes after everything else.
+  @Test func `memory that has grown and what is odd are explained`() throws {
+    let path = "/Users/me/Library/Example/sync"
+    let grown = ProcessRecord.make(
+      200, path: path, footprint: 9 << 30, disk: .zero, startedAfter: -9 * Self.hour,
+      terminal: false)
+    var memory = Memory.empty
+    memory.activity[grown.key] = Memory.Activity(
+      lastBusyAt: epoch.addingTimeInterval(-60), isExact: true,
+      settled: Memory.Settled(bytes: 2 << 30, at: epoch.addingTimeInterval(-5 * Self.hour)))
+    let earlier = Snapshot(takenAt: epoch.addingTimeInterval(-60), processes: [grown])
+    memory.activityAsOf = earlier.takenAt
+    memory.activityAwake = earlier.awake
+    try store.save(memory)
+    let broken = CodeSignature(
+      signer: .invalid(status: -67061), identifier: nil,
+      file: FileStamp(size: 1, modifiedSeconds: 0, modifiedNanoseconds: 0))
+    let monitor = Monitor(
+      observer: Observer(source: ScriptedSource([.of(grown)]), adapters: []),
+      signatures: DeclaredSignatures([path: broken]), store: store, ownUser: 501)
+
+    let lines = try report(on: 200, monitor).text.split(separator: "\n").map(String.init)
+
+    let note = "A program that keeps growing may have a leak. Restarting it frees the memory."
+    let place = try #require(lines.firstIndex { $0.hasPrefix("Memory") })
+    #expect(lines[place].contains("up from 2 GB 5h 0m ago"))
+    #expect(lines[place + 1].trimmingCharacters(in: .whitespaces) == note)
+    #expect(lines[place + 2].hasPrefix("Disk"))
+    #expect(
+      lines.last?.split(separator: /\s{2,}/).map(String.init) == [
+        "Worth a look", "Its signature is broken: the file was changed after it was signed.",
+      ])
+  }
+
+  /// The inspector of the app says it in the same words. Whoever reads the JSON gets whole paths.
+  @Test func `a path in the home folder of the person is short, but not in the JSON`() throws {
+    let process = ProcessRecord.make(
+      200, path: "/Users/me/bin/sync", cwd: "/Users/me/code/storefront", terminal: false)
+    let report = try #require(
+      WhyReport(pid: 200, in: monitor([process]), over: 0, home: "/Users/me"))
+
+    let lines = report.text.split(separator: "\n").map {
+      $0.split(separator: /\s{2,}/).map(String.init)
+    }
+
+    #expect(lines.contains(["File", "~/bin/sync"]))
+    #expect(lines.contains(["Working directory", "~/code/storefront"]))
+    #expect(try json(report)["executablePath"] == .string("/Users/me/bin/sync"))
+  }
+
   /// Whether something in it is in use, nobody can tell from outside.
   @Test func `something Stale that may run a virtual machine is up to a person`() throws {
     let row = try json(

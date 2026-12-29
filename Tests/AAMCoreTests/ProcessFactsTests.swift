@@ -7,6 +7,12 @@ struct ProcessFactsTests {
   typealias Scene = VerdictScene
 
   static let english = Locale(identifier: "en_US")
+  /// A clock that is the same wherever the tests run. `Scene.now` is 4:00 on 5 February.
+  static let calendar: Calendar = {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = .gmt
+    return calendar
+  }()
   static let server = ProcessRecord.make(
     200, parent: 100, path: "/opt/bin/example-server", cwd: "/work/storefront/web",
     footprint: 400_000_000, startedAfter: 499 * 3600)
@@ -33,14 +39,33 @@ struct ProcessFactsTests {
       ])
   }
 
-  @Test func `whose it is, who has started it and when`() throws {
+  @Test func `whose it is, who has started it and where it is`() throws {
     let facts = try Self.facts(about: 200, in: .session(.idle, active: 2, Self.server))
 
     #expect(facts["Belongs to"] == "Session \"Checkout redesign\" in storefront")
     #expect(facts["Started by"] == "Claude Code, zsh, Example Terminal")
-    #expect(facts["Started"] == "1h 0m ago")
     #expect(facts["File"] == "/opt/bin/example-server")
     #expect(facts["Working directory"] == "/work/storefront/web")
+  }
+
+  static let started: [(hours: Double, text: String)] = [
+    (1, "Today 3:00, 1h 0m ago"), (7, "Yesterday 21:00, 7h 0m ago"),
+    (500, "15 Jan 8:00, 20d 20h ago"),
+  ]
+
+  /// The day by itself says nothing about a program that began in the night.
+  @Test(arguments: started)
+  func `when it started is told by the clock and by how long ago that was`(
+    hours: Double, text: String
+  ) throws {
+    let process = ProcessRecord.make(
+      200, path: "/opt/bin/example-server", startedAfter: (500 - hours) * 3600)
+
+    let facts = ProcessProfile(process).facts(
+      among: [], in: ProcessTree([process]), now: Scene.now, calendar: Self.calendar,
+      locale: Locale(identifier: "cs_CZ"))
+
+    #expect(facts.first { $0.label == "Started" }?.text == text)
   }
 
   static let owners: [(Belonging, String)] = [
@@ -160,20 +185,25 @@ struct ProcessFactsTests {
       200, parent: 100, path: "/opt/bin/example-server", footprint: 9_000_000_000)
     let settled = Memory.Settled(bytes: 2_000_000_000, at: Scene.ago(hours: 5, minutes: 12))
     let reading = Scene.session(.idle, active: 2, grown).reading
-    var memory = Memory.empty
-    memory.activity[grown.key] = Memory.Activity(
+    var watched = Memory.empty
+    watched.activity[grown.key] = Memory.Activity(
       lastBusyAt: Scene.now, isExact: true, settled: settled)
     let profiles = ProcessProfiler(
-      reading: reading, usage: Usage([:]), memory: memory, findings: [], facts: MachineFacts(),
+      reading: reading, usage: Usage([:]), memory: watched, findings: [], facts: MachineFacts(),
       planner: CleanupPlanner(ownUser: 501, protected: []), now: Scene.now
     ).profiles()
 
     let facts = try #require(profiles.first { $0.process.pid == 200 })
       .facts(among: profiles, in: reading.tree, now: Scene.now, locale: Self.english)
 
+    let memory = try #require(facts.first { $0.label == "Memory" })
     #expect(
-      facts.first { $0.label == "Memory" }?.text
+      memory.text
         == "\(Format.memory(9_000_000_000)), up from \(Format.memory(2_000_000_000)) 5h 12m ago")
+    #expect(
+      memory.note
+        == "A program that keeps growing may have a leak. Restarting it frees the memory.")
+    #expect(facts.count { $0.note != nil } == 1)
   }
 
   // MARK: Who uses it
@@ -236,26 +266,127 @@ struct ProcessFactsTests {
     #expect(try Self.facts(about: 200, in: scene)["Signed by"] == text)
   }
 
-  @Test func `what starts by itself says under which name, and what is odd is told last`() throws {
+  /// Until the file was read nobody knows who signed it. A person who looks for that would take a
+  /// missing line for nobody.
+  @Test func `a signature that may still come is said to be read`() throws {
+    func labels(_ path: String, isReading: Bool) -> [String] {
+      let process = ProcessRecord.make(200, path: path)
+      return ProcessProfile(process).facts(
+        among: [], in: ProcessTree([process]), now: Scene.now, isReadingSignatures: isReading
+      )
+      .filter { $0.label == "Signed by" }.map(\.text)
+    }
+
+    #expect(labels("/opt/bin/example-server", isReading: true) == ["Being read…"])
+    #expect(labels("/opt/bin/example-server", isReading: false) == [])
+    // Of a process that has ended nobody knows the file.
+    #expect(labels("example-worker", isReading: true) == [])
+  }
+
+  @Test func `what nobody knows says at least who has made it`() throws {
+    let unknown = "Nothing is known about this program."
+    func text(_ signer: CodeSigner?) -> String {
+      ProcessProfile(
+        Self.server, signature: signer.map { CodeSignature(signer: $0, identifier: nil) }
+      ).whatItIs
+    }
+
+    #expect(text(nil) == unknown)
+    #expect(text(.apple) == "\(unknown) Apple signed it.")
+    #expect(
+      text(.developer(name: "Example Inc.", team: "ABCDE12345"))
+        == "\(unknown) Example Inc. signed it.")
+    for signer in [CodeSigner.localOnly, .unsigned, .invalid(status: 1), .unreadable] {
+      #expect(text(signer) == unknown)
+    }
+    #expect(
+      ProcessProfile(
+        Self.server, summary: "Serves examples.",
+        signature: CodeSignature(signer: .apple, identifier: nil)
+      ).whatItIs == "Serves examples.")
+  }
+
+  @Test func `what starts by itself says under which name and from which file`() throws {
+    let scene = Scene(processes: [VerdictRulesTests.example], launch: Scene.item())
+
+    #expect(
+      try Self.facts(about: 200, in: scene)["Starts by itself"]
+        == "com.example.sync, /Users/me/Library/LaunchAgents/com.example.sync.plist")
+  }
+
+  /// They have a place of their own, wherever these are shown.
+  @Test func `what is odd is not among them`() throws {
     let example = VerdictRulesTests.example
     let scene = Scene(
-      processes: [example], launch: Scene.item(),
+      processes: [example],
       oddities: [
         Oddity(
           id: "1", kind: .unsigned, subject: "example", explanation: "Nobody has signed it.",
           process: example.key)
       ])
 
-    let facts = try Self.list(about: 200, in: scene)
+    #expect(try !Self.list(about: 200, in: scene).contains { $0.text.contains("signed it") })
+  }
+
+  /// The column of the inspector is narrow, and "640" on one line with "MB" on the next is hard to
+  /// read. A path is left as it is, because people copy it.
+  @Test func `where a fact takes two lines, none ends inside of an amount`() {
+    func lines(_ label: String, _ text: String) -> [String] {
+      ProcessFact(label, text, isAmount: true).wrappingText.split(separator: " ").map {
+        String($0).replacing("\u{a0}", with: "_").replacing("\u{2060}", with: "")
+      }
+    }
 
     #expect(
-      facts.suffix(2).map { [$0.label, $0.text] } == [
-        [
-          "Starts by itself",
-          "com.example.sync, /Users/me/Library/LaunchAgents/com.example.sync.plist",
-        ],
-        ["Worth a look", "Nobody has signed it."],
+      lines("Memory", "2,69 GB, up from 640 MB 5h 2m ago") == [
+        "2,69_GB,", "up", "from", "640_MB", "5h_2m", "ago",
       ])
+    #expect(
+      lines("Disk", "0,4 MB/s read, 0 MB/s written") == ["0,4_MB/s", "read,", "0_MB/s", "written"])
+    #expect(lines("Started", "Today 16:41, 2d 6h ago") == ["Today", "16:41,", "2d_6h", "ago"])
+    #expect(lines("Idle", "at least 3h 5m") == ["at", "least", "3h_5m"])
+    #expect(lines("CPU", "4 %, 12.5 % of it") == ["4_%,", "12.5_%", "of", "it"])
+    // A line can end after a slash, but not in the middle of a unit.
+    #expect(ProcessFact("Disk", "1 MB/s", isAmount: true).wrappingText == "1\u{a0}MB/\u{2060}s")
+    #expect(ProcessFact("File", "/work/5 MB/s").wrappingText == "/work/5 MB/s")
+  }
+
+  /// A line can end after a slash. So it would after the first one of a path that begins on it.
+  @Test func `where a fact takes two lines, a path after other words begins one of them`() {
+    func text(_ label: String, _ text: String) -> String { ProcessFact(label, text).wrappingText }
+
+    #expect(
+      text("Starts by itself", "com.example.sync, /Library/LaunchAgents/com.example.sync.plist")
+        == "com.example.sync,\n/Library/LaunchAgents/com.example.sync.plist")
+    #expect(
+      text("Starts by itself", "com.example.sync, ~/Library/LaunchAgents/com.example.sync.plist")
+        == "com.example.sync,\n~/Library/LaunchAgents/com.example.sync.plist")
+    #expect(text("File", "/work/one, two/three") == "/work/one, two/three")
+    #expect(text("Started by", "npm, zsh") == "npm, zsh")
+  }
+
+  @Test func `the amounts are among those that keep together`() throws {
+    let facts = try Self.list(about: 210, in: Scene.checkout)
+
+    #expect(
+      facts.filter(\.isAmount).map(\.label) == ["Started", "Idle", "CPU", "Memory", "Disk"])
+  }
+
+  @Test func `a path in the home folder of the person is short`() throws {
+    let process = ProcessRecord.make(
+      200, path: "/Users/me/bin/example", cwd: "/Users/me", startedAfter: 499 * 3600)
+    func paths(_ home: String?) -> [String] {
+      ProcessProfile(process).facts(
+        among: [], in: ProcessTree([process]), now: Scene.now, home: home
+      )
+      .filter { ["File", "Working directory"].contains($0.label) }.map(\.text)
+    }
+
+    #expect(paths("/Users/me") == ["~/bin/example", "~"])
+    #expect(paths("/Users/me/") == ["~/bin/example", "~"])
+    // Its name only begins the same.
+    #expect(paths("/Users/me/bin/ex") == ["/Users/me/bin/example", "/Users/me"])
+    #expect(paths(nil) == ["/Users/me/bin/example", "/Users/me"])
   }
 
   /// A command line can hold anything, a password as well.
