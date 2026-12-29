@@ -294,8 +294,8 @@ struct VerdictOfFindingsTests {
 
   /// They only hand on what PM2 has told them to run.
   @Test(arguments: [
-    "sh", "bash", "zsh", "dash", "ksh", "fish", "npm", "npx", "pnpm", "pnpx", "yarn", "bunx", "uv",
-    "uvx",
+    "sh", "bash", "zsh", "dash", "ksh", "fish", "pwsh", "npm", "npx", "pnpm", "pnpx", "yarn",
+    "bunx", "uv", "uvx",
   ])
   func `PM2 starts something again through any shell and any package runner`(name: String) {
     let runner = ProcessRecord.make(

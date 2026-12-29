@@ -40,6 +40,7 @@ struct CommandShape {
       let path = Self.programPath(inTitleOf: process) ?? name
       texts.append(path.lowercased())
       head = Self.program(path)
+      trailing = Self.words(behind: path, inTitleOf: process)
     }
     programs.insert(head)
     // An interpreter runs a script, and a package runner runs a program that may be one again.

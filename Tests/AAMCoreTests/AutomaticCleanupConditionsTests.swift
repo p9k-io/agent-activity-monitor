@@ -260,6 +260,9 @@ struct AutomaticCleanupConditionsTests {
     Case(
       "a shell still runs", .starter(name: "zsh", isShell: true), below("/bin/zsh", "-zsh")),
     Case(
+      "the shell of Windows still runs", .starter(name: "PowerShell", isShell: true),
+      below("/opt/bin/pwsh", "pwsh", "-NoLogo")),
+    Case(
       "the script that started it still runs",
       .starter(name: "storefront/start.sh", isShell: true),
       below("/bin/bash", "bash", "start.sh")),

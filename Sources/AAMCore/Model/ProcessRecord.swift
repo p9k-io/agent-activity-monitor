@@ -52,7 +52,7 @@ public struct ProcessRecord: Sendable, Equatable, Identifiable {
     let name: String
     /// The program in the first word it was started with, which every look compares as well. Nil
     /// when that is no program: npm writes what it was asked to run over its own command line, as
-    /// in `npm exec @openai/codex`.
+    /// in `npm exec @openai/codex`, and Bundler does it with `/opt/gems/bin/rspec spec/codex`.
     let startedAs: String?
 
     package init(
@@ -64,10 +64,13 @@ public struct ProcessRecord: Sendable, Equatable, Identifiable {
       self.workingDirectory = workingDirectory
       self.markers = markers
       name = executablePath.lastComponent.withoutExe
-      let word = arguments.first.flatMap {
-        $0.hasPrefix("/") || !$0.containsBytes(of: " ") ? $0 : nil
+      startedAs = arguments.first.flatMap { [name] word in
+        guard word.containsBytes(of: " ") else { return word.lastComponent.withoutExe }
+        // Of what an interpreter runs, the whole command line may stand in this one word.
+        let isTitle =
+          !word.hasPrefix("/") || CommandGrammar.of(CommandGrammar.family(of: name)) != nil
+        return isTitle ? nil : word.lastComponent.withoutExe
       }
-      startedAs = word?.lastComponent.withoutExe
     }
 
     package static func == (left: Origin, right: Origin) -> Bool {

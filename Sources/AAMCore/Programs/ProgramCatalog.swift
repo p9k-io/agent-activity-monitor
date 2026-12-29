@@ -42,8 +42,8 @@ public struct ProgramCatalog: Sendable {
   /// Helpers that wait for the next command and lose nothing when they end before it, by
   /// `Program.name`. Their own documentation says that the next command starts them again.
   public static let idleHelpers: Set<String> = [
-    "MSBuild node", "VBCSCompiler", "Gradle daemon", "Kotlin daemon", "Bazel server",
-    "turbo daemon", "nx daemon", "adb server", "eslint_d", "git file watcher",
+    "MSBuild node", "VBCSCompiler", "Gradle daemon", "Maven daemon", "Kotlin daemon",
+    "Bazel server", "turbo daemon", "nx daemon", "adb server", "eslint_d", "git file watcher",
   ]
 
   /// Programs that start another one again whenever it has ended, by `Program.name`. Others may do

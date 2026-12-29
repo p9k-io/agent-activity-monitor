@@ -91,15 +91,29 @@ extension ProgramCatalog {
   static let webServers: [Entry] = [
     preview("vite"),
     preview("Next.js", files: ["next", "next-server", "next-build"]),
-    preview("nuxt"), preview("astro"), preview("remix"),
-    preview("docusaurus"),
+    preview("nuxt", files: ["nuxt", "nuxi"]), preview("astro"), preview("remix"),
+    preview("React Router", files: ["react-router", "@react-router/dev"]),
+    preview("docusaurus"), preview("Gatsby", files: ["gatsby", "gatsby-cli"]),
     preview("webpack", files: ["webpack", "webpack-cli", "webpack-dev-server"]),
+    preview("Rspack", files: ["rspack", "@rspack/cli"]),
+    preview("Rsbuild", files: ["rsbuild", "@rsbuild/core"]),
+    preview("Angular CLI", files: ["ng", "@angular/cli"]),
+    preview("Vue CLI", files: ["vue-cli-service", "@vue/cli-service"]),
+    preview("Create React App", files: ["react-scripts", "react-scripts/start"]),
     preview("storybook", "Shows the components of a web project in a browser."),
     preview("metro", "Prepares the code of a mobile app while it is being written."),
-    preview("expo", "Prepares and starts a mobile app while it is being written."),
+    preview("expo", mobileApp),
+    preview("React Native", files: ["react-native", "@react-native-community/cli"], mobileApp),
     preview("wrangler", "Runs and deploys programs for the servers of Cloudflare."),
+    preview("Vercel CLI", files: ["vercel"], "Runs and deploys web projects for Vercel."),
+    preview(
+      "Netlify CLI", files: ["netlify", "netlify-cli"], "Runs and deploys web projects for Netlify."
+    ),
     preview(
       "http-server", "Serves the files of a folder to a browser.",
+      busyWhen: "many files are asked for"),
+    preview(
+      "http.server", "Serves the files of a folder to a browser.",
       busyWhen: "many files are asked for"),
     preview(
       "live-server", "Serves the files of a folder and reloads the page when they change.",
@@ -110,21 +124,28 @@ extension ProgramCatalog {
     Entry(
       "nodemon", isScript: true, "Starts a program again whenever its code changes.",
       lost: "The program it runs ends too."),
+    Entry(
+      "air", "Builds a program written in Go again and restarts it whenever its code changes.",
+      busyWhen: "it builds the program", lost: "The program it runs ends too."),
     watcher("watchexec"), watcher("entr"),
     watcher("chokidar", files: ["chokidar", "chokidar-cli"], isScript: true),
     Entry(
       "fswatch", "Watches files and tells another program which ones changed.",
       busyWhen: "many files change", lost: "That program does not hear of changes any more."),
     application("uvicorn", language: "Python"), application("gunicorn", language: "Python"),
-    application("flask", language: "Python"), application("rails", language: "Ruby"),
+    application("flask", language: "Python"), application("fastapi", language: "Python"),
+    application("streamlit", language: "Python"), application("rails", language: "Ruby"),
     application("puma", language: "Ruby"),
-    Entry(
-      "sidekiq", isScript: true, "Does the background jobs of a Ruby application.",
-      busyWhen: "many jobs are waiting", lost: "Jobs wait until it is started again."),
-    preview("jekyll", "Builds a website from text files, or serves it while it is being written."),
+    worker("sidekiq", language: "Ruby"), worker("celery", language: "Python"),
+    preview("jekyll", website), preview("Hugo", files: ["hugo"], website),
+    preview("MkDocs", files: ["mkdocs"], website),
     webServer("nginx"), webServer("caddy"), webServer("Apache", files: ["httpd"]),
     tunnel("cloudflared"), tunnel("ngrok"),
   ]
+
+  private static let mobileApp = "Prepares and starts a mobile app while it is being written."
+  private static let website =
+    "Builds a website from text files, or serves it while it is being written."
 
   /// It runs until a person stops it. By itself it does not come back, but whoever keeps it running,
   /// a process manager or launchd, starts it again.
@@ -143,6 +164,12 @@ extension ProgramCatalog {
       name, isScript: true, "Runs a web application written in \(language).",
       busyWhen: "the application gets requests",
       lost: "The application stops working until it is started again.")
+  }
+
+  private static func worker(_ name: String, language: String) -> Entry {
+    Entry(
+      name, isScript: true, "Does the background jobs of an application written in \(language).",
+      busyWhen: "many jobs are waiting", lost: "Jobs wait until it is started again.")
   }
 
   /// It waits for files to change, and only a person starts it again.
@@ -199,7 +226,10 @@ extension ProgramCatalog {
   // MARK: Tests
 
   static let tests: [Entry] = [
-    testRunner("vitest"), testRunner("jest", files: ["jest", "jest-cli", "jest-worker"]),
+    testRunner("vitest"), testRunner("jest", files: ["jest", "jest-cli"]),
+    Entry(
+      "jest-worker", isScript: true, "Does a part of the work for jest, Metro or another tool.",
+      busyWhen: "that tool has a lot to do", lost: "That part of the work stops."),
     testRunner("mocha"), testRunner("pytest"), testRunner("rspec"),
     testRunner(
       "Surefire", files: ["org.apache.maven.surefire.booter.ForkedBooter", "surefirebooter"],

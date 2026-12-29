@@ -1,7 +1,7 @@
 /// What a Cleanup rule has to know about programs besides what they are for.
 extension ProgramCatalog {
   /// Those that go on with the next command when what they have started ends, by their family.
-  static let shells: Set<String> = ["sh", "bash", "zsh", "dash", "ksh", "fish"]
+  static let shells: Set<String> = ["sh", "bash", "zsh", "dash", "ksh", "fish", "pwsh"]
 
   /// Those that only wait for a time to pass, by `Program.name`. The second is the one of GNU.
   static let sleepers: Set<String> = ["sleep", "gsleep"]

@@ -68,6 +68,9 @@ struct ProgramsFromNPMTests {
     ("codex", []), ("codex.exe", []),
     // What npm writes over its own command line.
     ("/opt/bin/node", ["npm exec @openai/codex"]),
+    // The last word is what the program works on.
+    ("/opt/bin/ruby", ["/opt/gems/bin/rspec spec/codex"]),
+    ("/opt/bin/python3.14", ["/opt/bin/pytest tests/codex.exe"]),
   ])
   func `nothing else is taken for it`(path: String, arguments: [String]) {
     #expect(!ProcessRecord.make(1, path: path, arguments: arguments).isProgram(named: "codex"))

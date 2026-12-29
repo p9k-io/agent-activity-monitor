@@ -123,7 +123,7 @@ struct ProgramCatalogEntriesTests {
   }
 
   @Test func `a helper that may go when it is idle comes back with the next command`() {
-    #expect(ProgramCatalog.idleHelpers.count == 10)
+    #expect(ProgramCatalog.idleHelpers.count == 11)
     for name in ProgramCatalog.idleHelpers {
       let notes = catalog.developer.filter { $0.name == name }.map(\.note)
       #expect(notes.map(\.comesBack) == [.withNextUse], "\(name)")
@@ -142,9 +142,10 @@ struct ProgramCatalogEntriesTests {
   @Test func `whatever the kinds are told by is explained too`() {
     let known = Set(entries.flatMap(\.files).map { $0.lowercased().filter { !"()".contains($0) } })
     for rule in ProcessClassifier.standard.rules {
-      // `dev` is the name many projects give to a script of their own.
+      // Names that projects give to scripts of their own: of any kind, of Django, of Laravel.
+      let own: Set = ["dev", "serve", "manage", "artisan"]
       let names = rule.programs.union(rule.executables).union(rule.hosted)
-        .union(rule.argumentsRequireProgram).union(rule.jobs.keys).subtracting(["dev"])
+        .union(rule.argumentsRequireProgram).union(rule.jobs.keys).subtracting(own)
       #expect(names.filter { !known.contains($0.lowercased()) } == [], "\(rule.kind)")
     }
   }

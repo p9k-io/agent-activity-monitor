@@ -180,6 +180,11 @@ extension ProcessClassifier {
       $0.arguments = ["daemon"]
       $0.argumentsRequireProgram = ["turbo"]
     },
+    rule(.buildServer) {
+      // Maven is started by the same class, and ends with its build.
+      $0.argumentPrefixes = ["-Dmvnd."]
+      $0.argumentsRequireProgram = ["org.codehaus.plexus.classworlds.launcher.Launcher"]
+    },
     mcpServer,
     rule(.languageServer) {
       $0.programs = [
@@ -190,31 +195,77 @@ extension ProcessClassifier {
     },
     rule(.languageServer) {
       $0.arguments = ["--lsp"]
-      $0.argumentsRequireProgram = ["tsc"]
+      $0.argumentsRequireProgram = ["tsc", "rubocop"]
     },
     rule(.testRunner) {
-      $0.programs = ["vitest", "jest", "mocha", "pytest", "xctest", "playwright"]
+      $0.programs = ["vitest", "jest", "mocha", "pytest", "xctest", "playwright", "rspec"]
+      // What they run the tests in comes with the same package, or says so in its title.
+      $0.jobs = [
+        "vitest": [], "jest": [], "mocha": [], "rspec": [], "playwright": [],
+        "@playwright/test": [],
+      ]
+      $0.hosted = ["org.apache.maven.surefire.booter.ForkedBooter", "surefirebooter"]
     },
+    watching,
+    // It ends by itself. What builds again and again is one of those above.
+    rule(.other) { $0.jobs = ["vite": ["build"]] },
     rule(.devServer) {
-      // `dev` is a script of that name, as in `pnpm dev` or `node scripts/dev.mjs`.
+      // `dev` and `serve` are scripts of that name, as in `pnpm dev` or `node scripts/dev.mjs`.
       $0.programs = [
-        "dev", "vite", "nodemon", "webpack-dev-server", "http-server", "live-server",
-        "browser-sync", "uvicorn", "gunicorn", "metro",
+        "dev", "serve", "vite", "nodemon", "webpack-dev-server", "http-server", "live-server",
+        "browser-sync", "uvicorn", "gunicorn", "puma", "metro",
         // These serve nothing. They wait for files to change and tell or run something then.
         "fswatch", "watchexec", "entr", "chokidar", "chokidar-cli",
       ]
+      $0.executables = ["air"]
+      // They write a title over their command line.
+      $0.jobs = ["next-server": [], "puma": [], "gunicorn": [], "sidekiq": []]
     },
     rule(.devServer) {
       $0.arguments = ["dev", "serve", "preview"]
       $0.argumentsRequireProgram = [
-        "next", "nuxt", "astro", "storybook", "wrangler", "turbo", "remix", "expo", "docusaurus",
-        "rails", "flask",
+        "next", "nuxt", "nuxi", "astro", "storybook", "wrangler", "turbo", "nx", "remix", "expo",
+        "docusaurus",
       ]
     },
-    watching,
+    rule(.devServer) { $0.jobs = serverCommands },
+    // Every project of Django has this script of its own.
+    rule(.devServer) {
+      $0.arguments = ["runserver"]
+      $0.argumentsRequireProgram = ["manage"]
+    },
+    rule(.devServer) {
+      $0.arguments = ["-S"]
+      $0.argumentsRequireProgram = ["php"]
+    },
+    rule(.devServer) {
+      $0.arguments = ["phx.server"]
+      $0.argumentsRequireProgram = ["beam.smp"]
+    },
     // After the rule above, because the same program also compiles, and then it can watch.
     rule(.languageServer) { $0.programs = ["tsgo"] },
   ])
+
+  /// Programs that do other things as well, and what each of them is told when it has to serve
+  /// something and wait.
+  private static let serverCommands: [String: Set<String>] = [
+    "next": ["start"], "remix": ["vite:dev"], "react-router": ["dev"], "@react-router/dev": ["dev"],
+    "docusaurus": ["start"], "gatsby": ["develop", "serve"], "vercel": ["dev"], "netlify": ["dev"],
+    "webpack": ["serve", "server", "s"], "webpack-cli": ["serve", "server", "s"],
+    "rspack": ["serve", "server", "s", "dev", "preview"],
+    "@rspack/cli": ["serve", "server", "s", "dev", "preview"],
+    "rsbuild": ["dev", "preview"], "@rsbuild/core": ["dev", "preview"],
+    "ng": ["serve", "s", "dev"], "@angular/cli": ["serve", "s", "dev"],
+    "vue-cli-service": ["serve"], "@vue/cli-service": ["serve"],
+    // It starts the second one, which is told nothing any more.
+    "react-scripts": ["start"], "react-scripts/start": [],
+    "expo": ["start", "run:ios", "run:android"], "react-native": ["start"],
+    "flask": ["run"], "fastapi": ["dev", "run"], "streamlit": ["run"], "mkdocs": ["serve"],
+    "http.server": [], "celery": ["worker", "beat"],
+    "rails": ["server", "s"], "jekyll": ["serve", "server", "s"], "hugo": ["server", "serve"],
+    // Every project of Laravel has this script of its own.
+    "artisan": ["serve"],
+  ]
 
   static let simulator = rule(.simulator) {
     $0.pathContains = ["/CoreSimulator/"]

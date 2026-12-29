@@ -54,10 +54,13 @@ extension CommandShape {
     let family = CommandGrammar.family(of: name)
     guard CommandGrammar.of(family) != nil else { return nil }
     // Without a title somebody has given the interpreter the path of what it runs for its own.
-    let program = isTitle ? Self.programPath(inTitleOf: process) : path
-    let isCertain = isTitle || !path.containsBytes(of: " ")
-    return Start(
-      family: family, script: isCertain ? program.flatMap(file) : nil, arguments: arguments)
+    if isTitle {
+      let program = Self.programPath(inTitleOf: process)
+      let words = program.map { Self.words(behind: $0, inTitleOf: process) }
+      return Start(family: family, script: program.flatMap(file), arguments: words ?? [])
+    }
+    let isCertain = !path.containsBytes(of: " ")
+    return Start(family: family, script: isCertain ? file(path) : nil, arguments: arguments)
   }
 
   /// Erlang runs Elixir. Its own arguments come first, and behind `-extra` is what Elixir reads.
@@ -127,6 +130,13 @@ extension CommandShape {
     if isProgramFile(path) { return path }
     let mayGoOn = words.dropFirst().prefix { !$0.hasPrefix("-") }.contains(where: isProgramFile)
     return isBelow && !mayGoOn ? path : nil
+  }
+
+  /// What stands behind the path. It only tells whether a word is there, because a value with a
+  /// space in it has become several.
+  static func words(behind path: String, inTitleOf process: ProcessRecord) -> ArraySlice<String> {
+    guard let title = process.arguments.first, title.hasPrefix(path) else { return [] }
+    return title.dropFirst(path.count).split(separator: " ").map(String.init)[...]
   }
 
   /// Whether a file lies right in a folder where programs are kept.

@@ -80,6 +80,12 @@ struct IdleHelperTests {
     ),
     ("/opt/dotnet/dotnet", ["dotnet", "/sdk/VBCSCompiler.dll", "-pipename:x"], "VBCSCompiler"),
     (java, gradleDaemon, "Gradle daemon"),
+    (
+      java,
+      [
+        "java", "-Dmvnd.home=/opt/mvnd", "org.codehaus.plexus.classworlds.launcher.Launcher",
+      ], "Maven daemon"
+    ),
     (java, ["java", "org.jetbrains.kotlin.daemon.KotlinCompileDaemon"], "Kotlin daemon"),
     ("/opt/bazel/bin/java", ["bazel(storefront)", "-server", "-jar", "A.jar"], "Bazel server"),
     ("/opt/bin/turbo", ["turbo", "--skip-infer", "daemon"], "turbo daemon"),

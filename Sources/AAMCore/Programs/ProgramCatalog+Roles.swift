@@ -6,8 +6,8 @@ extension ProgramCatalog {
   /// Shells and package runners, by the interpreter they are. They only hand on what they were told
   /// to run, and end with it.
   static let messengers: Set<String> = [
-    "sh", "bash", "zsh", "dash", "ksh", "fish", "npm", "npx", "pnpm", "pnpx", "yarn", "bunx", "uv",
-    "uvx",
+    "sh", "bash", "zsh", "dash", "ksh", "fish", "pwsh", "npm", "npx", "pnpm", "pnpx", "yarn",
+    "bunx", "uv", "uvx",
   ]
 
   /// They keep terminals open when nobody looks at them, and a person can come back to those at any
