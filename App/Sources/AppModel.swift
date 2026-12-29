@@ -375,7 +375,9 @@ final class AppModel {
     // Until macOS has answered nobody knows whether the person would hear of it.
     let isHeard = canNotify.map { settings.overloadAlertEnabled && $0 }
     let known = alerts.overloads
-    if let overload = alerts.due(sample.overload, now: sample.takenAt, isOn: isHeard) {
+    // The detector dates memory pressure to the machine reading, just after the process snapshot.
+    let measuredAt = sample.machine?.takenAt ?? sample.takenAt
+    if let overload = alerts.due(sample.overload, now: measuredAt, isOn: isHeard) {
       mac.notifier.post(
         LoadAlerts.text(for: overload), title: LoadAlerts.title(for: overload), id: "overload",
         opening: .overview)

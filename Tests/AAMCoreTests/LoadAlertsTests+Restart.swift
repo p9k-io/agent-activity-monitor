@@ -102,6 +102,32 @@ extension LoadAlertsTests {
 
   // MARK: The same overload
 
+  @Test(arguments: [1.0, 4.0])
+  func `memory pressure after a normal reading is new even when the next look takes longer`(
+    delay: Double
+  ) {
+    var alerts = LoadAlerts(after: .seconds(900))
+    alerts.goOn(
+      with: OverloadMemory(toldAt: epoch + 70, known: epoch + 10),
+      lastSeen: SeenOverload(beganAt: epoch + 10, seenAt: epoch + 2000))
+    let start = epoch + 2005
+    _ = alerts.due(nil, now: start)
+    _ = alerts.due(nil, now: start + delay)
+    let began = start + delay + 10
+    for seconds in stride(from: 0, to: 60, by: 10) {
+      _ = alerts.due(nil, now: began + Double(seconds))
+    }
+    let overload = Overload(firstCause: .memory, beganAt: began, heaviest: [])
+    #expect(alerts.due(overload, now: began + 60) == overload)
+  }
+
+  @Test func `only the first look after a known overload ends changes what has to be saved`() {
+    var run = overloadedRun()
+    run.look(until: 2600, cpu: 10)
+    #expect(run.changes == 2)
+    #expect(run.alerts.overloads == OverloadMemory(toldAt: epoch + 70))
+  }
+
   @Test(arguments: [(0.0, true), (119, true), (120, true), (121, false), (3600, false)])
   func `an overload that goes on is told about once when at most two minutes were missed`(
     gap: Double, isSame: Bool

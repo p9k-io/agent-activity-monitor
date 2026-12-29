@@ -6,13 +6,15 @@ import Foundation
 /// The file holds identifiers, paths and times. It never holds command lines, environment
 /// values or anything a Session said.
 public final class Store: @unchecked Sendable {
-  /// Guards the database and `known`: one sequence of statements at a time, whoever calls.
+  /// Guards the database and pending state: one sequence of statements at a time, whoever calls.
   private let lock = NSLock()
   private let database: Database
   /// Reports are read beside everything else.
   private let reports: ReportConnection
   /// What was saved or loaded here last. Nil until then. Use it only inside `locked`.
   var known: Memory?
+  /// The latest decision refused by the store. Use it only inside `locked`.
+  var pendingOverloads: OverloadMemory?
 
   /// The version of the tables this code reads and writes.
   public static let schemaVersion = StoreSchema.version

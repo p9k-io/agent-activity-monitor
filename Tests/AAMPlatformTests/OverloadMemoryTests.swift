@@ -100,6 +100,69 @@ struct OverloadMemoryTests {
     #expect(second == [2265])
   }
 
+  @Test func `an observed end survives a quick restart and keeps the time of the alert`()
+    async throws
+  {
+    let store = try Store(url: url)
+    let first = await run(from: 0, to: 1960, store: store) { $0 < 1900 }
+    #expect(first == [80])
+    let next = try Store(url: url)
+    #expect(try next.overloadMemory() == OverloadMemory(toldAt: at(80)))
+    #expect(await run(from: 1965, to: 2105, store: next) == [2045])
+  }
+
+  @Test(arguments: [true, false])
+  func `a decision refused once reaches the next run with the next history write`(isOn: Bool)
+    async throws
+  {
+    let store = try Store(url: url)
+    try store.locked { try $0.execute("PRAGMA busy_timeout = 0") }
+    let blocker = try Database(url: url)
+    let sampler = Self.sampler(at: [0, 20, 40, 60, 80, 100, 120], store: store) { _ in true }
+    var alerts = LoadAlerts(after: .seconds(900))
+    for _ in 0..<5 {
+      let sample = await sampler.tick()
+      _ = alerts.due(sample.overload, now: sample.takenAt, isOn: isOn)
+    }
+    let expected = OverloadMemory(toldAt: isOn ? at(80) : nil, known: at(20))
+    #expect(alerts.overloads == expected)
+    try blocker.execute("BEGIN IMMEDIATE")
+    #expect(throws: StoreError.self) { try store.save(alerts.overloads) }
+    try blocker.execute("ROLLBACK")
+    _ = await sampler.tick()
+    let next = try Store(url: url)
+    #expect(try next.overloadMemory() == expected)
+    let counter = try WriteCounter(url)
+    _ = await sampler.tick()
+    #expect(try counter.take()["meta"] == 1)
+    #expect(await run(from: 125, to: 2105, store: next).isEmpty)
+  }
+
+  @Test func `a refused decision cannot replace a later end or write again on quiet looks`()
+    async throws
+  {
+    let store = try Store(url: url)
+    let db = try Database(url: url)
+    try db.execute(
+      """
+      CREATE TABLE decisions (value TEXT);
+      CREATE TRIGGER count_decisions AFTER INSERT ON meta WHEN NEW.key = 'overload_memory'
+      BEGIN INSERT INTO decisions VALUES (NEW.value); END;
+      CREATE TRIGGER count_changes AFTER UPDATE ON meta WHEN NEW.key = 'overload_memory'
+      BEGIN INSERT INTO decisions VALUES (NEW.value); END;
+      """)
+    try store.locked { try $0.execute("PRAGMA query_only = 1") }
+    #expect(throws: StoreError.self) {
+      try store.save(OverloadMemory(toldAt: at(80), known: at(20)))
+    }
+    try store.locked { try $0.execute("PRAGMA query_only = 0") }
+    let ended = OverloadMemory(toldAt: at(80))
+    try store.save(ended)
+    _ = await run(from: 180, to: 480, store: store) { _ in false }
+    #expect(try Store(url: url).overloadMemory() == ended)
+    #expect(try db.rows("SELECT value FROM decisions") { $0.text(0) }.count == 1)
+  }
+
   // MARK: The half hour
 
   /// The first one was over long before the app was started again.

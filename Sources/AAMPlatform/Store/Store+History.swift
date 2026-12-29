@@ -24,6 +24,8 @@ extension Store {
         }
         if let overload { try note(overload, in: database) }
       }
+      // The store is writable again. A refusal here must not undo the minutes just saved.
+      try? savePendingOverloads(in: database)
     }
   }
 

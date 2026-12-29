@@ -18,7 +18,17 @@ extension Store {
   }
 
   public func save(_ memory: OverloadMemory) throws {
-    try locked { try setMeta(Self.memoryKey, .json(memory), in: $0) }
+    try locked { database in
+      pendingOverloads = memory
+      try savePendingOverloads(in: database)
+    }
+  }
+
+  /// A later decision replaces a refused one, including the time of the last alert.
+  func savePendingOverloads(in database: Database) throws {
+    guard let pendingOverloads else { return }
+    try setMeta(Self.memoryKey, .json(pendingOverloads), in: database)
+    self.pendingOverloads = nil
   }
 
   /// Notes an overload that lasts. It is there again at every look, so whoever writes something

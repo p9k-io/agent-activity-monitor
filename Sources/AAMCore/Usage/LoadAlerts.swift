@@ -85,7 +85,13 @@ public struct LoadAlerts: Sendable {
   /// it another beginning, and by that it is known from then on.
   private mutating func recognize(_ overload: Overload?, now: Date) {
     if interrupted?.look(at: now) == false { interrupted = nil }
-    guard let overload, let before = interrupted else { return }
+    guard let overload else {
+      // While a new run is still measuring its first minute, absence is not an observed end.
+      // Once it is, keep the half hour but let the next run recognize a new overload.
+      if interrupted == nil { overloads.known = nil }
+      return
+    }
+    guard let before = interrupted else { return }
     if before.goesOn(as: overload) { overloads.known = overload.beganAt }
     interrupted = nil
   }
@@ -143,6 +149,7 @@ public struct SeenOverload: Sendable, Equatable, Codable {
 /// it, and cannot know that it is older than their own first look.
 private struct InterruptedOverload {
   private var firstLook: Date?
+  private var firstReading: Date?
   private var lastLook: Date
   /// Between two looks of this run.
   private var longestPause: TimeInterval = 0
@@ -154,17 +161,23 @@ private struct InterruptedOverload {
   mutating func look(at now: Date) -> Bool {
     let pause = now.timeIntervalSince(lastLook)
     guard (0...OverloadDetector.longestGap.seconds).contains(pause) else { return false }
-    if firstLook == nil { firstLook = now } else { longestPause = max(longestPause, pause) }
+    if firstLook == nil {
+      firstLook = now
+    } else {
+      if firstReading == nil { firstReading = now }
+      longestPause = max(longestPause, pause)
+    }
     lastLook = now
     return true
   }
 
   /// Whether another one has been there since the first look, as far as anybody can tell.
   ///
-  /// The first look has nothing to compare with, so it takes a second one to know how busy the Mac
-  /// is. And the minute an overload is found by begins up to a pause after that.
+  /// Memory pressure is dated to the reading that found it. Only the CPU average can start
+  /// between looks, up to a pause after the first reading.
   func goesOn(as overload: Overload) -> Bool {
     guard let firstLook else { return false }
+    if overload.firstCause == .memory { return overload.beganAt <= (firstReading ?? firstLook) }
     return overload.beganAt.timeIntervalSince(firstLook) < 2 * longestPause
   }
 }
