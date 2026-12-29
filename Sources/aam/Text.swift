@@ -91,7 +91,7 @@ extension ProcessesReport {
     }
     if let unattributed {
       lines.append("unattributed")
-      let rows = unattributed.map { ["    \($0.pid)", $0.name, memory($0.memoryBytes)] }
+      let rows = unattributed.map { ["    \($0.pid)", $0.program, memory($0.memoryBytes)] }
       lines.append(columns(["    PID", "NAME", "MEMORY"], rows))
     } else {
       lines.append("\(unattributedCount) processes belong to no Session (--all lists them)")
@@ -108,14 +108,14 @@ extension ProcessesReport {
 }
 
 extension ProcessRow {
-  /// Its name with what a person has to know about it.
+  /// What a person calls it, with what they have to know about it.
   fileprivate var label: String {
     let notes = [
       (isZombie, "zombie"), (isOrphan == true, "left behind"),
       (isOwnerUnknown == true, "Session unknown"),
     ]
     .filter(\.0).map(\.1)
-    return notes.isEmpty ? name : "\(name) (\(notes.joined(separator: ", ")))"
+    return notes.isEmpty ? program : "\(program) (\(notes.joined(separator: ", ")))"
   }
 }
 

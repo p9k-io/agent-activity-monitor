@@ -293,6 +293,12 @@ struct ProposalOfMachineTests {
     }
   }
 
+  @Test func `a machine goes by its tool among what ends`() throws {
+    #expect(
+      try proposal(Self.colima, ending: 210).ending.map(\.name)
+        == ["Lima", "Colima · virtual machine"])
+  }
+
   @Test func `without a command the dialog promises none`() throws {
     let proposal = try proposal(Self.lima(command: nil))
 

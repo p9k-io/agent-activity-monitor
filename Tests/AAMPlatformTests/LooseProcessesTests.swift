@@ -48,8 +48,8 @@ struct LooseProcessesTests {
   }
 
   static let keysOfProcess = [
-    "evidence", "executablePath", "memoryBytes", "name", "parentPID", "pid", "residentBytes",
-    "startedAt",
+    "evidence", "executablePath", "memoryBytes", "name", "parentPID", "pid", "program",
+    "residentBytes", "startedAt",
   ]
 
   @Test func `they are listed with their Project, and with why they are in no Session`() throws {

@@ -216,16 +216,18 @@ private struct ProcessRows: View {
   let processes: [AttributedProcess]
 
   var body: some View {
+    let names = ProcessNames(inducedLoad: model.sample?.facts.inducedLoad ?? [])
     ForEach(processes) { attributed in
       let process = attributed.process
+      let name = names.program(of: process).label
       HStack(spacing: 10) {
         Text(String(process.pid))
           .monospacedDigit()
           .foregroundStyle(.secondary)
           .frame(width: 60, alignment: .trailing)
-        Text(process.isZombie ? "\(process.name) (zombie)" : process.name)
+        Text(verbatim: process.isZombie ? "\(name) (zombie)" : name)
           .lineLimit(1)
-          .help(process.name)
+          .help(name)
           .frame(maxWidth: .infinity, alignment: .leading)
         Text(attributed.kind.label)
           .font(.caption)

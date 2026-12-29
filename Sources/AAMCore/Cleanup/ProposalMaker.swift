@@ -391,7 +391,8 @@ struct ProposalMaker {
     let ending = plan.ending.map { process in
       let place = look.place(of: process)
       return CleanupProposal.Target(
-        process: process, kind: place?.attributed.kind, session: place?.session)
+        process: process, program: look.names.program(of: process), kind: place?.attributed.kind,
+        session: place?.session)
     }
     let signalled = Set(plan.targets.map(\.key))
     let command = command(for: plan)

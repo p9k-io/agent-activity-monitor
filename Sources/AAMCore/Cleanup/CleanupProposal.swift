@@ -15,6 +15,7 @@ public struct CleanupProposal: Sendable, Equatable, Identifiable {
   /// One process the Cleanup would end, with where it belongs.
   public struct Target: Sendable, Equatable, Identifiable {
     public let process: ProcessRecord
+    public let program: Program
     /// Nil for a process that belongs to no Project.
     public let kind: ProcessKind?
     /// The Session the process is attributed to.
@@ -22,11 +23,12 @@ public struct CleanupProposal: Sendable, Equatable, Identifiable {
 
     public var id: ProcessRecord.Key { process.key }
 
-    /// What to call the process. The root of a Session is called by its Harness, because its
-    /// file may be named after nothing but a version.
+    /// What to call the process: `vite`, `OpenCode · server`. The window of a Session goes by its
+    /// Harness, also when its file is called something nobody knows.
     public var name: String {
-      if kind == .harness, let session { return session.id.harness.label }
-      return process.name
+      guard kind == .harness, let harness = session?.id.harness.label, program.name != harness
+      else { return program.label }
+      return harness
     }
   }
 

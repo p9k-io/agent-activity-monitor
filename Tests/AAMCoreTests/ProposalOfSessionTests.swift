@@ -63,6 +63,23 @@ struct ProposalOfSessionTests {
     #expect(proposal.cautions.isEmpty)
   }
 
+  @Test func `what ends goes by the names a person knows, and not by those of its files`() throws {
+    // The file of the dev server is `node`.
+    #expect(
+      try proposal(Self.session()).ending.map(\.name) == ["worker", "Claude Code", "dev.mjs"])
+    #expect(
+      try proposal(Self.connected(ownServer: true)).ending.map(\.name)
+        == ["OpenCode", "gopls", "OpenCode · server"])
+  }
+
+  @Test func `a window goes by its Harness when nobody knows the name of its file`() throws {
+    let scene = Self.session().with {
+      $0.processes[2] = .make(100, parent: 90, path: "/opt/example/.wrapped", terminal: true)
+    }
+
+    #expect(try proposal(scene).ending.map(\.name) == ["worker", "Claude Code", "dev.mjs"])
+  }
+
   // MARK: Windows on a shared service
 
   @Test func `of a Session in the shared service only the window ends`() throws {

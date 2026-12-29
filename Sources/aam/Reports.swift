@@ -52,7 +52,10 @@ struct SessionRow: Encodable {
 struct ProcessRow: Encodable {
   let pid: Int32
   let parentPID: Int32
+  /// That of its file, which often says no more than what runs it: `node`.
   let name: String
+  /// What a person calls it: `vite`, `OpenCode · server`.
+  let program: String
   let executablePath: String
   let evidence: String?
   let memoryBytes: UInt64
@@ -69,6 +72,7 @@ struct ProcessRow: Encodable {
     pid = process.pid
     parentPID = process.parentPID
     name = process.name
+    program = ProgramCatalog.standard.program(of: process).label
     executablePath = process.executablePath
     self.evidence = evidence?.rawValue
     memoryBytes = process.memoryBytes

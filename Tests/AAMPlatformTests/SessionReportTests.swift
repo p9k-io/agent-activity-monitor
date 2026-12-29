@@ -88,6 +88,42 @@ struct SessionReportTests {
       Set(sessions?.compactMap { pids($0["processes"]) } ?? []) == [[10, 30, 31], [41], [60]])
   }
 
+  @Test func `a process goes by the name a person knows, and its file is told as before`() throws {
+    let report = try json(ProcessesReport(reading, includeUnattributed: true))
+    let mine = try json(
+      MineReport(takenAt: epoch, group: try #require(reading.inventory.session(owning: 31))))
+
+    func told(_ key: String, of rows: JSONValue?) -> [String?]? {
+      rows?.array?.map { $0[key]?.string }
+    }
+    let engine = report["engines"]?.array?.first?["processes"]
+    #expect(told("program", of: engine) == ["OpenCode · server", "opencode-pty", "tool.mjs"])
+    #expect(told("name", of: engine) == ["opencode", "opencode-pty", "node"])
+    #expect(told("program", of: mine["processes"]) == ["OpenCode", "zsh", "tool.mjs"])
+    #expect(told("name", of: mine["processes"]) == ["opencode", "zsh", "node"])
+    #expect(told("program", of: report["unattributed"]) == ["node"])
+  }
+
+  @Test func `a person reads the names they know in every list of processes`() throws {
+    /// What each process is called in the tables of a text. The memory stands behind the name.
+    func names(in text: String) -> [Int32: String] {
+      let rows = text.split(separator: "\n").map { $0.split(separator: /\s{2,}/).map(String.init) }
+      return rows.reduce(into: [:]) { names, row in
+        if let pid = row.first.flatMap({ Int32($0) }) { names[pid] = row.dropLast().last }
+      }
+    }
+    let group = try #require(reading.inventory.session(owning: 31))
+
+    #expect(
+      names(in: ProcessesReport(reading, includeUnattributed: true).text) == [
+        10: "OpenCode", 30: "zsh", 31: "tool.mjs", 41: "tool.mjs", 60: "Claude Code",
+        20: "OpenCode · server", 21: "opencode-pty", 51: "tool.mjs", 70: "node",
+      ])
+    #expect(
+      names(in: MineReport(takenAt: epoch, group: group).text(now: epoch))
+        == [10: "OpenCode", 30: "zsh", 31: "tool.mjs"])
+  }
+
   @Test func `a person reads what an engine runs as well`() {
     let text = ProcessesReport(reading, includeUnattributed: false).text
 
