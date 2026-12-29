@@ -66,13 +66,14 @@ fi
 
 # What can open a connection: what the system offers for it by name, a plain socket, which cannot be
 # made without its type, a tool that does it, and anything that reads from an address, which has to
-# be made from text first. One place makes such addresses, for the browser and for System Settings.
-# A comment may name them all: this app tells what others use the network for.
-offers='(^|[^[:alnum:]_])(URLSession|NSURLConnection|URLRequest|URLDownload|NW[A-Z][A-Za-z]+|NetService|CFSocket|CFHTTP[A-Z]|CFNetwork|CFStreamCreatePair|CFReadStreamCreateFor|getStreamsToHost|getaddrinfo|gethostby|WKWebView|WebView|AsyncImage|MCSession)'
+# be made from text first, maybe with the text on a line of its own. Two lines do that: one opens a
+# page of System Settings, the other takes the address of a server apart. A comment may name them
+# all: this app tells what others use the network for.
+offers='(^|[^[:alnum:]_])(URLSession|NSURLConnection|URLRequest|URLDownload|NW[A-Z][A-Za-z]+|NetService|CFSocket|CFHTTP[A-Z]|CFNetwork|CFStreamCreatePair|CFReadStreamCreateFor|getStreamsToHost|getaddrinfo|gethostby|res_n?query|CFHost|DNSService|SCNetwork|WKWebView|WebView|AsyncImage|MCSession)|[aA]llowNetworkAccess'
 modules='import[[:space:]]+((struct|class|enum|protocol|func|var|let|typealias)[[:space:]]+)?(Network|CFNetwork|NetworkExtension|WebKit|MultipeerConnectivity)([^[:alnum:]_]|$)'
 sockets='(^|[^[:alnum:]_])SOCK_(STREAM|DGRAM|RAW)'
 tools='"/usr/bin/(curl|nscurl|nc|ssh|scp|sftp|rsync)"'
-addresses='(^|[^[:alnum:]_])(NS)?URL(Components)?\((string|dataRepresentation):'
+addresses='(^|[^[:alnum:]_])(NS)?URL(Components|\((string|dataRepresentation):|\([^()]*, strategy:)|^[[:space:]]*(string|dataRepresentation):'
 elsewhere='^App/Sources/Elsewhere\.swift:[0-9]+:[[:space:]]*if let address = URL\(string: page \+ app\) \{ NSWorkspace\.shared\.open\(address\) \}$'
 host='^Sources/AAMPlatform/Harnesses/OpenCodeCommand\.swift:[0-9]+:[[:space:]]*let host = URLComponents\(string: address\)\?\.host\?'
 network=$(
