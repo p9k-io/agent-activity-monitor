@@ -119,11 +119,9 @@ private struct SessionRow: View {
       Button("Show in \(place.host)") { model.show(place) }
         .accessibilityIdentifier("session.show")
     }
-    Button(action: end) {
-      Text("End Session…")
-      if let reason = session.cannotEndReason { Text(reason) }
-    }
-    .disabled(session.cannotEndReason != nil)
+    ChoiceItem(
+      choice: CleanupChoices.Choice("End Session…", obstacle: session.cannotEndReason), action: end
+    )
     .accessibilityIdentifier("session.menu.end")
     if let command = session.resumeCommand {
       Button("Copy Resume Command") { Pasteboard.copy(command) }
