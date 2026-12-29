@@ -19,6 +19,8 @@ struct CleanupSheetLayout<Head: View, Middle: View, Foot: View>: View {
   @ViewBuilder let foot: Foot
 
   @State private var mostHeight = DialogWindow.mostHeight
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @State private var didFlash = false
   /// Whether some of the middle is out of sight above.
   @State private var isScrolled = false
 
@@ -59,8 +61,13 @@ struct CleanupSheetLayout<Head: View, Middle: View, Foot: View>: View {
         .padding(.bottom, CleanupSpacing.parts)
     }
     .scrollBounceBehavior(.basedOnSize)
-    // Nothing else says that there is more to see.
-    .scrollIndicatorsFlash(onAppear: true)
+    // On appearance the sheet can still be measuring its contents.
+    .scrollIndicatorsFlash(trigger: didFlash)
+    .onScrollGeometryChange(for: Bool.self) {
+      $0.containerSize.height > 0 && $0.contentSize.height > $0.containerSize.height
+    } action: { _, overflows in
+      if overflows && !reduceMotion { didFlash = true }
+    }
     .onScrollGeometryChange(for: Bool.self) {
       $0.contentOffset.y + $0.contentInsets.top > 0.5
     } action: {
