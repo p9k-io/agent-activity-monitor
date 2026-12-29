@@ -377,7 +377,9 @@ final class AppModel {
     let known = alerts.overloads
     // The detector dates memory pressure to the machine reading, just after the process snapshot.
     let measuredAt = sample.machine?.takenAt ?? sample.takenAt
-    if let overload = alerts.due(sample.overload, now: measuredAt, isOn: isHeard) {
+    if let overload = alerts.due(
+      sample.overload, now: measuredAt, reading: sample.machine, isOn: isHeard)
+    {
       mac.notifier.post(
         LoadAlerts.text(for: overload), title: LoadAlerts.title(for: overload), id: "overload",
         opening: .overview)

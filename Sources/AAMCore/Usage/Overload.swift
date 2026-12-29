@@ -82,6 +82,19 @@ public struct OverloadDetector: Sendable {
 
   public init() {}
 
+  /// While a new run is still finding its first overload, follow one already known to the
+  /// previous run. A calm first measurement rules it out. After that the same minute of CPU
+  /// and normal memory as in the running detector ends it, even if the cause has changed.
+  mutating func continuesOverload(with load: MachineLoad) -> Bool {
+    guard load.awake <= Self.longestGap else { return false }
+    if looks.isEmpty && load.memory.pressure == .normal && load.cpuPercent < Self.calm {
+      return false
+    }
+    remember(load, [])
+    guard let memory else { return false }
+    return memory.isShort || memory.lasted < Self.minute || averageCPU >= Self.calm
+  }
+
   /// Takes in one look.
   ///
   /// - Parameters:

@@ -30,25 +30,27 @@ private struct Run {
 
   /// Looks until a moment has come.
   mutating func look(
-    until end: Double, every pause: Double = 10, cpu: Double = 100, isOn: Bool? = true
+    until end: Double, every pause: Double = 10, cpu: Double = 100,
+    pressure: MemoryPressure = .normal, asleep: Double = 0, isOn: Bool? = true
   ) {
     while now + pause <= end {
       now += pause
-      detector.update(
-        MachineLoad(
-          takenAt: epoch.addingTimeInterval(now), startedAt: epoch, awake: .seconds(pause),
-          cores: 4, cpuPercent: cpu,
-          memory: MachineMemory(physical: 16, used: 8, swapUsed: 0, freed: nil, pressure: .normal),
-          readPerSecond: 0, writtenPerSecond: 0),
-        programs: [])
-      tell(isOn: isOn)
+      let reading = MachineLoad(
+        takenAt: epoch.addingTimeInterval(now), startedAt: epoch, awake: .seconds(pause - asleep),
+        cores: 4, cpuPercent: cpu,
+        memory: MachineMemory(physical: 16, used: 8, swapUsed: 0, freed: nil, pressure: pressure),
+        readPerSecond: 0, writtenPerSecond: 0)
+      detector.update(reading, programs: [])
+      tell(isOn: isOn, reading: reading)
     }
   }
 
-  private mutating func tell(isOn: Bool?) {
+  private mutating func tell(isOn: Bool?, reading: MachineLoad? = nil) {
     let kept = alerts.overloads
     let date = epoch.addingTimeInterval(now)
-    if alerts.due(detector.current, now: date, isOn: isOn) != nil { told.append(now) }
+    if alerts.due(detector.current, now: date, reading: reading, isOn: isOn) != nil {
+      told.append(now)
+    }
     if alerts.overloads != kept { changes += 1 }
     if let overload = detector.current {
       lastSeen = SeenOverload(beganAt: overload.beganAt, seenAt: date)
@@ -112,7 +114,11 @@ extension LoadAlertsTests {
       lastSeen: SeenOverload(beganAt: epoch + 10, seenAt: epoch + 2000))
     let start = epoch + 2005
     _ = alerts.due(nil, now: start)
-    _ = alerts.due(nil, now: start + delay)
+    let normal = MachineLoad(
+      takenAt: start + delay, startedAt: epoch, awake: .seconds(delay), cores: 4, cpuPercent: 10,
+      memory: MachineMemory(physical: 16, used: 8, swapUsed: 0, freed: nil, pressure: .normal),
+      readPerSecond: 0, writtenPerSecond: 0)
+    _ = alerts.due(nil, now: start + delay, reading: normal)
     let began = start + delay + 10
     for seconds in stride(from: 0, to: 60, by: 10) {
       _ = alerts.due(nil, now: began + Double(seconds))
@@ -164,12 +170,76 @@ extension LoadAlertsTests {
     #expect(second.told == [2065 + calm])
   }
 
+  @Test(arguments: [1.0, 4, 10])
+  func `a calm first measurement separates two CPU overloads even after a short look`(
+    calm: Double
+  ) {
+    var second = Run(from: 2005, after: overloadedRun())
+    second.look(until: 2005 + calm, every: calm, cpu: 10)
+    second.look(until: 2120)
+    #expect(second.told == [2065 + calm])
+  }
+
   @Test func `so is one that was found after nobody had looked for more than two minutes`() {
     var second = Run(from: 2005, after: overloadedRun())
     second.look(until: 2126, every: 121)
     second.look(until: 8000)
 
     #expect(second.told == [2186])
+  }
+
+  @Test(arguments: [(120.0, true), (121, false)])
+  func `sleep counts towards the gap but not the measured minute`(pause: Double, same: Bool) {
+    var second = Run(from: 2005, after: overloadedRun())
+    second.look(until: 2006, every: 1)
+    second.look(until: 2006 + pause, every: pause, asleep: pause - 10)
+    second.look(until: 2106 + pause)
+    #expect(second.beganAt != nil)
+    #expect(second.told == (same ? [] : [2066 + pause]))
+  }
+
+  @Test func `looks without measurements cannot bridge a gap of more than two minutes`() {
+    var alerts = LoadAlerts(after: .seconds(900))
+    alerts.goOn(
+      with: OverloadMemory(toldAt: epoch + 70, known: epoch + 10),
+      lastSeen: SeenOverload(beganAt: epoch + 10, seenAt: epoch + 2000))
+    for time in [2005.0, 2045, 2085, 2125] {
+      _ = alerts.due(nil, now: epoch + time, reading: nil)
+      #expect(alerts.overloads.known == epoch + 10)
+    }
+    _ = alerts.due(nil, now: epoch + 2126, reading: nil)
+    #expect(alerts.overloads == OverloadMemory(toldAt: epoch + 70))
+  }
+
+  @Test func `a brief drop after a busy start does not split a CPU overload`() {
+    var second = Run(from: 2005, after: overloadedRun())
+    second.look(until: 2065)
+    second.look(until: 2075, cpu: 0)
+    second.look(until: 2165)
+    #expect(second.beganAt != nil)
+    #expect(second.told.isEmpty)
+  }
+
+  @Test(arguments: [true, false])
+  func `the same overload can change cause while the detector is starting`(cpuFirst: Bool) {
+    var second = Run(from: 2005, after: overloadedRun())
+    second.look(until: 2025, cpu: cpuFirst ? 95 : 10, pressure: cpuFirst ? .normal : .warning)
+    second.look(until: 2145, cpu: cpuFirst ? 10 : 95, pressure: cpuFirst ? .warning : .normal)
+    #expect(second.beganAt != nil)
+    #expect(second.told.isEmpty)
+  }
+
+  @Test(arguments: [(75.0, true), (74, false)])
+  func `the measured minute decides whether a drop in CPU ended the overload`(
+    average: Double, same: Bool
+  ) {
+    var second = Run(from: 2005, after: overloadedRun())
+    second.look(until: 2015)
+    second.look(until: 2045, cpu: 100)
+    second.look(until: 2075, cpu: 2 * average - 100)
+    second.look(until: 2175)
+    #expect(second.beganAt != nil)
+    #expect(second.told == (same ? [] : [2125]))
   }
 
   @Test func `it stays known, however often the app is started again`() throws {

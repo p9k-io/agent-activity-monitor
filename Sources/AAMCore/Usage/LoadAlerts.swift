@@ -64,11 +64,14 @@ public struct LoadAlerts: Sendable {
   /// not within half an hour of the one before. One that is still there after that is returned
   /// then. Ask at every look, also when there is none.
   ///
+  /// - Parameter reading: The measurement used by the detector, absent when counters are missing.
   /// - Parameter isOn: Whether a person would be told. One that they were not told about is not
   ///   returned later, and keeps no other one quiet. Nil when nobody knows yet: then nothing is
   ///   decided.
-  public mutating func due(_ overload: Overload?, now: Date, isOn: Bool? = true) -> Overload? {
-    recognize(overload, now: now)
+  public mutating func due(
+    _ overload: Overload?, now: Date, reading: MachineLoad? = nil, isOn: Bool? = true
+  ) -> Overload? {
+    recognize(overload, now: now, reading: reading)
     guard let isOn, let overload, overload.beganAt != overloads.known else { return nil }
     guard isOn else {
       overloads.known = overload.beganAt
@@ -83,16 +86,16 @@ public struct LoadAlerts: Sendable {
 
   /// Finds out whether an overload is the one from before the app was started again. This run gives
   /// it another beginning, and by that it is known from then on.
-  private mutating func recognize(_ overload: Overload?, now: Date) {
-    if interrupted?.look(at: now) == false { interrupted = nil }
+  private mutating func recognize(_ overload: Overload?, now: Date, reading: MachineLoad?) {
+    if interrupted?.look(at: now, reading: reading) == false { interrupted = nil }
     guard let overload else {
       // While a new run is still measuring its first minute, absence is not an observed end.
       // Once it is, keep the half hour but let the next run recognize a new overload.
       if interrupted == nil { overloads.known = nil }
       return
     }
-    guard let before = interrupted else { return }
-    if before.goesOn(as: overload) { overloads.known = overload.beganAt }
+    guard interrupted != nil else { return }
+    overloads.known = overload.beganAt
     interrupted = nil
   }
 
@@ -148,36 +151,20 @@ public struct SeenOverload: Sendable, Equatable, Codable {
 /// An overload that lasted when the app stopped looking. Whoever looks next takes a minute to find
 /// it, and cannot know that it is older than their own first look.
 private struct InterruptedOverload {
-  private var firstLook: Date?
-  private var firstReading: Date?
-  private var lastLook: Date
-  /// Between two looks of this run.
-  private var longestPause: TimeInterval = 0
+  private var last: Date
+  private var started = false
+  private var detector = OverloadDetector()
 
-  init(seenAt: Date) { lastLook = seenAt }
+  init(seenAt: Date) { last = seenAt }
 
-  /// Follows the looks of this run. False when nobody can tell any more whether it went on in
-  /// between.
-  mutating func look(at now: Date) -> Bool {
-    let pause = now.timeIntervalSince(lastLook)
-    guard (0...OverloadDetector.longestGap.seconds).contains(pause) else { return false }
-    if firstLook == nil {
-      firstLook = now
-    } else {
-      if firstReading == nil { firstReading = now }
-      longestPause = max(longestPause, pause)
-    }
-    lastLook = now
-    return true
-  }
-
-  /// Whether another one has been there since the first look, as far as anybody can tell.
-  ///
-  /// Memory pressure is dated to the reading that found it. Only the CPU average can start
-  /// between looks, up to a pause after the first reading.
-  func goesOn(as overload: Overload) -> Bool {
-    guard let firstLook else { return false }
-    if overload.firstCause == .memory { return overload.beganAt <= (firstReading ?? firstLook) }
-    return overload.beganAt.timeIntervalSince(firstLook) < 2 * longestPause
+  /// The first look starts the clock. Missing counters cannot keep extending the gap.
+  mutating func look(at now: Date, reading: MachineLoad?) -> Bool {
+    let time = reading?.takenAt ?? now
+    guard (0...OverloadDetector.longestGap.seconds).contains(time.timeIntervalSince(last))
+    else { return false }
+    if !started || reading != nil { last = time }
+    started = true
+    guard let reading else { return true }
+    return detector.continuesOverload(with: reading)
   }
 }

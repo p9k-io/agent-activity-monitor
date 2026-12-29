@@ -41,7 +41,11 @@ struct OverloadMemoryTests {
     for time in times {
       let sample = await sampler.tick()
       let known = alerts.overloads
-      if alerts.due(sample.overload, now: sample.takenAt, isOn: isOn) != nil { told.append(time) }
+      if alerts.due(sample.overload, now: sample.takenAt, reading: sample.machine, isOn: isOn)
+        != nil
+      {
+        told.append(time)
+      }
       if alerts.overloads != known { try? store?.save(alerts.overloads) }
     }
     return told
@@ -71,6 +75,35 @@ struct OverloadMemoryTests {
   }
 
   // MARK: One overload
+
+  @Test(arguments: [MemoryPressure.warning, .critical])
+  func `missing counters before the first measurement do not end an overload`(
+    pressure: MemoryPressure
+  ) async throws {
+    let store = try Store(url: url)
+    _ = await run(from: 0, to: 1900, store: store)
+    let times = [1905.0, 1906, 1909, 1916, 1927, 1954, 1976, 1990]
+    let source = ScriptedSource(times.map { Snapshot(takenAt: at($0), processes: []) })
+    let readings: [MachineCounters?] = times.map { time in
+      if time == 1906 || time == 1909 { return nil }
+      let counters = SamplerLoadTests.counters(after: time, pressure: pressure)
+      return MachineCounters(
+        takenAt: at(time + 0.125), startedAt: counters.startedAt, awake: counters.awake,
+        cores: 4, busyTicks: UInt64(time * 40), totalTicks: counters.totalTicks,
+        disk: counters.disk, memory: counters.memory)
+    }
+    let sampler = Sampler(
+      source: source, observer: Observer(source: source, adapters: [ClaudeLike()]),
+      machine: ScriptedMachine(readings), store: store, ownUser: 501)
+    var alerts = LoadAlerts(after: .seconds(900))
+    alerts.goOn(with: try store.overloadMemory(), lastSeen: try store.lastOverload())
+    for _ in times {
+      let sample = await sampler.tick()
+      let now = sample.machine?.takenAt ?? sample.takenAt
+      #expect(alerts.due(sample.overload, now: now, reading: sample.machine) == nil)
+    }
+    #expect(alerts.overloads == OverloadMemory(toldAt: at(80), known: at(1916.125)))
+  }
 
   /// By then the half hour is over as well, so nothing but knowing the overload again keeps the
   /// second run quiet.
@@ -122,7 +155,7 @@ struct OverloadMemoryTests {
     var alerts = LoadAlerts(after: .seconds(900))
     for _ in 0..<5 {
       let sample = await sampler.tick()
-      _ = alerts.due(sample.overload, now: sample.takenAt, isOn: isOn)
+      _ = alerts.due(sample.overload, now: sample.takenAt, reading: sample.machine, isOn: isOn)
     }
     let expected = OverloadMemory(toldAt: isOn ? at(80) : nil, known: at(20))
     #expect(alerts.overloads == expected)
