@@ -121,7 +121,8 @@ extension ProgramCatalog {
     tunnel("cloudflared"), tunnel("ngrok"),
   ]
 
-  /// It runs until a person stops it, and only a person starts it again.
+  /// It runs until a person stops it. By itself it does not come back, but whoever keeps it running,
+  /// a process manager or launchd, starts it again.
   private static func preview(
     _ name: String, files: [String]? = nil,
     _ summary: String = "Serves a web project while it is being written, or builds it.",
@@ -129,14 +130,14 @@ extension ProgramCatalog {
   ) -> Entry {
     Entry(
       name, files: files, isScript: true, summary, busyWhen: busyWhen,
-      lost: "What it serves stops working until you start it again.")
+      lost: "What it serves stops working until it is started again.")
   }
 
   private static func application(_ name: String, language: String) -> Entry {
     Entry(
       name, isScript: true, "Runs a web application written in \(language).",
       busyWhen: "the application gets requests",
-      lost: "The application stops working until you start it again.")
+      lost: "The application stops working until it is started again.")
   }
 
   /// It waits for files to change, and only a person starts it again.

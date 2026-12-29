@@ -71,6 +71,22 @@ struct VerdictDetailsTests {
     #expect(Scene(processes: [Rules.example]).verdict(of: 200)?.lost == nil)
   }
 
+  /// It stands right below the reason, and that can be that something else starts it again.
+  @Test(arguments: [
+    (["node", "/work/storefront/node_modules/.bin/vite"], "What it serves"),
+    (["python3", "/opt/bin/gunicorn", "shop.wsgi"], "The application"),
+  ])
+  func `a server stops working until it is started again, whoever does that`(
+    arguments: [String], what: String
+  ) {
+    let verdict = Scene(processes: [
+      Rules.pm2, .make(200, parent: 60, path: "/opt/bin/" + arguments[0], arguments: arguments),
+    ]).verdict(of: 200)
+
+    #expect(verdict?.reason == "PM2 starts it again.")
+    #expect(verdict?.lost == "\(what) stops working until it is started again.")
+  }
+
   // MARK: What settles it better
 
   static let switchOff =
