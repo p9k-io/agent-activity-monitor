@@ -147,6 +147,10 @@ extension VerdictRulesTests {
       "a build that works in an idle Session", .inUse, "It is working right now.",
       in: Scene.session(.idle, active: 2, importJob).with { $0.idle[200] = busy(minutes: 5) }),
     Case(
+      "a build that has just stopped working in an idle Session", .inUse,
+      "It worked a moment ago.",
+      in: Scene.session(.idle, active: 2, importJob).with { $0.idle[200] = seen(minutes: 1) }),
+    Case(
       "an application that works in an idle Session", .inUse, "It is working right now.",
       in: Scene.session(
         .idle, active: 2,

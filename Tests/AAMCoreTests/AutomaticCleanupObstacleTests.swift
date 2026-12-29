@@ -66,7 +66,7 @@ struct AutomaticCleanupObstacleTests {
     ),
     (.starter(name: "zsh", isShell: true), "zsh started it and goes on when it ends."),
     (.kept, "You chose to keep it."),
-    (.hasToStay(.notYours), "A part of it has to stay: it belongs to another user."),
+    (.hasToStay(.notYours), "A part of it has to stay: it does not belong to you."),
     (.didNotExit, "It was asked to exit and did not. Ending it is up to you."),
     (.newlyWatched(for: .seconds(200), afterSleep: true), "This Mac woke up 3 min ago."),
     (

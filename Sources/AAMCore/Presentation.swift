@@ -152,7 +152,7 @@ extension CleanupPlan.Reason {
   public var explanation: String {
     switch self {
     case .gone: "there is no such process any more"
-    case .notYours: "it belongs to another user"
+    case .notYours: "it does not belong to you"
     case .protected: "it must never be ended"
     case .zombie: "it has ended already and waits to be collected by its parent"
     case .unattributed: "it belongs to no Project or Session"

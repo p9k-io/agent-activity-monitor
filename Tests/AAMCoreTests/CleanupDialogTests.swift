@@ -278,7 +278,7 @@ struct CleanupDialogTests {
     #expect(left.map(\.name) == ["backup", "build", nil])
     #expect(
       left.map(\.reason) == [
-        "it belongs to another user",
+        "it does not belong to you",
         "it has ended already and waits to be collected by its parent",
         "there is no such process any more",
       ])

@@ -113,9 +113,13 @@ struct ProposalCautions {
       look.work(of: [$0]).isWorking
     }
     if !working.isEmpty {
+      let names = names(of: working)
       return Caution(
         key: "busy:\(part.key)",
-        text: "\(names(of: working)) \(working.count == 1 ? "is" : "are") working right now.")
+        // The message may have said for how long nothing has happened.
+        text: look.work(of: working).isBusy
+          ? "\(names) \(working.count == 1 ? "is" : "are") working right now."
+          : "\(names) worked a moment ago.")
     }
     if let text = part.tops.lazy.compactMap(scheduledWork).first {
       return Caution(key: "busy:\(part.key)", text: text)

@@ -145,6 +145,22 @@ struct ProposalOfProcessTests {
     #expect(try proposal(scene, alone: true).cautions.isEmpty)
   }
 
+  /// The heading says since when it is idle, and nothing below may say the opposite.
+  @Test func `what has just stopped working is not said to work right now`() throws {
+    let scene = Self.tree.with { $0.idle[200] = VerdictRulesTests.seen(minutes: 1) }
+    let several = scene.with { $0.idle[201] = VerdictRulesTests.seen(minutes: 1) }
+
+    let proposal = try proposal(scene)
+
+    #expect(proposal.message.contains("Idle for 1m."))
+    #expect(
+      proposal.cautions == [Caution(key: "busy:vite", text: "vite worked a moment ago.")])
+    #expect(
+      try self.proposal(several).cautions == [
+        Caution(key: "busy:vite", text: "vite and esbuild worked a moment ago.")
+      ])
+  }
+
   @Test func `what has worked a few minutes ago is named as well`() throws {
     let scene = Self.tree.with {
       $0.idle[201] = VerdictRulesTests.seen(minutes: 9)

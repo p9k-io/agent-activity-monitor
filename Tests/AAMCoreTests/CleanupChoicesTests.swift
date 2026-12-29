@@ -279,8 +279,8 @@ struct CleanupChoicesTests {
     #expect(alone.end == Choice("End…"))
     // Whatever it starts from then on would be slow as well.
     #expect(alone.slowDown == nil)
-    #expect(other.end == Choice("End…", obstacle: "It belongs to another user."))
-    #expect(other.slowDown == Choice("Slow Down", obstacle: "It belongs to another user."))
+    #expect(other.end == Choice("End…", obstacle: "It does not belong to you."))
+    #expect(other.slowDown == Choice("Slow Down", obstacle: "It does not belong to you."))
   }
 
   // MARK: What is slow

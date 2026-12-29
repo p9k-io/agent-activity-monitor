@@ -190,7 +190,9 @@ enum VerdictRules {
 
   private static func worksForProject(_ judged: JudgedProcess) -> Verdict? {
     guard judged.belonging.project != nil, judged.work.isWorking else { return nil }
-    return verdict(.inUse, "It is working right now.", on: judged)
+    let sentence =
+      judged.work.isBusy ? "It is working right now." : "It worked a moment ago."
+    return verdict(.inUse, sentence, on: judged)
   }
 
   // MARK: What only a person can know

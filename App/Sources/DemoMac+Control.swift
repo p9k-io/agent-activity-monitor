@@ -28,8 +28,11 @@
       _ keys: [ProcessRecord.Key], asking applications: [ProcessRecord.Key],
       leaving companions: [ProcessRecord.Key], byForce: Bool
     ) async -> CleanupResult {
-      let running = snapshot().processes
-      let tree = ProcessTree(running)
+      let look = snapshot()
+      let running = look.processes
+      // A virtual machine ends with the application that holds it, although macOS has started it.
+      let tree = ProcessTree(
+        running, parents: DemoLinker(loads: scene.loads).parents(in: look))
       let planner = CleanupPlanner(ownUser: getuid(), protectingAppIn: tree)
       var result = CleanupResult()
 

@@ -228,7 +228,7 @@ struct CleanupRequestFilerTests {
   @Test func `every refusal says what to do about it`() {
     #expect(
       CleanupRequestFiler.Refusal.nothingToAsk([.gone, .notYours]).description
-        == "Nothing to ask for: there is no such process any more; it belongs to another user.")
+        == "Nothing to ask for: there is no such process any more; it does not belong to you.")
     #expect(
       CleanupRequestFiler.Refusal.tooManyProcesses.description
         == "A Cleanup request takes at most 100 processes.")

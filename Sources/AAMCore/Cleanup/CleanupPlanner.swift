@@ -4,7 +4,7 @@ public struct CleanupPlan: Sendable, Equatable {
   public enum Reason: String, Sendable, Codable {
     /// The process has ended, or its identifier belongs to another process now.
     case gone
-    /// The process belongs to another user.
+    /// The process belongs to macOS or to another user.
     case notYours
     /// The process must never be ended: the system's first process, or one the planner was
     /// told to protect.

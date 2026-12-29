@@ -100,7 +100,7 @@ struct PresentationTests {
 
   @Test func `why a process is left alone reads after its identifier`() {
     #expect(CleanupPlan.Reason.gone.explanation == "there is no such process any more")
-    #expect(CleanupPlan.Reason.notYours.explanation == "it belongs to another user")
+    #expect(CleanupPlan.Reason.notYours.explanation == "it does not belong to you")
     #expect(CleanupPlan.Reason.protected.explanation == "it must never be ended")
     #expect(
       CleanupPlan.Reason.zombie.explanation
