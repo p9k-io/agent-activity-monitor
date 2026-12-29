@@ -42,13 +42,18 @@ public struct ReminderSchedule {
       let difference = Double(offset) - Double(calendar.timeZone.secondsFromGMT(for: due))
       if last + difference >= due { return false }
     }
-    guard let last, last <= now else { return true }
+    // A choice made after setting the clock back can be earlier than the last delivery.
+    guard let last, last <= now, let shown = date(Self.shownKey), shown <= last else {
+      return true
+    }
     if let day = date(Self.shownDayKey) {
-      return localDay(of: due, in: calendar) != day
+      // Crossing the date line can repeat an earlier day as well. A change of hour must
+      // never move the schedule back past the day already covered.
+      return localDay(of: due, in: calendar) > day
     }
     // Older versions kept only the delivery time when the hour changed.
-    if let shown = date(Self.shownKey), shown < last {
-      return !calendar.isDate(shown, inSameDayAs: due)
+    if shown < last {
+      return calendar.startOfDay(for: due) > calendar.startOfDay(for: shown)
     }
     return true
   }

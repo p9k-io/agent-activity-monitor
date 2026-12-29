@@ -118,6 +118,57 @@ final class ReminderScheduleTests {
     #expect(due(monday + (frequency == .daily ? 1 : 7) * 86400))
   }
 
+  /// Monday midnight in Auckland is still Sunday morning in Honolulu. Even if there was no
+  /// reminder on Sunday, going west does not turn the schedule back to before Monday.
+  @Test(arguments: [true, false])
+  func `moving the hour after crossing the date line keeps both days past`(
+    remindedOnSunday: Bool
+  ) throws {
+    var east = calendar
+    east.timeZone = try #require(TimeZone(identifier: "Pacific/Auckland"))
+    var west = calendar
+    west.timeZone = try #require(TimeZone(identifier: "Pacific/Honolulu"))
+    let first = ReminderSchedule(in: defaults, calendar: east)
+    let midnight = ReminderSettings(isOn: true, hour: 0)
+    let monday = try #require(east.date(from: DateComponents(year: 2027, month: 1, day: 18)))
+    if remindedOnSunday {
+      _ = first.remind(of: leftovers(5), now: monday - 86400)
+    }
+    _ = first.remind(of: leftovers(5), now: monday)
+
+    var restarted: ReminderSchedule { ReminderSchedule(in: defaults, calendar: west) }
+    let five = ReminderSettings(isOn: true, hour: 17)
+    let six = ReminderSettings(isOn: true, hour: 18)
+    let sunday = try #require(
+      west.date(from: DateComponents(year: 2027, month: 1, day: 17, hour: 17)))
+    restarted.didChoose(five, insteadOf: midnight, now: sunday - 5 * 3600)
+    #expect(!restarted.isTime(five, canNotify: true, launch: Self.launch, now: sunday))
+    restarted.didChoose(six, insteadOf: five, now: sunday + 60)
+    func due(_ date: Date) -> Bool {
+      restarted.isTime(six, canNotify: true, launch: Self.launch, now: date)
+    }
+    let tuesday = sunday + 2 * 86400 + 3600
+    #expect(!due(sunday + 3600))
+    #expect(!due(tuesday - 86400))
+    #expect(!due(tuesday - 1))
+    #expect(due(tuesday))
+  }
+
+  @Test(arguments: [true, false])
+  func `a clock reset releases a future reminder even after another change of hour`(
+    changedBeforeReset: Bool
+  ) {
+    let future = nine + 365 * 86400
+    _ = schedule.remind(of: leftovers(5), now: future)
+    let ten = ReminderSettings(isOn: true, hour: 10)
+    if changedBeforeReset {
+      schedule.didChoose(ten, insteadOf: settings, now: future + 60)
+    }
+    let later = ReminderSettings(isOn: true, hour: 17)
+    choose(later, insteadOf: changedBeforeReset ? ten : settings, at: 5)
+    #expect(isTime(8 * 60, for: later))
+  }
+
   @Test func `a reminder made up after midnight leaves the new hour free that day`() {
     choose(settings, insteadOf: ReminderSettings(), at: -60)
     #expect(isTime(15.5 * 60))
