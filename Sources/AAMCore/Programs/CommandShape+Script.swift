@@ -20,6 +20,8 @@ extension CommandShape {
     var script: Script?
     /// The arguments of the program itself.
     fileprivate var arguments: ArraySlice<String>
+    /// What stands before it: the options of whatever runs it.
+    fileprivate var options: ArraySlice<String> = []
 
     /// The command given to the program, `build` in `docker --context example build .`, when it
     /// is one of `known`. Words in `passed` may stand before it, as in `surreal db start`.
@@ -34,140 +36,72 @@ extension CommandShape {
       return nil
     }
 
+    /// Whether there is an option that begins like this. Java is told a lot about a program before
+    /// it is named, so those options count as well.
     func hasArgument(startingWith start: String) -> Bool {
-      arguments.contains { $0.hasPrefix(start) }
+      arguments.contains { $0.hasPrefix(start) } || options.contains { $0.hasPrefix(start) }
     }
   }
 
   var reading: Reading {
     var reading = Reading(arguments: process.arguments.dropFirst())
-    guard let (first, title) = start(&reading) else { return reading }
-    if let title {
-      reading.interpreter = first
-      reading.script = title
+    guard let start = start() else { return reading }
+    reading.arguments = start.arguments
+    if let script = start.script {
+      reading.interpreter = start.family
+      reading.script = script
       return reading
     }
-    var family = first
+    var family = start.family
     // A runner can run an interpreter, and an interpreter a runner that is a script itself.
     for _ in 0..<4 {
       reading.interpreter = family
-      guard let grammar = CommandGrammar.of(family),
-        let script = findScript(in: &reading.arguments, by: grammar, of: family)
-      else { break }
+      guard let grammar = CommandGrammar.of(family) else { break }
+      var search = Search(
+        for: self, in: reading.arguments, ofTitle: start.isTitle, by: grammar, of: family)
+      let script = search.script()
+      reading.arguments = search.arguments
+      guard let script else { break }
       let next = script.keys.lazy.map(CommandGrammar.family).first { CommandGrammar.of($0) != nil }
       guard let next else {
-        reading.script = script
+        let isKnownByTask = !grammar.taskScripts.isDisjoint(with: script.keys)
+        reading.script =
+          isKnownByTask ? Self.script(script.name, for: reading.arguments.first) : script
         break
       }
       family = next
     }
+    reading.options = start.arguments.prefix(upTo: reading.arguments.startIndex)
     return reading
   }
 
-  /// The interpreter the command line begins with. Nil when the program is none. A program can
-  /// also write a title over its command line, and then that is all there is.
-  private func start(_ reading: inout Reading) -> (family: String, title: Script?)? {
-    // Of another user's process the title may even be all that is known, in place of the path.
-    let isTitle = process.arguments.isEmpty && !process.executablePath.hasPrefix("/")
-    let first = isTitle ? process.executablePath : process.arguments.first ?? ""
-    // Only a path can have spaces in it and still be one word.
-    let words = first.hasPrefix("/") ? [first] : first.split(separator: " ").map(String.init)
-    let called = CommandGrammar.family(of: words.first?.lastComponent ?? "")
-    let isCalledInterpreter = CommandGrammar.of(called) != nil
-    if isCalledInterpreter, words.count == 1 { return (called, nil) }
-
-    let family = isTitle ? called : CommandGrammar.family(of: name)
-    guard CommandGrammar.of(family) != nil else { return nil }
-    guard let word = words.first else { return (family, nil) }
-    guard isCalledInterpreter else { return (family, Self.title(word.lastComponent[...])) }
-    // `node (vitest 3)` tells what it runs, and `npm run dev` is a command line again.
-    if words[1].hasPrefix("(") { return (family, Self.title(words[1].dropFirst())) }
-    reading.arguments = words.dropFirst()
-    return (called, nil)
-  }
-
-  private static func title(_ text: Substring) -> Script? {
-    let word = String(text.prefix { !"(:) ".contains($0) })
-    guard isWord(word) else { return nil }
-    // `bazel(storefront)` is the server, and `bazel` a command that talks to it.
-    let isCalled = text.dropFirst(word.count).first == "("
-    return Script(name: word, keys: isCalled ? [word + "()", word] : [word])
-  }
-
-  // MARK: Finding the script
-
-  /// Takes the script and everything before it off `arguments`.
-  private func findScript(
-    in arguments: inout ArraySlice<String>, by grammar: CommandGrammar, of family: String
-  ) -> Script? {
-    var expected = grammar.expects
-    var said = [family]
-    var hasVerb = false
-    // Whether the next word may be the value of an option the grammar does not know.
-    var isInDoubt = false
-    while let word = arguments.popFirst() {
-      if word == "--" { continue }
-      if word == "-" || word.isEmpty { return nil }
-      if word.hasPrefix("-") || word.hasPrefix("+") {
-        switch grammar.role(of: word) {
-        case .alone: break
-        case .value: _ = arguments.popFirst()
-        case .file: return arguments.popFirst().flatMap(file)
-        case .module(let name): return (name ?? arguments.popFirst()).flatMap(Self.module)
-        case .code: return nil
-        case .unknown: isInDoubt = true
-        }
-        continue
-      }
-      if let next = grammar.verbs[word] {
-        if next == .code { return nil }
-        if !grammar.silentVerbs.contains(word) { said.append(word) }
-        if next == .nothing {
-          _ = arguments.popFirst()
-        } else {
-          expected = next
-          hasVerb = true
-        }
-        continue
-      }
-      if expected != .task, Self.looksLikeFile(word) { return file(word) }
-      switch expected {
-      case .file:
-        if !isInDoubt { return file(word) }
-      case .type: return Self.type(word)
-      case .package: return isInDoubt ? nil : Self.package(word)
-      case .task, .fileOrTask:
-        guard !isInDoubt, Self.isWord(word) else { return nil }
-        let isFromPackage = grammar.isPackageScript(word, afterVerb: hasVerb)
-        return Script(
-          name: (said + [word]).joined(separator: " "),
-          path: isFromPackage ? path(to: "package.json") : nil)
-      case .nothing, .code: return nil
-      }
-    }
-    return nil
+  /// `mix phx.server`. The task may come with any package, so where the script lies says nothing.
+  private static func script(_ name: String, for task: String?) -> Script {
+    guard let task, isTask(task) else { return Script(name: name) }
+    return Script(name: name + " " + task)
   }
 
   // MARK: Naming it
 
   private static let extensions = [
     ".mjs", ".cjs", ".mts", ".cts", ".js", ".jsx", ".ts", ".tsx", ".py", ".sh", ".zsh", ".bash",
-    ".fish", ".rb", ".pl", ".php", ".java", ".jar", ".dll",
+    ".fish", ".rb", ".pl", ".php", ".java", ".jar", ".dll", ".lua", ".R", ".r", ".jl", ".ps1",
+    ".dart", ".ex", ".exs", ".scpt", ".applescript", ".snapshot",
   ]
   /// They say nothing by themselves, so the folder of the package is told with them.
   private static let genericNames: Set<String> = [
     "index", "main", "server", "cli", "start", "run", "__main__",
   ]
-  /// Folders that say nothing about what is in them.
+  /// Folders that say nothing about what is in them. In `unknown` lies a plugin without a version.
   private static let genericFolders: Set<Substring> = [
-    "dist", "build", "bin", "lib", "src", "out", "esm", "cjs", "scripts",
+    "dist", "build", "bin", "lib", "libexec", "src", "out", "esm", "cjs", "scripts", "unknown",
   ]
   private static let packageFolders: Set<Substring> = [
     "node_modules", "site-packages", "dist-packages",
   ]
 
-  private func file(_ word: String) -> Script? {
-    guard !word.contains("://") else { return nil }
+  func file(_ word: String) -> Script? {
+    guard Self.mayBeFile(word) else { return nil }
     let path = path(to: word)
     var folders = Self.parts(of: path ?? word)
     guard let file = folders.popLast().map(String.init), Self.isName(file) else { return nil }
@@ -184,18 +118,19 @@ extension CommandShape {
       let inner = package.folders.filter { !Self.genericFolders.contains($0) }.map(String.init)
       keys = [([package.name] + inner + [base]).joined(separator: "/"), package.name]
     } else if ending == ".jar" {
-      keys = [base, ProgramCatalog.withoutVersion(base)]
-    } else if ending == nil || ending == ".dll" || Self.isInstalled(folders) {
+      keys = [base, ProgramCatalog.withoutVersion(base), Self.withoutStamp(base)]
+    } else if [nil, ".dll", ".snapshot"].contains(ending) || Self.isInstalled(folders) {
       keys = [base]
     }
-    let owner = package?.name ?? folders.last { !Self.genericFolders.contains($0) }.map(String.init)
+    let telling = folders.last { !Self.genericFolders.contains($0) && !Self.isVersion($0) }
+    let owner = package?.name ?? telling.map(String.init)
     guard Self.genericNames.contains(base.lowercased()), let owner, Self.isName(owner) else {
       return Script(name: file, keys: keys, path: path)
     }
     return Script(name: owner + "/" + file, keys: keys, path: path)
   }
 
-  private func path(to file: String) -> String? {
+  func path(to file: String) -> String? {
     Self.path(to: file, in: process.workingDirectory)
   }
 
@@ -230,43 +165,117 @@ extension CommandShape {
 
   private static func isInstalled(_ folders: [Substring]) -> Bool {
     folders.contains {
-      packageFolders.contains($0) || $0 == ".venv" || $0 == "venv" || $0 == ".yarn"
+      packageFolders.contains($0) || [".venv", "venv", ".yarn", "Cellar"].contains($0)
     }
   }
 
+  /// Whether a folder is only called after a version, `1.0.0` or `v2.1.0-beta`, or after a commit
+  /// or a digest. Whoever keeps every version in a folder of its own does it like that.
+  private static func isVersion(_ folder: Substring) -> Bool {
+    let version = folder.hasPrefix("v") ? folder.dropFirst() : folder
+    let number = version.prefix { $0.isNumber || $0 == "." }
+    let rest = version[number.endIndex...]
+    if number.first?.isNumber == true {
+      if rest.isEmpty || number.contains(".") && "-+".contains(rest.prefix(1)) { return true }
+    }
+    return folder.count >= 12 && folder.contains(where: \.isNumber)
+      && folder.allSatisfy { "0123456789abcdef-".contains($0) }
+  }
+
+  /// The name of a file that is made anew each time, without its number:
+  /// `example-20260101120000000_3`.
+  private static func withoutStamp(_ name: String) -> String {
+    let stamp = name.reversed().prefix { $0.isNumber || $0 == "-" || $0 == "_" }
+    return stamp.filter(\.isNumber).count < 8 ? name : String(name.dropLast(stamp.count))
+  }
+
   /// `example-tool@2` and `example-tool==1.2` without the version.
-  private static func package(_ word: String) -> Script? {
+  static func package(_ word: String) -> Script? {
     let scope = word.hasPrefix("@") ? "@" : ""
     let name = scope + word.dropFirst(scope.count).prefix { !"@=<>!~[;".contains($0) }
-    // Anything else with a slash in it is an address.
-    guard name.filter({ $0 == "/" }).count == scope.count, isWord(name), !name.contains(":") else {
+    // Anything else with a slash in it is an address, and `git@example.com:tool` is one too.
+    guard name.filter({ $0 == "/" }).count == scope.count, isWord(name), !isAddress(word) else {
       return nil
     }
     return Script(name: name, keys: [name])
   }
 
-  private static func module(_ name: String) -> Script? {
+  /// `@std/http@1.0.0/file-server`, a program in a package, without the version.
+  static func package(at address: Substring) -> Script? {
+    var parts = address.split(separator: "/")
+    let count = address.drop { $0 == "/" }.hasPrefix("@") ? 2 : 1
+    guard parts.count >= count else { return nil }
+    parts[count - 1] = parts[count - 1].prefix { $0 != "@" }
+    let package = parts.prefix(count).joined(separator: "/")
+    let name = parts.joined(separator: "/")
+    // One more of these, and it is an address after all.
+    guard isWord(name), !name.contains(":"), !name.dropFirst().contains("@") else { return nil }
+    return Script(name: name, keys: [name, package])
+  }
+
+  static func module(_ name: String) -> Script? {
     // Java names the module as well: `org.example.app/org.example.app.Main`.
     if let slash = name.lastIndex(of: "/") { return type(String(name[slash...].dropFirst())) }
     return isWord(name) ? Script(name: name, keys: [name]) : nil
   }
 
-  private static func type(_ name: String) -> Script? {
+  static func type(_ name: String) -> Script? {
     let parts = name.split(separator: ".").map(String.init)
     guard isWord(name), let last = parts.last else { return nil }
     let isGeneric = genericNames.contains(
       (last.hasSuffix("Kt") ? String(last.dropLast(2)) : last).lowercased())
     return Script(
       name: isGeneric ? parts.suffix(2).joined(separator: ".") : last,
-      keys: [last, parts.prefix(2).joined(separator: ".")])
+      keys: [name, last, parts.prefix(2).joined(separator: ".")])
   }
 
   // MARK: What may be a name
 
-  private static func looksLikeFile(_ word: String) -> Bool {
-    guard !word.contains("://"), !word.hasPrefix("@") else { return false }
-    return word.hasPrefix("/") || word.hasPrefix("./") || word.hasPrefix("../")
-      || extensions.contains(where: word.hasSuffix) || word.contains("/") && !word.contains(":")
+  /// Whether a word can be the path of a file. One with a space in it may be code just as well,
+  /// so there has to be more to it.
+  private static func mayBeFile(_ word: String) -> Bool {
+    guard !word.hasPrefix("-"), !isAddress(word), !isVariable(word),
+      !word.unicodeScalars.contains(where: { $0.properties.generalCategory == .control })
+    else { return false }
+    return !word.contains(where: \.isWhitespace) || isPath(word)
+      || extensions.contains(where: word.hasSuffix)
+  }
+
+  static func looksLikeFile(_ word: String) -> Bool {
+    mayBeFile(word) && !word.hasPrefix("@")
+      && (isPath(word) || extensions.contains(where: word.hasSuffix) || word.contains("/"))
+  }
+
+  private static func isPath(_ word: String) -> Bool {
+    word.hasPrefix("/") || word.hasPrefix("./") || word.hasPrefix("../")
+  }
+
+  /// Whether a word is hardly anything else than a file somebody has written code in.
+  static func endsLikeScript(_ word: String) -> Bool {
+    extensions.contains(where: word.hasSuffix) && !word.contains(where: \.isWhitespace)
+      && mayBeFile(word)
+  }
+
+  /// Whether a word is hardly anything else than a class with its package.
+  static func looksLikeType(_ word: String) -> Bool {
+    let parts = word.split(separator: ".", omittingEmptySubsequences: false)
+    return parts.count > 1 && parts.last?.first?.isUppercase == true
+      && parts.allSatisfy { part in
+        !part.isEmpty && part.allSatisfy { $0.isLetter || $0.isNumber || $0 == "_" || $0 == "$" }
+      }
+  }
+
+  /// `https://…`, `data:…`, `me:abc@example.com/…`, `//example.com/…`, `tool.js?key=abc`. A file
+  /// can be called like that as well, but nobody can tell the two apart.
+  private static func isAddress(_ word: String) -> Bool {
+    word.prefix { $0 != "/" }.contains(":") || word.hasPrefix("//") || word.contains("?")
+      || word.containsBytes(of: "://")
+  }
+
+  /// `TOKEN=abc`, which belongs to the environment.
+  private static func isVariable(_ word: String) -> Bool {
+    let name = word.prefix { $0 != "=" }
+    return name.count < word.count && name.allSatisfy { $0.isLetter || $0.isNumber || $0 == "_" }
   }
 
   /// Whether a file or a folder can be shown by this name: not too long, and nothing in it that
@@ -281,9 +290,14 @@ extension CommandShape {
       }
   }
 
+  /// Whether a word can be the name of something a runner has to do.
+  static func isTask(_ word: String) -> Bool {
+    isWord(word) && !word.contains("@") && !word.containsBytes(of: "//")
+  }
+
   /// Whether a word can be the name of a package, a class or a script of a package.
-  private static func isWord(_ text: String) -> Bool {
-    (1...100).contains(text.utf8.count)
+  static func isWord(_ text: String) -> Bool {
+    (1...100).contains(text.utf8.count) && !text.hasPrefix("-")
       && text.utf8.allSatisfy {
         switch $0 {
         case UInt8(ascii: "a")...UInt8(ascii: "z"), UInt8(ascii: "A")...UInt8(ascii: "Z"),

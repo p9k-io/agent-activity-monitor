@@ -35,6 +35,12 @@ struct CommandShape {
     trailing = process.arguments.dropFirst()
 
     var head = process.arguments.first.map(Self.program) ?? name.lowercased()
+    if Self.hasPathTitle(process) {
+      // Its last word is an argument, and that says nothing about what it is.
+      let path = Self.programPath(inTitleOf: process) ?? name
+      texts.append(path.lowercased())
+      head = Self.program(path)
+    }
     programs.insert(head)
     // An interpreter runs a script, and a package runner runs a program that may be one again.
     for _ in 0..<3 where Self.interpreters.contains(head) || Self.runners.contains(head) {

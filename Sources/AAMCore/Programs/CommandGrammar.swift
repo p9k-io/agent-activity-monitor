@@ -33,8 +33,8 @@ struct CommandGrammar: Sendable {
     case alone
     /// The next word is its value.
     case value
-    /// It names the file to run, `java -jar`.
-    case file
+    /// It names the file to run, `java -jar`, in the same word or in the next one.
+    case file(String?)
     /// It names a module to run, `python -m`, in the same word or in the next one.
     case module(String?)
     /// What follows is code, or the program comes from somewhere else.
@@ -48,22 +48,50 @@ struct CommandGrammar: Sendable {
   /// Those among them that nobody writes when they talk about it: `pnpm run dev` is `pnpm dev`.
   var silentVerbs: Set<String> = []
   var packageScripts = PackageScripts.none
+  /// Scripts it runs that have a name for each thing they do, and take it as their first argument.
+  /// A person knows them by both, `mix phx.server`.
+  var taskScripts: Set<String> = []
+  /// What the address of a package begins with, `npm:vite`.
+  var packageSchemes: [String] = []
+  /// Whether a program of a package can be named behind it, `dart run example:serve`.
+  var namesProgramsOfPackages = false
+  /// Whether it hands a word on to a shell, so that one word can be a whole command line.
+  var passesWordsToShell = false
+  /// Whether a word that begins with `@` is a file with more arguments.
+  var readsArgumentFiles = false
 
   /// Single letters that take the rest of their word as a value, or else the next word. Letters
   /// can be joined behind one dash, `python -um tool`.
   var valueLetters = ""
   /// Single letters that take only the rest of their word.
   var attachedLetters = ""
+  /// Single letters that take only these characters. The letter behind them counts again, as in
+  /// `perl -0777ne`.
+  var limitedLetters: [Character: String] = [:]
+  var fileLetters = ""
   var moduleLetters = ""
   var codeLetters = ""
+  /// Single letters that take nothing. Nil when that is every letter not listed above.
+  var switchLetters: String?
+  /// Whether a letter for code means code wherever it stands, even behind one that takes a value.
+  /// That is how shells are called.
+  var isShell = false
+  /// Whether a letter always takes the next word and leaves the letters behind it alone, as in
+  /// `bash -eoc pipefail '…'`.
+  var takesNextWords = false
   /// Whether a single dash starts a whole word, as in `java -jar`, and not letters.
   var hasLongSingleDash = false
+  /// Whether options can be written in any case and with one dash, with two or with a slash.
+  var isPowerShell = false
 
   var valueOptions: Set<String> = []
+  /// With a sign at its end, `--file=`, an option takes the file only behind that.
   var fileOptions: Set<String> = []
   var moduleOptions: Set<String> = []
   var codeOptions: Set<String> = []
   var switches: Set<String> = []
+  /// What the names of switches begin with, `--no-`.
+  var switchPrefixes: Set<String> = []
   /// Whether an option that is not listed stands alone.
   var listsAllValues = false
 
@@ -76,26 +104,62 @@ struct CommandGrammar: Sendable {
     }
   }
 
+  /// Whether a word is an option, and neither a program nor an argument of one.
+  func isOption(_ word: String) -> Bool {
+    if word.hasPrefix("-") || word.hasPrefix("+") { return true }
+    // Anything else behind a slash is a path.
+    return isPowerShell && word.hasPrefix("/") && role(of: word) != .unknown
+  }
+
   func role(of word: String) -> Role {
+    let word = isPowerShell ? "-" + word.lowercased().drop { "-/".contains($0) } : word
     let option = String(word.prefix { $0 != "=" })
     let value = option.count < word.count ? String(word.dropFirst(option.count + 1)) : nil
     if codeOptions.contains(option) { return .code }
-    if fileOptions.contains(option) { return .file }
+    if fileOptions.contains(option) || value != nil && fileOptions.contains(option + "=") {
+      return .file(value)
+    }
     if moduleOptions.contains(option) { return .module(value) }
     if valueOptions.contains(option) { return value == nil ? .value : .alone }
+    if switches.contains(option) || switchPrefixes.contains(where: option.hasPrefix) {
+      return .alone
+    }
     if !hasLongSingleDash, !word.hasPrefix("--") { return role(ofLetters: word.dropFirst()) }
-    return value != nil || listsAllValues || switches.contains(option) ? .alone : .unknown
+    // Many programs understand an option that is cut short, `--comm`.
+    if codeOptions.contains(where: { $0.hasPrefix(option) }) { return .code }
+    return value != nil || listsAllValues ? .alone : .unknown
   }
 
   private func role(ofLetters letters: Substring) -> Role {
+    func hasCode(_ letters: Substring) -> Bool { letters.contains(where: codeLetters.contains) }
+
+    if isShell, hasCode(letters) { return .code }
     var rest = letters
+    var values = 0
     while let letter = rest.popFirst() {
       if codeLetters.contains(letter) { return .code }
+      if fileLetters.contains(letter) { return .file(rest.isEmpty ? nil : String(rest)) }
       if moduleLetters.contains(letter) { return .module(rest.isEmpty ? nil : String(rest)) }
-      if valueLetters.contains(letter) { return rest.isEmpty ? .value : .alone }
-      if attachedLetters.contains(letter) { return .alone }
+      if valueLetters.contains(letter) {
+        if !takesNextWords || rest.isEmpty && values == 0 { return rest.isEmpty ? .value : .alone }
+        values += 1
+      } else if attachedLetters.contains(letter) {
+        // Whoever writes `perl -pie 's/a/b/'` means code, and gets an ending for the old file.
+        return hasCode(rest) ? .code : .alone
+      } else if let taken = limitedLetters[letter] {
+        rest = rest.drop(while: taken.contains)
+      } else if letter == ":" || letter == "=" {
+        // The value of the letter before it: `perl -d:Trace`, `ruby -W:no-deprecated`.
+        return .alone
+      } else if let switchLetters, !switchLetters.contains(letter) {
+        return hasCode(rest) ? .code : .unknown
+      }
     }
-    return .alone
+    switch values {
+    case 0: return .alone
+    case 1: return .value
+    default: return .unknown
+    }
   }
 }
 
@@ -115,191 +179,28 @@ extension CommandGrammar {
     return (letters.hasSuffix("-") ? letters.dropLast() : letters).lowercased()
   }
 
-  static func of(_ family: String) -> CommandGrammar? { all[family] }
+  static func of(_ family: String) -> CommandGrammar? { interpreters[family] ?? runners[family] }
 
-  /// Runners by the files their packages start them with.
+  /// What is called by another file as well, such as the one its package starts it with. R counts
+  /// only as it is written here, because somebody may have a script called `r`.
   private static let aliases = [
     "nodejs": "node", "npm-cli": "npm", "npx-cli": "npx", "npm/npx-cli": "npx",
     "corepack/npm": "npm", "corepack/pnpm": "pnpm", "corepack/yarn": "yarn", "yarnpkg": "yarn",
+    "R": "R", "Rscript": "Rscript", "dartvm": "dart",
   ]
 
-  private static let all: [String: CommandGrammar] = [
-    "node": node, "bun": bun, "deno": deno, "tsx": tsx, "ts-node": tsNode,
-    "python": python, "ruby": ruby, "perl": perl, "php": php,
-    "sh": shell, "bash": shell, "zsh": shell, "dash": shell, "ksh": shell, "fish": fish,
-    "java": java, "dotnet": dotnet,
-    "npm": npm, "npx": npx, "pnpx": npx, "pnpm": pnpm, "yarn": yarn, "bunx": bunx,
-    "uv": uv, "uvx": uvx,
-  ]
+  /// Long lists of options, written as text.
+  static func options(_ text: String) -> Set<String> {
+    Set(text.split(whereSeparator: \.isWhitespace).map(String.init))
+  }
 
-  // MARK: Interpreters
-
-  private static let nodeValues: Set<String> = [
-    "--require", "--import", "--loader", "--experimental-loader", "--conditions", "--env-file",
-    "--env-file-if-exists", "--input-type", "--inspect-port", "--title", "--watch-path",
-    "--cpu-prof-dir", "--heap-prof-dir", "--diagnostic-dir", "--report-dir",
-    "--redirect-warnings", "--openssl-config", "--snapshot-blob", "--test-global-setup",
-    "--test-reporter", "--test-reporter-destination", "--trace-event-file-pattern",
-  ]
-
-  private static let node = CommandGrammar(
-    expects: .file, valueLetters: "rC", codeLetters: "ep", valueOptions: nodeValues,
-    codeOptions: ["--eval", "--print", "--run"])
-
-  private static let tsx = CommandGrammar(
-    expects: .file, verbs: ["watch": .file], valueLetters: "rC", codeLetters: "ep",
-    valueOptions: nodeValues.union(["--tsconfig"]), codeOptions: ["--eval", "--print"])
-
-  private static let tsNode = CommandGrammar(
-    expects: .file, valueLetters: "rPOCDI", codeLetters: "ep",
-    valueOptions: [
-      "--project", "--require", "--compiler", "--compiler-options", "--ignore", "--cwd",
-      "--ignore-diagnostics", "--scope-dir",
-    ], codeOptions: ["--eval", "--print"])
-
-  private static let bun = CommandGrammar(
-    expects: .fileOrTask, verbs: ["run": .fileOrTask, "x": .package],
-    packageScripts: .allBut(packageCommands.union(["build", "test"])), valueLetters: "rcFdlu",
-    codeLetters: "ep",
-    valueOptions: [
-      "--preload", "--config", "--cwd", "--env-file", "--port", "--filter", "--conditions",
-      "--tsconfig-override", "--define", "--loader", "--shell",
-    ], codeOptions: ["--eval", "--print"],
-    switches: ["--watch", "--hot", "--bun", "--smol", "--silent", "--no-clear-screen"])
-
-  private static let deno = CommandGrammar(
-    expects: .fileOrTask,
-    verbs: [
-      "run": .file, "serve": .file, "test": .file, "bench": .file, "task": .task, "eval": .code,
-      "repl": .code,
-    ], valueLetters: "cL",
-    valueOptions: [
-      "--config", "--import-map", "--cert", "--location", "--lock", "--seed", "--ext", "--host",
-      "--port", "--log-level",
-    ])
-
-  private static let python = CommandGrammar(
-    expects: .file, valueLetters: "WX", moduleLetters: "m", codeLetters: "c",
-    valueOptions: ["--check-hash-based-pycs"])
-
-  private static let ruby = CommandGrammar(
-    expects: .file, valueLetters: "IrECF", attachedLetters: "KWTx0", codeLetters: "e",
-    valueOptions: ["--encoding", "--external-encoding", "--internal-encoding"])
-
-  private static let perl = CommandGrammar(
-    expects: .file, valueLetters: "I", attachedLetters: "MmiFCxdD0lV", codeLetters: "eE")
-
-  private static let php = CommandGrammar(
-    expects: .file, valueLetters: "cdtSz", codeLetters: "rRBE",
-    valueOptions: ["--php-ini", "--define", "--docroot", "--server", "--zend-extension"],
-    codeOptions: ["--run", "--process-code", "--process-begin", "--process-end"])
-
-  /// `-s` reads the script from somewhere else, so no word after it names one.
-  private static let shell = CommandGrammar(
-    expects: .file, valueLetters: "oO", codeLetters: "cs",
-    valueOptions: ["--rcfile", "--init-file"],
-    switches: ["--login", "--posix", "--norc", "--noprofile", "--no-rcs", "--verbose"])
-
-  private static let fish = CommandGrammar(
-    expects: .file, valueLetters: "Cdofp", codeLetters: "c",
-    valueOptions: ["--init-command", "--debug", "--debug-output", "--features", "--profile"],
-    codeOptions: ["--command"], switches: ["--login", "--interactive", "--no-config", "--private"])
-
-  private static let java = CommandGrammar(
-    expects: .type, hasLongSingleDash: true,
-    valueOptions: [
-      "-cp", "-classpath", "--class-path", "-p", "--module-path", "--upgrade-module-path",
-      "--add-modules", "--limit-modules", "--add-exports", "--add-opens", "--add-reads",
-      "--patch-module", "--enable-native-access", "--source",
-    ],
-    fileOptions: ["-jar"], moduleOptions: ["-m", "--module"], listsAllValues: true)
-
-  private static let dotnet = CommandGrammar(
-    expects: .fileOrTask, verbs: ["exec": .file],
-    valueOptions: [
-      "--depsfile", "--runtimeconfig", "--additional-deps", "--additionalprobingpath",
-      "--fx-version", "--roll-forward",
-    ])
-
-  // MARK: Package runners
-
-  /// What the package managers do themselves, as far as they share it.
-  private static let packageCommands: Set<String> = [
-    "a", "add", "audit", "bin", "cache", "ci", "config", "create", "dedupe", "deploy", "fetch",
-    "i", "import", "info", "init", "install", "licenses", "link", "list", "login", "logout", "ls",
-    "npm", "outdated", "pack", "patch", "plugin", "pm", "prune", "publish", "rebuild", "remove",
-    "rm", "root", "set", "store", "uninstall", "unlink", "unplug", "up", "update", "upgrade",
-    "upgrade-interactive", "version", "versions", "why", "workspaces",
-  ]
-
-  private static let npm = CommandGrammar(
-    expects: .task,
-    verbs: ["exec": .package, "x": .package, "run": .task, "run-script": .task],
-    packageScripts: .only(["restart", "start", "stop", "t", "test"]),
-    valueLetters: "wpC", codeLetters: "c",
-    valueOptions: [
-      "--prefix", "--workspace", "--package", "--registry", "--userconfig", "--loglevel",
-      "--cache", "--script-shell",
-    ], codeOptions: ["--call"],
-    switches: [
-      "--yes", "--no", "--silent", "--quiet", "--if-present", "--workspaces", "--global",
-      "--include-workspace-root", "--ignore-scripts", "--offline", "--prefer-offline",
-    ])
-
-  private static let npx = CommandGrammar(
-    expects: .package, valueLetters: "pwC", codeLetters: "c",
-    valueOptions: ["--package", "--workspace", "--prefix", "--registry", "--cache"],
-    codeOptions: ["--call"],
-    switches: [
-      "--yes", "--no", "--no-install", "--quiet", "--silent", "--offline", "--prefer-offline",
-    ])
-
-  private static let pnpm = CommandGrammar(
-    expects: .task,
-    verbs: ["exec": .package, "dlx": .package, "run": .task, "run-script": .task],
-    silentVerbs: ["run", "run-script"], packageScripts: .allBut(packageCommands),
-    valueLetters: "CF", codeLetters: "c",
-    valueOptions: [
-      "--filter", "--filter-prod", "--dir", "--reporter", "--loglevel", "--package",
-      "--workspace-concurrency", "--store-dir",
-    ],
-    switches: [
-      "--recursive", "--workspace-root", "--parallel", "--stream", "--aggregate-output",
-      "--silent", "--if-present", "--no-bail", "--bail", "--sequential", "--offline",
-      "--prefer-offline", "--frozen-lockfile", "--ignore-scripts",
-    ])
-
-  private static let yarn = CommandGrammar(
-    expects: .task,
-    verbs: ["exec": .package, "dlx": .package, "run": .task, "workspace": .nothing],
-    silentVerbs: ["run", "workspace"], packageScripts: .allBut(packageCommands),
-    valueLetters: "p",
-    valueOptions: ["--cwd", "--package", "--cache-folder", "--registry"],
-    switches: ["--silent", "--quiet", "--offline", "--frozen-lockfile", "--top-level"])
-
-  private static let bunx = CommandGrammar(
-    expects: .package, valueLetters: "p", valueOptions: ["--package"],
-    switches: ["--bun", "--silent", "--verbose", "--no-install"])
-
-  private static let uvValues: Set<String> = [
-    "--with", "--with-editable", "--with-requirements", "--from", "--extra", "--group",
-    "--only-group", "--no-group", "--python", "--package", "--project", "--directory",
-    "--env-file", "--index", "--default-index", "--index-url", "--extra-index-url",
-    "--find-links", "--cache-dir", "--config-file", "--color", "--link-mode", "--resolution",
-    "--prerelease", "--constraints", "--overrides", "--python-preference",
-  ]
-  private static let uvSwitches: Set<String> = [
-    "--no-sync", "--frozen", "--locked", "--isolated", "--active", "--no-project", "--exact",
-    "--all-extras", "--all-groups", "--dev", "--no-dev", "--script", "--quiet", "--verbose",
-    "--offline", "--no-cache", "--refresh", "--upgrade", "--reinstall", "--no-progress",
-    "--native-tls", "--managed-python", "--no-managed-python", "--no-config", "--no-env-file",
-  ]
-
-  private static let uv = CommandGrammar(
-    expects: .task, verbs: ["run": .package, "tool": .task, "uvx": .package],
-    valueLetters: "pifw", moduleLetters: "m", valueOptions: uvValues, moduleOptions: ["--module"],
-    switches: uvSwitches)
-
-  private static let uvx = CommandGrammar(
-    expects: .package, valueLetters: "pifwc", valueOptions: uvValues, switches: uvSwitches)
+  /// Options that can be cut short, with a bar behind what has to be there: `-f|ile`.
+  static func shortened(_ text: String) -> Set<String> {
+    Set(
+      options(text).flatMap { option in
+        let parts = option.split(separator: "|")
+        let rest = parts.dropFirst().joined()
+        return (0...rest.count).map { String(parts[0] + rest.prefix($0)) }
+      })
+  }
 }

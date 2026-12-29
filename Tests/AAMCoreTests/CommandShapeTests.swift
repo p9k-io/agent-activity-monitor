@@ -205,6 +205,15 @@ struct CommandShapeTests {
     ("-zsh", "zsh", "zsh"),
     ("Example Driver (customer.driver)", "Example Driver", "Example Driver"),
     ("example-queue [storefront]", "example-queue", "example-queue"),
+    // The kernel cuts the name of a file, and this one is `Example Browser for Testing`.
+    ("Example Browser fo", "Example Browser fo", "Example Browser fo"),
+    ("1Example Helper", "1Example Helper", "1Example Helper"),
+    // What else follows the name are arguments, and none of them may get out.
+    ("redis-server 127.0.0.1:6379", "Redis", "Redis"), ("redis-server *:6379", "Redis", "Redis"),
+    ("example --token abc/hunter2", "example", "example"),
+    ("bin/example abc/hunter2", "example", "example"), ("example hunter2", "example", "example"),
+    ("Example me@example.com", "Example", "Example"),
+    ("Example TOKEN=hunter2", "Example", "Example"),
   ])
   func `the title of another user's process, known in place of its path, is read the same way`(
     title: String, name: String, recorded: String
@@ -213,6 +222,139 @@ struct CommandShapeTests {
 
     #expect(program.name == name)
     #expect(program.recordedName == recorded)
+  }
+
+  /// It comes from the system and not from the program, so whatever is in there belongs to it.
+  @Test(arguments: [
+    ("/Users/me/bin/My Tools/example", "example"), ("/opt/bin/example tool", "example tool"),
+    ("/Library/Example Tools/bin/Example Helper", "Example Helper"),
+    ("/work/my shop -old/example", "example"),
+  ])
+  func `a path is no title, whatever spaces it has`(path: String, name: String) {
+    #expect(program(path, []).name == name)
+    #expect(program(path, [path, "--token", "abc/hunter2"]).name == name)
+  }
+
+  /// Bundler writes the path of the program it runs and all its arguments over its command line,
+  /// as one string.
+  static let pathTitles: [(title: String, cwd: String?, name: String)] = [
+    ("/opt/gems/bin/example spec/models/user_spec.rb", nil, "example"),
+    ("/opt/gems/exe/example app/models", "/work/storefront", "example"),
+    ("/work/storefront/script/worker --queue a/b", nil, "worker"),
+    // Nothing behind the path counts, whatever is in it.
+    ("/opt/gems/bin/example --token abc/hunter2", nil, "example"),
+    ("/opt/gems/bin/example --url https://me:abc@example.com/x", nil, "example"),
+    ("/opt/gems/bin/example --with /opt/bin/python3", nil, "example"),
+    ("/opt/gems/bin/server --token abc/hunter2", nil, "gems/server"),
+    // Only the folder it works in may have spaces in it.
+    ("/work/my shop/bin/example spec/models", "/work/my shop", "example"),
+    ("/work/my shop/tools/worker --queue a/b", "/work/my shop/", "worker"),
+    ("/work/my shop/tools/worker.rb app/models", "/work/my shop", "worker.rb"),
+  ]
+
+  @Test(arguments: pathTitles)
+  func `a title that begins with a path is named by the path alone`(
+    title: String, cwd: String?, name: String
+  ) {
+    let program = program("/opt/ruby/bin/ruby", [title, "", "", ""], cwd: cwd)
+
+    #expect(program.name == name)
+    #expect(program.recordedName == "ruby")
+  }
+
+  @Test(arguments: [
+    "rspec spec/models/user_spec.rb", "rubocop app/models", "sidekiq -C config/sidekiq.yml",
+    "jekyll serve --source docs/site",
+  ])
+  func `what developers in Ruby start through Bundler every day is explained`(command: String) {
+    let process = ProcessRecord.make(
+      1, path: "/opt/ruby/bin/ruby", arguments: ["/opt/gems/bin/" + command, "", ""])
+    let name = command.prefix { $0 != " " }
+
+    #expect(ProgramCatalog.standard.program(of: process).recordedName == name)
+    #expect(ProgramCatalog.standard.note(on: process) != nil)
+  }
+
+  @Test(
+    arguments: [
+      // The path may go on behind the first space.
+      ("/Users/me/My Gems/bin/example spec/models", nil),
+      ("/work/storefront/my gems/bin/example spec/models", "/work/storefront"),
+      ("/work/my shop/tools/worker --queue a", "/work/my"),
+      ("/work/storefront/worker --token abc/hunter2", nil),
+      // Nearly everything a person has lies in these, so they say nothing about where it ends.
+      ("/Users/me/My Tools/worker --queue a", "/Users/me"),
+      ("/Users/me/My Tools/worker --queue a", "/"),
+    ] as [(String, String?)])
+  func `a path that nobody can tell the end of is no name`(title: String, cwd: String?) {
+    #expect(program("/opt/ruby/bin/ruby", [title, "", "", ""], cwd: cwd).name == "ruby")
+  }
+
+  @Test func `a program that was only called by another path is named by that`() {
+    let cursor = ["/opt/bin/example-agent", "--use-system-ca", "/opt/example-agent/index.js"]
+
+    #expect(program("/opt/example-agent/node", cursor).name == "example-agent")
+    #expect(program("/opt/ruby/bin/ruby", ["/opt/gems/bin/example", "", ""]).name == "example")
+  }
+
+  @Test(arguments: ["/work/storefront/script/worker --queue x", "/work/storefront/script/worker"])
+  func `a title that begins with a path tells where the script is`(title: String) {
+    let process = ProcessRecord.make(
+      1, path: "/opt/ruby/bin/ruby", arguments: [title, "", ""], cwd: "/work/storefront")
+
+    #expect(
+      ProgramCatalog.standard.sentence(
+        for: process, belonging: .unknown, project: Project(root: "/work/storefront"))
+        == "worker, a script of storefront.")
+  }
+
+  /// A title is one string. What an option takes can have a space in it, and so can a path.
+  @Test(
+    arguments: [
+      ("npm exec --package my abc/hunter2 example", nil, "npm"),
+      ("npm exec --package=my abc/hunter2 example", nil, "npm"),
+      ("node --title my abc/hunter2.js server.js", nil, "node"),
+      ("ruby -I/work/my abc/hunter2 tools/count", nil, "ruby"),
+      ("node --example-option my abc/hunter2.js", nil, "node"),
+      ("node /Users/me/My Project/worker.js", nil, "node"),
+      ("npm exec /Users/me/My Tools/example abc", nil, "npm"),
+      ("node  abc/hunter2", nil, "node"),
+      ("node /work/storefront/my tools/bin/worker abc", "/work/storefront", "node"),
+      // Here it is certain where the path ends.
+      ("node /work/storefront/worker.js --token abc/hunter2", nil, "worker.js"),
+      ("node /work/storefront/tools/worker", nil, "worker"),
+      ("node /work/storefront/tools/worker --queue a/b", "/work/storefront", "worker"),
+      ("node /work/my shop/tools/worker --queue a/b", "/work/my shop", "worker"),
+      ("node /opt/gems/bin/example spec/models", nil, "example"),
+      ("npm exec -- example --token abc/hunter2", nil, "example"),
+    ] as [(String, String?, String)])
+  func `in a title only what cannot go on behind a space is a name`(
+    title: String, cwd: String?, name: String
+  ) {
+    let file = title.hasPrefix("ruby") ? "ruby" : "node"
+
+    #expect(program("/opt/bin/" + file, [title, "", ""], cwd: cwd).name == name)
+  }
+
+  /// What stands in a title is written over everything, so a program with arguments behind the
+  /// first word has none. Somebody has only called it by another name then.
+  @Test(arguments: [
+    ["abc", "report.js"], ["abc def", "report.js"], ["/work/my tools/abc def", "report.js"],
+    ["npm run abc", "report.js"], ["", "report.js"],
+  ])
+  func `a first word with arguments behind it is no title`(arguments: [String]) {
+    #expect(program("/opt/bin/node", arguments).name == "report.js")
+  }
+
+  @Test func `the kind of a program is told by the path in its title, too`() {
+    func kind(_ title: String) -> ProcessKind {
+      ProcessClassifier.standard.kind(
+        of: .make(1, path: "/opt/ruby/bin/ruby", arguments: [title, "", ""]))
+    }
+
+    #expect(kind("/opt/gems/bin/example spec/vite") == .other)
+    #expect(kind("/opt/gems/bin/vitest spec/example") == .testRunner)
+    #expect(kind("/opt/gems/bin/example-mcp --token a/b") == .mcpServer)
   }
 
   // MARK: What may be stored

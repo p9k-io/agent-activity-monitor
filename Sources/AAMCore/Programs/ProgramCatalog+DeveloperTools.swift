@@ -62,6 +62,7 @@ extension ProgramCatalog {
     check("ruff", "Checks and formats Python code."),
     check("mypy", "Checks the types in Python code."),
     check("Pyright", files: ["pyright"], "Checks the types in Python code."),
+    check("rubocop", "Checks and formats Ruby code."),
     Entry(
       "watchman", "Watches folders and tells other tools which files changed.",
       busyWhen: "many files change", lost: "Tools that wait for changes have to ask it again.",
@@ -117,6 +118,10 @@ extension ProgramCatalog {
     application("uvicorn", language: "Python"), application("gunicorn", language: "Python"),
     application("flask", language: "Python"), application("rails", language: "Ruby"),
     application("puma", language: "Ruby"),
+    Entry(
+      "sidekiq", isScript: true, "Does the background jobs of a Ruby application.",
+      busyWhen: "many jobs are waiting", lost: "Jobs wait until it is started again."),
+    preview("jekyll", "Builds a website from text files, or serves it while it is being written."),
     webServer("nginx"), webServer("caddy"), webServer("Apache", files: ["httpd"]),
     tunnel("cloudflared"), tunnel("ngrok"),
   ]
@@ -195,7 +200,10 @@ extension ProgramCatalog {
 
   static let tests: [Entry] = [
     testRunner("vitest"), testRunner("jest", files: ["jest", "jest-cli", "jest-worker"]),
-    testRunner("mocha"), testRunner("pytest"),
+    testRunner("mocha"), testRunner("pytest"), testRunner("rspec"),
+    testRunner(
+      "Surefire", files: ["org.apache.maven.surefire.booter.ForkedBooter", "surefirebooter"],
+      "Runs the tests of a project for Maven."),
     testRunner(
       "Playwright", files: ["playwright", "playwright-core", "@playwright/test"],
       "Runs the tests of a project in a browser."),

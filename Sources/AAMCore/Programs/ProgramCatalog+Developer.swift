@@ -78,7 +78,17 @@ extension ProgramCatalog {
     interpreter("PHP", files: ["php"], runs: "a program written in PHP"),
     interpreter("Java", files: ["java"], runs: "a program written in Java or Kotlin"),
     interpreter(".NET", files: ["dotnet"], runs: "a program written for .NET"),
+    interpreter("Lua", files: ["lua"], runs: "a program written in Lua"),
+    interpreter("LuaJIT", files: ["luajit"], runs: "a program written in Lua"),
+    interpreter("R", runs: "a program written in R"),
+    interpreter("Rscript", runs: "a program written in R"),
+    interpreter("Julia", files: ["julia"], runs: "a program written in Julia"),
+    interpreter("Dart", files: ["dart"], runs: "a program written in Dart"),
+    interpreter("Elixir", files: ["elixir"], runs: "a program written in Elixir"),
+    interpreter("IEx", files: ["iex"], runs: "what a person types into the shell of Elixir"),
+    interpreter("osascript", runs: "a script that controls applications"),
     shell("zsh"), shell("bash"), shell("sh"), shell("fish"), shell("dash"), shell("ksh"),
+    shell("PowerShell", files: ["pwsh"]),
   ]
 
   private static func interpreter(
@@ -87,9 +97,9 @@ extension ProgramCatalog {
     Entry(name, files: files, isScript: true, "Runs \(program).")
   }
 
-  private static func shell(_ name: String) -> Entry {
+  private static func shell(_ name: String, files: [String]? = nil) -> Entry {
     Entry(
-      name, isScript: true, "Runs the commands of a terminal tab or of a script.",
+      name, files: files, isScript: true, "Runs the commands of a terminal tab or of a script.",
       lost: "What runs in it usually ends too.")
   }
 
@@ -223,6 +233,10 @@ extension ProgramCatalog {
       "Builds Java, Kotlin and Android projects, and waits up to 3 hours for the next build.",
       stopCommand: "gradle --stop"),
     buildServer(
+      "Maven daemon", files: [maven], commands: ["-Dmvnd."],
+      "Builds Java projects, and waits up to 3 hours for the next build.",
+      stopCommand: "mvnd --stop"),
+    buildServer(
       "Kotlin daemon", files: ["KotlinCompileDaemon"],
       "Compiles Kotlin, and waits up to 2 hours for the next build to make it faster."),
     buildServer(
@@ -254,9 +268,19 @@ extension ProgramCatalog {
 
   // MARK: Builds
 
+  /// What starts Maven, and its daemon as well.
+  private static let maven = "org.codehaus.plexus.classworlds.launcher.Launcher"
+
   private static let builds: [Entry] = [
     build("MSBuild", files: ["MSBuild", "msbuild"], "Builds .NET programs."),
-    build("Gradle", files: ["gradle", "org.gradle"], "Builds Java, Kotlin and Android projects."),
+    build("Maven", files: [maven], "Builds and tests Java projects."),
+    build("sbt", files: ["sbt", "sbt-launch"], "Builds and tests projects in Scala and Java."),
+    build(
+      "Flutter", files: ["flutter", "flutter_tools"],
+      "Builds, runs and tests apps written with Flutter."),
+    build(
+      "Gradle", files: ["gradle", "org.gradle", "gradle-wrapper"],
+      "Builds Java, Kotlin and Android projects."),
     build(
       "Gradle", part: "worker", files: ["GradleWorkerMain"],
       "Runs tests or another step of a build for Gradle."),

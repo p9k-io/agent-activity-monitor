@@ -366,10 +366,17 @@ extension ProgramCatalog {
   }
 
   /// Of another user's process sometimes only the title is known, and anything can follow the name
-  /// in it: `postgres: checkpointer`, `next-server (v16.1.0)`.
+  /// in it: `postgres: checkpointer`, `next-server (v16.1.0)`, `redis-server 127.0.0.1:6379`.
   private static func name(inTitle title: String) -> String {
-    let name = title.prefix { !":([".contains($0) }.split(separator: "/").last ?? title[...]
-    return String(name.hasSuffix(" ") ? name.dropLast() : name)
+    let words = title.prefix { !":([".contains($0) }.split(separator: " ")
+    guard let program = words.first?.split(separator: "/").last else { return title }
+    let rest = words.dropFirst()
+    // An application can have spaces in its name, `Example Helper`. Whatever else stands behind a
+    // program is an argument.
+    let isApplication =
+      words.contains { $0.contains(where: \.isUppercase) }
+      && rest.allSatisfy { $0.allSatisfy { $0.isLetter || $0.isNumber } }
+    return (isApplication ? [program] + rest : [program]).joined(separator: " ")
   }
 
   private static func isVersion(_ name: Substring) -> Bool {

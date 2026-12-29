@@ -20,7 +20,11 @@ struct ProgramCatalogEntriesTests {
       return .make(1, path: "/opt/bin/java", arguments: [file.dropLast() + "example)"])
     }
     if file.hasPrefix("org.") {
-      return .make(1, path: "/opt/bin/java", arguments: ["java", file + ".Example"] + rest)
+      // Some classes are known by their whole name.
+      let isClass =
+        file.lastIndex(of: ".").map { file[$0...].dropFirst().first?.isUppercase } == true
+      let type = isClass ? file : file + ".Example"
+      return .make(1, path: "/opt/bin/java", arguments: ["java"] + rest + [type])
     }
     if file.contains("/"), !file.hasPrefix("@") || file.split(separator: "/").count > 2 {
       return .make(
@@ -148,7 +152,8 @@ struct ProgramCatalogEntriesTests {
   @Test(arguments: [
     "node", "bun", "deno", "tsx", "ts-node", "python", "python3.14", "ruby", "perl", "php", "java",
     "dotnet", "sh", "bash", "zsh", "dash", "ksh", "fish", "npm", "npx", "pnpm", "pnpx", "yarn",
-    "bunx", "uv", "uvx",
+    "bunx", "uv", "uvx", "lua", "lua5.4", "luajit", "R", "Rscript", "julia", "pwsh", "dart",
+    "osascript",
   ])
   func `whatever runs the programs of others is explained itself`(name: String) {
     #expect(catalog.note(on: .make(1, path: "/opt/bin/" + name, arguments: [name])) != nil)
