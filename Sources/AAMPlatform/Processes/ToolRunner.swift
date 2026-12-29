@@ -1,7 +1,7 @@
 import Foundation
 import Synchronization
 
-/// Runs a tool of macOS and gives back what it printed.
+/// Runs another program and gives back what it printed.
 ///
 /// One that takes too long is left to itself, because only Cleanup may send a signal to a
 /// process. Nobody reads what it prints any more, and no other one starts before it has ended.
@@ -9,17 +9,28 @@ public final class ToolRunner: Sendable {
   private let tool: URL
   private let arguments: [String]
   private let limit: Duration
+  private let environment: [String: String]?
   private let isRunning = Mutex(false)
 
-  public init(_ tool: URL, arguments: [String], limit: Duration = .seconds(5)) {
+  /// - Parameters:
+  ///   - arguments: What it is given every time.
+  ///   - environment: All it sees of one, or nil for that of whoever runs this. Number formats must
+  ///     not depend on the language of a person.
+  public init(
+    _ tool: URL, arguments: [String] = [], limit: Duration = .seconds(5),
+    environment: [String: String]? = ["LC_ALL": "C"]
+  ) {
     self.tool = tool
     self.arguments = arguments
     self.limit = limit
+    self.environment = environment
   }
 
   /// What it printed. Nil when it failed or did not finish in time, and as long as an earlier
   /// one still runs.
-  func output() -> String? {
+  ///
+  /// - Parameter more: What it is given this time, behind what it is always given.
+  public func output(adding more: [String] = []) -> String? {
     let mayStart = isRunning.withLock { isRunning in
       defer { isRunning = true }
       return !isRunning
@@ -30,9 +41,9 @@ public final class ToolRunner: Sendable {
     let output = Pipe()
     let hasEnded = DispatchSemaphore(value: 0)
     process.executableURL = tool
-    process.arguments = arguments
-    // Number formats must not depend on the user's locale.
-    process.environment = ["LC_ALL": "C"]
+    process.arguments = arguments + more
+    // Set to nil it would be empty, and not that of this process.
+    if let environment { process.environment = environment }
     // It may listen to keys, and must not take what is meant for whoever runs it.
     process.standardInput = FileHandle.nullDevice
     process.standardOutput = output

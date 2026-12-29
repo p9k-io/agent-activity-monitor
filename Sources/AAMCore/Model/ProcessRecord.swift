@@ -233,11 +233,18 @@ public struct Snapshot: Sendable, Equatable {
   /// between two snapshots is measured by it and not by the clock.
   public let awake: Duration
   public let processes: [ProcessRecord]
+  /// Whether what the processes of other users use was read for this snapshot. Otherwise it is what
+  /// was known before, and nothing when that was never read.
+  public let hasReadOtherUsers: Bool
 
   /// - Parameter awake: When left out, snapshots are as far apart as their `takenAt`.
-  public init(takenAt: Date, processes: [ProcessRecord], awake: Duration? = nil) {
+  public init(
+    takenAt: Date, processes: [ProcessRecord], awake: Duration? = nil,
+    hasReadOtherUsers: Bool = true
+  ) {
     self.takenAt = takenAt
     self.processes = processes
     self.awake = awake ?? .seconds(takenAt.timeIntervalSinceReferenceDate)
+    self.hasReadOtherUsers = hasReadOtherUsers
   }
 }

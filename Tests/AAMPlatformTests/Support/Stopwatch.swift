@@ -60,7 +60,7 @@ struct TimedProcesses: SamplingSource {
     let later = Double(looks.next()) * gap
     return Snapshot(
       takenAt: taken.takenAt.addingTimeInterval(later), processes: taken.processes,
-      awake: taken.awake + .seconds(later))
+      awake: taken.awake + .seconds(later), hasReadOtherUsers: taken.hasReadOtherUsers)
   }
 }
 

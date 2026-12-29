@@ -31,7 +31,7 @@ struct OtherUsersTests {
     _ = try helper.work()
 
     // `ps` says the same about anybody's process, and this one may be started here.
-    let facts = try #require(PsRunner.facts(ofUsers: [getuid()])[helper.pid])
+    let facts = try #require(PsRunner().facts(of: [helper.pid])?[helper.pid])
 
     #expect(facts.executablePath?.hasSuffix("/aam-test-helper") == true)
     #expect(facts.residentBytes > 1 << 20)
@@ -55,5 +55,74 @@ struct OtherUsersTests {
     #expect(record.userID == 0)
     #expect(record.executablePath == "/usr/bin/top")
     #expect(record.residentBytes > 0)
+  }
+
+  /// It was there when the processes were listed, and has ended before `ps` looked.
+  @Test func `one that is gone keeps nothing about the others from being known`() throws {
+    let gone = Process()
+    gone.executableURL = URL(filePath: "/usr/bin/true")
+    try gone.run()
+    gone.waitUntilExit()
+
+    let facts = try #require(PsRunner().facts(of: [gone.processIdentifier, 1]))
+
+    #expect(facts.keys.sorted() == [1])
+    #expect(facts[1]?.executablePath == "/sbin/launchd")
+  }
+
+  // MARK: No answer
+
+  /// The processes of this Mac, where `ps` is a script. It runs in the scratch directory, leaves a
+  /// line in the file `starts` each time, and in the end knows only launchd.
+  func source(_ script: String, limit: Duration = .seconds(4)) throws -> SystemProcessSource {
+    let tool = try scratch.file(
+      "ps",
+      """
+      #!/bin/sh
+      cd "$(dirname "$0")"
+      echo started >> starts
+      \(script)
+      echo '1 2048 1:40.00'
+      """)
+    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: tool.path)
+    return SystemProcessSource(markerNames: [], ps: PsRunner(tool: tool, limit: limit))
+  }
+
+  var starts: Int {
+    let lines = try? String(contentsOf: scratch.url.appending(path: "starts"), encoding: .utf8)
+    return lines?.split(separator: "\n").count ?? 0
+  }
+
+  @Test func `without an answer the last one holds, and the snapshot says so`() throws {
+    let source = try source("[ ! -e broken ] || exit 1")
+
+    let answered = source.snapshot()
+    try scratch.file("broken", "")
+    let failed = source.snapshot()
+    let notAsked = source.snapshot(refreshingOtherUsers: false)
+
+    #expect([answered, failed, notAsked].map(\.hasReadOtherUsers) == [true, false, false])
+    for snapshot in [answered, failed, notAsked] {
+      let launchd = try #require(snapshot.processes.first { $0.pid == 1 })
+      #expect(launchd.executablePath == "/sbin/launchd")
+      #expect(launchd.cpuTime == .seconds(100))
+      #expect(launchd.residentBytes == 2 << 20)
+    }
+  }
+
+  @Test func `one that hangs holds up a single snapshot, and no second one runs next to it`() throws
+  {
+    let hang = try scratch.file("hang", "")
+    // If this test is interrupted it gives up after a few seconds.
+    let source = try source(
+      "for _ in $(seq 100); do [ ! -e hang ] || sleep 0.05; done", limit: .seconds(1))
+
+    #expect(!source.snapshot().hasReadOtherUsers)
+    #expect(eventually { starts == 1 })
+    #expect(!source.snapshot().hasReadOtherUsers)
+    #expect(starts == 1)
+
+    try FileManager.default.removeItem(at: hang)
+    #expect(eventually { source.snapshot().hasReadOtherUsers })
   }
 }

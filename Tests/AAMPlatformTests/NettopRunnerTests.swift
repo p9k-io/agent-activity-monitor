@@ -42,16 +42,6 @@ struct NettopRunnerTests {
     return lines?.split(separator: "\n").count ?? 0
   }
 
-  /// Tries again and again until it holds, or until it is plain that it never will.
-  private func eventually(_ condition: () throws -> Bool) rethrows -> Bool {
-    let deadline = ContinuousClock.now + .seconds(3)
-    while ContinuousClock.now < deadline {
-      if try condition() { return true }
-      usleep(20_000)
-    }
-    return false
-  }
-
   @Test func `what it prints is read, without the processes that are known already`() throws {
     // What it prints must not depend on the language of whoever runs it.
     let sockets = try sockets("[ \"$LC_ALL\" = C ] && cat output")

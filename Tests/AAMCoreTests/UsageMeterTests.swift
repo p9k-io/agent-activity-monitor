@@ -285,6 +285,17 @@ struct CarriedOverFiguresTests {
     #expect((1...4).map { measured[$0, daemon()]?.ownPercent } == [0, 50, 50, 100])
   }
 
+  @Test func `what was measured more than five minutes ago says nothing about now`() {
+    let measured = Measured.of(
+      [
+        look(0, daemon(cpu: 100)), look(60, daemon(cpu: 130)), look(360, daemon(cpu: 130)),
+        look(361, daemon(cpu: 130)), look(420, daemon(cpu: 310)),
+      ], isFresh: { look, _ in [0, 1, 4].contains(look) })
+
+    // The last reading is about all the time since the one before.
+    #expect((1...4).map { measured[$0, daemon()]?.ownPercent } == [50, 50, 0, 50])
+  }
+
   @Test func `a process that started between two readings is measured from its start on`() {
     let started = daemon(cpu: 4, startedAfter: 5)
 

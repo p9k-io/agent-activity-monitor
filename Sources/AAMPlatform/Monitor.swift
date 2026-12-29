@@ -127,11 +127,11 @@ public struct Monitor: Sendable {
     // A list takes a while to make. A process that ends meanwhile is not in it, and all it ever used
     // would pass for what its parent does now. Whoever is in the list before that one is known.
     var meter = UsageMeter(cores: ProcessInfo.processInfo.processorCount)
-    _ = meter.measure(list())
+    _ = meter.measure(list(), ownUser: ownUser)
     var first: MachineCounters?
     _ = look { snapshot in
       first = machine?.counters()
-      _ = meter.measure(snapshot)
+      _ = meter.measure(snapshot, ownUser: ownUser)
       return nil
     }
     Thread.sleep(forTimeInterval: interval)
@@ -145,7 +145,7 @@ public struct Monitor: Sendable {
       }
       facts = builder.facts(for: snapshot, detail: detail)
       facts.kept = (try? store?.kept(in: snapshot)) ?? []
-      return meter.measure(snapshot)
+      return meter.measure(snapshot, ownUser: ownUser)
     }
 
     let snapshot = after.observation.snapshot

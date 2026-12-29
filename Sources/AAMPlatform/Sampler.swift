@@ -168,9 +168,7 @@ public actor Sampler {
     index.follow(memory)
     let observation = observer.observe(
       snapshot, remembering: memory, index: index, catalog: builder.catalog)
-    // Between two refreshes nothing new is known about everyone else's processes.
-    let usage =
-      meter.measure(snapshot) { refreshing || $0.userID == ownUser } ?? Usage([:])
+    let usage = meter.measure(snapshot, ownUser: ownUser) ?? Usage([:])
 
     memory.absorb(observation)
     followActivity(in: snapshot, usage: usage)

@@ -60,7 +60,7 @@ struct OnlyEndTests {
     nonisolated(unsafe) var ran = false
     let control = SimulatorControl(onlyEnd: OnlyEnd(path: helper)) { _ in
       ran = true
-      return 0
+      return true
     }
 
     #expect(!control.shutDown(device: "AAAAAAAA-1111-4222-8333-BBBBBBBBBBBB"))

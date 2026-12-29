@@ -76,6 +76,32 @@ struct SamplerTests {
     #expect(source.refreshes == [true, false, false, true, false])
   }
 
+  /// `ps` fails now and then, and on a Mac with a lot to do it may not finish in time.
+  @Test func `what could not be read about other users' processes is not taken for their use`()
+    async
+  {
+    func look(_ seconds: TimeInterval, cpu: Int64, isRead: Bool = true) -> Snapshot {
+      Snapshot(
+        takenAt: epoch.addingTimeInterval(seconds),
+        processes: [process(2, path: "/usr/libexec/indexer", cpu: cpu, user: 0)],
+        hasReadOtherUsers: isRead)
+    }
+    let (sampler, _) = sampler(
+      [
+        look(0, cpu: 0, isRead: false), look(10, cpu: 900), look(20, cpu: 905),
+        look(30, cpu: 905, isRead: false), look(40, cpu: 921),
+      ], refreshOthersEvery: 1)
+
+    var use: [Double] = []
+    for _ in 0..<5 {
+      use.append(await sampler.tick().usage.cpuPercent(of: process(2, cpu: 0).key))
+    }
+
+    // Nothing to compare the first reading with, then five seconds in ten, and at last sixteen
+    // seconds in the twenty since anything was known.
+    #expect(use == [0, 0, 50, 50, 80])
+  }
+
   @Test func `a child that ended is still known when its parent collects it a look later`() async {
     let shell = process(10, cpu: 0)
     let (sampler, _) = sampler([

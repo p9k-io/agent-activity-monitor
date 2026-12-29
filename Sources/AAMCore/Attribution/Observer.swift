@@ -125,7 +125,8 @@ public struct Observer: Sendable {
       if !reading.tools.isEmpty {
         rest = Snapshot(
           takenAt: rest.takenAt,
-          processes: rest.processes.filter { !reading.tools.contains($0.key) }, awake: rest.awake)
+          processes: rest.processes.filter { !reading.tools.contains($0.key) }, awake: rest.awake,
+          hasReadOtherUsers: rest.hasReadOtherUsers)
       }
       return reading
     }

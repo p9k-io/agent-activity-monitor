@@ -14,12 +14,13 @@ One function is deprecated: `SMCopyAllJobDictionaries` of ServiceManagement tell
   - `task_name_for_pid` with `SecTask`: which processes may run virtual machines. No answer counts as yes.
   - The Security framework: who signed a program, or that its file cannot be read.
   - `NSWorkspace` and `NSRunningApplication`: which processes are applications, where one lies, and to ask one to quit. One they do not list gets a signal.
-  - `ps`, which is setuid root: CPU time and memory of other users' processes, for which `libproc` answers `EPERM`. Without it they count as using nothing.
+  - `ps`, which is setuid root: CPU time and memory of other users' processes, for which `libproc` answers `EPERM`. Its last answer holds until the next, what they use for five minutes at most. Before the first one they count as using nothing.
   - `nettop`: TCP ports of other users. Without it the app says so.
   - `launchctl list`: what launchd runs for the person. Its last answer holds until the next.
   - `taskpolicy`: to slow processes down and speed them up. What stays slow is tried again at the next look.
-  - `xcrun simctl`: to shut a simulator down. The app says when it could not.
-  - cmux's own tool: to name its panels and show one. Without it only the Host is known.
+  - `xcrun simctl`: to shut a simulator down. The app says when it could not within a minute.
+  - cmux's own tool: to name its panels and show one. Its last answer holds until the next. Before the first one only the Host is known. The command line tool does not ask, because it does not print those names.
+- Any of these tools may hang, and only Cleanup may end a process ([ADR 0001](0001-only-the-app-terminates-processes.md)). So one that takes too long is left to itself, and no other one of its kind starts before it has ended. While cmux hangs, its tool takes a quarter of a minute to say so, and no look waits for that. Only `taskpolicy` has no limit: it makes one system call and asks nobody.
 - Fan speed and temperatures are not shown. System thermal state stands in for them.
 - A browser content process is linked to its application by the files it has open or mapped.
 - Environment variables are read by name from an explicit list, only where the system exposes them.

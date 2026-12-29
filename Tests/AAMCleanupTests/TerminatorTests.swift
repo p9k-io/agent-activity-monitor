@@ -1,9 +1,10 @@
-import AAMCleanup
 import AAMCore
 import AAMPlatform
 import Darwin
 import Foundation
 import Testing
+
+@testable import AAMCleanup
 
 /// Every process these tests end is one they started themselves.
 @Suite(.timeLimit(.minutes(1)))
@@ -172,7 +173,7 @@ struct SimulatorControlTests {
     nonisolated(unsafe) var commands: [[String]] = []
     let control = SimulatorControl { arguments in
       commands.append(arguments)
-      return 0
+      return true
     }
 
     let done = control.shutDown(device: "AAAAAAAA-1111-4222-8333-BBBBBBBBBBBB")
@@ -185,20 +186,32 @@ struct SimulatorControlTests {
     nonisolated(unsafe) var ran = false
     let control = SimulatorControl { _ in
       ran = true
-      return 0
+      return true
     }
 
     #expect(!control.shutDown(device: "booted; rm -rf /"))
     #expect(!ran)
   }
 
-  @Test func `Xcode's tool is run and its exit status is passed on`() {
+  @Test func `Xcode's tool is run and says whether it did what it was asked for`() {
     // Asking the tool for its version or for something it does not know changes nothing.
-    #expect(SimulatorControl.xcrun(["--version"]) == 0)
-    #expect(SimulatorControl.xcrun(["--no-such-option"]) != 0)
+    #expect(SimulatorControl.xcrun()(["--version"]))
+    #expect(!SimulatorControl.xcrun()(["--no-such-option"]))
+  }
+
+  @Test func `one that hangs keeps nobody waiting for ever`() {
+    let hanging = SimulatorControl.xcrun(
+      at: URL(fileURLWithPath: "/bin/sleep"), limit: .milliseconds(200))
+    let clock = ContinuousClock()
+    let start = clock.now
+
+    #expect(!hanging(["4"]))
+    #expect(clock.now - start < .seconds(3))
   }
 
   @Test func `a failed shutdown is reported`() {
-    #expect(!SimulatorControl { _ in 1 }.shutDown(device: "AAAAAAAA-1111-4222-8333-BBBBBBBBBBBB"))
+    let control = SimulatorControl { _ in false }
+
+    #expect(!control.shutDown(device: "AAAAAAAA-1111-4222-8333-BBBBBBBBBBBB"))
   }
 }

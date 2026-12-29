@@ -132,6 +132,27 @@ struct MonitorSampleTests {
     #expect(order.asked == ["processes", "processes", "processes", "launchd"])
   }
 
+  /// `ps` may give no answer at one look and an answer at the next.
+  @Test func `all a process has ever used is not what it uses now`() {
+    func daemon(cpu: Duration) -> ProcessRecord {
+      .make(300, path: "/usr/libexec/exampled", cpu: cpu, user: 0, startedAfter: -Self.hour)
+    }
+    let source = ScriptedSource([
+      Snapshot(
+        takenAt: epoch.addingTimeInterval(-0.1), processes: [daemon(cpu: .zero)],
+        hasReadOtherUsers: false),
+      Snapshot(takenAt: epoch, processes: [daemon(cpu: .zero)], hasReadOtherUsers: false),
+      Snapshot(takenAt: epoch.addingTimeInterval(2), processes: [daemon(cpu: .seconds(900))]),
+    ])
+    let monitor = Monitor(
+      observer: Observer(source: source, adapters: []), store: nil, ownUser: 501)
+
+    let sample = monitor.sample(over: 0)
+
+    #expect(sample.usage.cpuPercent(of: daemon(cpu: .zero).key) == 0)
+    #expect(sample.culprits.isEmpty)
+  }
+
   // MARK: Findings
 
   /// Something a Session has left behind, started by nobody known.

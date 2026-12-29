@@ -56,6 +56,11 @@ struct SystemObserverTests {
     #expect(sample.profiles.contains { $0.signature?.signer == .apple })
   }
 
+  @Test func `only whoever looks again asks a Host what it calls its places`() {
+    #expect(parts().hosts.isEmpty)
+    #expect(SystemParts(home: home.url, isLookingAgain: true).hosts.count == 1)
+  }
+
   @Test func `a window of OpenCode is a Session, and what runs for it is known by its marker`()
     throws
   {

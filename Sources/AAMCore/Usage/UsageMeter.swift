@@ -9,6 +9,8 @@ public struct UsageMeter: Sendable {
   /// The system lists a process only a moment after it started, so a new one can seem a little
   /// older than the last look. On a busy Mac that moment took up to 31 ms.
   static let listingDelay: TimeInterval = 0.5
+  /// How long what was measured last stands for what a process does now, when nobody can read it.
+  fileprivate static let carriesOver = Duration.seconds(300)
 
   private let cores: Int
   private var last: Snapshot?
@@ -19,8 +21,14 @@ public struct UsageMeter: Sendable {
     self.cores = cores
   }
 
+  /// Measures a look of the user who has this identifier. What the processes of others use is not
+  /// read every time.
+  public mutating func measure(_ snapshot: Snapshot, ownUser: UInt32) -> Usage? {
+    measure(snapshot) { snapshot.hasReadOtherUsers || $0.userID == ownUser }
+  }
+
   /// - Parameter isFresh: Whether the figures of a process were read for this look. A process
-  ///   whose figures were carried over keeps the use measured last.
+  ///   whose figures were carried over keeps the use measured last, but not for ever.
   /// - Returns: Nil on the first look, which has nothing to compare with. Nothing for any
   ///   process when the Mac has not been awake since the last one.
   public mutating func measure(
@@ -37,7 +45,7 @@ public struct UsageMeter: Sendable {
       if isFresh(process) {
         state.read(process, at: snapshot.awake, cores: cores)
       } else if let last {
-        state.carryOver(for: snapshot.awake - last.awake)
+        state.carryOver(for: snapshot.awake - last.awake, until: snapshot.awake)
       }
       present[process.key] = state
     }
@@ -142,7 +150,8 @@ private struct Known: Sendable {
   }
 
   /// Counts the process as going on the way it did, because nothing new is known about it.
-  mutating func carryOver(for elapsed: Duration) {
+  mutating func carryOver(for elapsed: Duration, until now: Duration) {
+    if let readAt, now - readAt > UsageMeter.carriesOver { usage = ProcessUsage() }
     settled += elapsed * (usage.cpuPercent / 100)
   }
 }

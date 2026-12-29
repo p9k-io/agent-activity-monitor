@@ -136,11 +136,15 @@ final class ScriptedSource: SamplingSource, @unchecked Sendable {
     snapshot(refreshingOtherUsers: true)
   }
 
+  /// Without a refresh the figures of other users' processes are carried over, as by the real one.
   func snapshot(refreshingOtherUsers: Bool) -> Snapshot {
-    lock.withLock {
+    let next = lock.withLock {
       asked.append(refreshingOtherUsers)
       return remaining.count > 1 ? remaining.removeFirst() : remaining[0]
     }
+    return Snapshot(
+      takenAt: next.takenAt, processes: next.processes, awake: next.awake,
+      hasReadOtherUsers: refreshingOtherUsers && next.hasReadOtherUsers)
   }
 }
 

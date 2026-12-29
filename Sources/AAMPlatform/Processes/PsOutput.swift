@@ -54,30 +54,23 @@ public enum PsOutput {
 }
 
 /// Runs `/bin/ps`, which is setuid root and therefore sees every process.
-enum PsRunner {
-  /// The facts about the processes that run as one of the given users, whoever started them: a
-  /// `login` in a terminal runs as root. Asking only about them costs a fraction of asking about
-  /// everyone.
-  static func facts(ofUsers users: Set<UInt32>) -> [Int32: PsFacts] {
-    guard !users.isEmpty else { return [:] }
-    let ps = Process()
-    ps.executableURL = URL(fileURLWithPath: "/bin/ps")
-    ps.arguments = [
-      "-x", "-u", users.sorted().map(String.init).joined(separator: ","), "-o", PsOutput.columns,
-    ]
-    // Number formats must not depend on the user's locale.
-    ps.environment = ["LC_ALL": "C"]
-    let output = Pipe()
-    ps.standardOutput = output
-    ps.standardError = FileHandle.nullDevice
-    do {
-      try ps.run()
-    } catch {
-      return [:]
-    }
-    let data = output.fileHandleForReading.readDataToEndOfFile()
-    ps.waitUntilExit()
-    var facts = PsOutput.parse(String(decoding: data, as: UTF8.self))
+struct PsRunner: Sendable {
+  private let runner: ToolRunner
+
+  /// - Parameter limit: How long to wait for what takes milliseconds.
+  init(tool: URL = URL(fileURLWithPath: "/bin/ps"), limit: Duration = .seconds(5)) {
+    runner = ToolRunner(tool, arguments: ["-x", "-o", PsOutput.columns], limit: limit)
+  }
+
+  /// The facts about these processes, whoever started them. One that has ended is left out. Nil
+  /// when there is no answer.
+  ///
+  /// To ask about everybody, or about all processes of some users, takes several times as long. And
+  /// about users `ps` says nothing at all when one of them has no name.
+  func facts(of pids: [Int32]) -> [Int32: PsFacts]? {
+    guard !pids.isEmpty else { return [:] }
+    let list = pids.map(String.init).joined(separator: ",")
+    guard var facts = runner.output(adding: ["-p", list]).map(PsOutput.parse) else { return nil }
     for pid in facts.keys { facts[pid]?.executablePath = Libproc.executablePath(of: pid) }
     return facts
   }

@@ -7,7 +7,7 @@ struct SystemParts {
   let source: SystemProcessSource
   let adapters: [any HarnessAdapter]
   let linkers: [any InducedLoadLinker]
-  let hosts: [any HostAdapter] = [CmuxHost()]
+  let hosts: [any HostAdapter]
   let projects = GitProjectResolver()
   let home: URL
   /// All of the above.
@@ -34,6 +34,9 @@ struct SystemParts {
       CodexAdapter(home: home, projects: projects),
     ]
     linkers = [SimulatorLinker(), WebContentLinker(), VirtualMachineLinker(home: home)]
+    // What a Host calls its places is known a look later. A command takes only one, and does not
+    // print it either.
+    hosts = isLookingAgain ? [CmuxHost()] : []
     let markers = adapters.reduce(into: Set<String>()) { $0.formUnion($1.markerNames) }
     source = SystemProcessSource(markerNames: markers, isFollowingApplications: isLookingAgain)
     launchItems = LaunchdItems(home: home, tool: launchdList)

@@ -10,10 +10,12 @@ import Synchronization
 /// program. For everyone else's processes CPU time and memory come from `ps`, which costs far
 /// more, so a caller that samples often asks for them only now and then.
 public final class SystemProcessSource: ProcessSource {
+  /// What `ps` said about a process of another user, with the program that is.
+  private typealias Other = (facts: PsFacts, origin: ProcessRecord.Origin?)
+
   private struct Remembered: Sendable {
     var origins: [ProcessRecord.Key: (shortName: String, origin: ProcessRecord.Origin)] = [:]
-    /// What `ps` said about processes of other users, with the program it named.
-    var others: [Int32: (facts: PsFacts, origin: ProcessRecord.Origin?)] = [:]
+    var others: [ProcessRecord.Key: Other] = [:]
   }
 
   /// What was read about a process.
@@ -33,30 +35,36 @@ public final class SystemProcessSource: ProcessSource {
 
   private let libproc: Libproc
   private let isFollowingApplications: Bool
+  private let ps: PsRunner
   private let remembered = Mutex(Remembered())
 
   /// - Parameter isFollowingApplications: Whether to hear from AppKit what changes about the running
   ///   applications, instead of asking about each of them every time. It is worth it for whoever
   ///   looks again and again.
-  public init(markerNames: Set<String>, isFollowingApplications: Bool = false) {
+  public convenience init(markerNames: Set<String>, isFollowingApplications: Bool = false) {
+    self.init(
+      markerNames: markerNames, isFollowingApplications: isFollowingApplications, ps: PsRunner())
+  }
+
+  /// - Parameter ps: Tells what the processes of other users use.
+  init(markerNames: Set<String>, isFollowingApplications: Bool = false, ps: PsRunner) {
     libproc = Libproc(markerNames: markerNames)
     self.isFollowingApplications = isFollowingApplications
+    self.ps = ps
   }
 
   public func snapshot() -> Snapshot {
     snapshot(refreshingOtherUsers: true)
   }
 
-  /// - Parameter refreshingOtherUsers: Whether to ask `ps` again. When false, what was learned
-  ///   about other users' processes the last time is carried over unchanged.
+  /// - Parameter refreshingOtherUsers: Whether to ask `ps` again. When false, and when it gives no
+  ///   answer, what was learned about other users' processes the last time is carried over
+  ///   unchanged.
   public func snapshot(refreshingOtherUsers: Bool) -> Snapshot {
     let me = getuid()
     // `ps` takes longer than everything else together. It goes first, so that the figures below
     // are read right at the time they will be measured by.
-    let fresh =
-      refreshingOtherUsers
-      ? PsRunner.facts(
-        ofUsers: Set(KernelProcessTable.read().lazy.map(\.userID).filter { $0 != me })) : nil
+    let fresh = refreshingOtherUsers ? readOthers(than: me) : nil
     let takenAt = Date()
     let awake = Duration.nanoseconds(Int64(clock_gettime_nsec_np(CLOCK_UPTIME_RAW)))
     // When a child ends, its parent is handed all the CPU time it ever used. A child read before
@@ -66,17 +74,13 @@ public final class SystemProcessSource: ProcessSource {
     var buffer = [UInt8](repeating: 0, count: libproc.argumentBufferSize)
 
     let read = remembered.withLock { remembered -> [Read] in
-      if let fresh {
-        remembered.others = fresh.mapValues { facts in
-          (facts, facts.executablePath.map { ProcessRecord.Origin(executablePath: $0) })
-        }
-      }
+      if let fresh { remembered.others = fresh }
       let known = remembered.origins
       remembered.origins = [:]
       remembered.origins.reserveCapacity(known.count)
       return table.compactMap { entry -> Read? in
         guard entry.userID == me else {
-          let other = entry.isZombie ? nil : remembered.others[entry.pid]
+          let other = entry.isZombie ? nil : remembered.others[entry.key]
           return Read(entry: entry, origin: other?.origin, facts: other?.facts)
         }
         // Without vitals it ended since the table was read, and is left out: what it used is
@@ -98,7 +102,19 @@ public final class SystemProcessSource: ProcessSource {
       processes: read.map {
         Self.record($0, application: $0.mayBeApplication ? applications[$0.entry.pid] : nil)
       },
-      awake: awake)
+      awake: awake, hasReadOtherUsers: fresh != nil)
+  }
+
+  /// Asks `ps` about the processes of everybody but this user. Nil when it gives no answer.
+  private func readOthers(than me: UInt32) -> [ProcessRecord.Key: Other]? {
+    let entries = KernelProcessTable.read().filter { $0.userID != me }
+    guard let facts = ps.facts(of: entries.map(\.pid)) else { return nil }
+    return entries.reduce(into: [:]) { others, entry in
+      guard let facts = facts[entry.pid] else { return }
+      others[entry.key] = (
+        facts, facts.executablePath.map { ProcessRecord.Origin(executablePath: $0) }
+      )
+    }
   }
 
   /// The current user's process with this identifier right now, read afresh. Nil when it is
