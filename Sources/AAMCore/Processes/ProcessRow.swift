@@ -15,8 +15,12 @@ public struct ProcessRow: Sendable, Equatable, Identifiable {
   public let process: ProcessRecord.Key
   public let name: String
   /// What tells it from others of the same name: which part of the program it is, or else the
-  /// Session, the Project or the application it belongs to.
+  /// Session, the Project or the application it belongs to. A closed line that has nothing of that
+  /// says what runs in it.
   public let detail: String?
+  /// The same without what runs in it, because that is gone once the line is open. The lines are
+  /// sorted by this, so that none of them moves when a person opens it.
+  let ownDetail: String?
   /// The name of whom it belongs to.
   public let belongsTo: String
   /// Whether a person has slowed down this very process.
@@ -43,12 +47,14 @@ public struct ProcessRow: Sendable, Equatable, Identifiable {
   public let isMatch: Bool
 
   init(
-    _ profile: ProcessProfile, _ totals: ProcessTotals, detail: String?, depth: Int = 0,
-    branch: Branch = .none, opensByItself: Bool = false, isMatch: Bool = true, now: Date
+    _ profile: ProcessProfile, _ totals: ProcessTotals, detail: String?, contents: String? = nil,
+    depth: Int = 0, branch: Branch = .none, opensByItself: Bool = false, isMatch: Bool = true,
+    now: Date
   ) {
     process = profile.id
     name = profile.program.name
-    self.detail = detail
+    self.detail = detail ?? contents
+    ownDetail = detail
     belongsTo = profile.belonging.label
     isSlowed = profile.isSlowed
     verdict = profile.verdict
@@ -119,7 +125,7 @@ extension ProcessProfile {
 
 extension Belonging {
   /// The name of whom something belongs to, where that tells it from others of its program.
-  fileprivate var distinction: String? {
+  var distinction: String? {
     switch self {
     case .session, .project, .application: label
     case .engine, .backgroundItem, .macOS, .otherUser, .unknown: nil

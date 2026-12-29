@@ -96,6 +96,37 @@ struct ProcessFactsTests {
     #expect(try idle(.idle(since: Scene.ago(hours: 3), exactly: false)) == "≥ 3h 0m")
   }
 
+  /// The line of the table counts what it started, and so does the Verdict. Without a word about
+  /// that, they would say that it works, and the fact below them that it is idle.
+  @Test func `how idle it is with what it started is told as well, when that is less`() throws {
+    let child = ProcessRecord.make(201, parent: 200, path: "/opt/bin/example-worker")
+    func idle(_ own: IdleTime, below: IdleTime) throws -> String? {
+      let scene = Scene.session(.idle, active: 2, Self.server, child)
+      return try Self.facts(about: 200, in: scene.with { $0.idle = [200: own, 201: below] })["Idle"]
+    }
+    let early = IdleTime.idle(since: Scene.ago(hours: 3), exactly: true)
+    let late = IdleTime.idle(since: Scene.ago(minutes: 11), exactly: true)
+    let long = IdleTime.busy(since: Scene.ago(hours: 3, minutes: 40))
+    let short = IdleTime.busy(since: Scene.ago(hours: 1))
+
+    #expect(try idle(early, below: late) == "3h 0m, 11m with what it started")
+    #expect(try idle(late, below: long) == "11m, busy for 3h 40m with what it started")
+    #expect(try idle(late, below: .busy(since: nil)) == "11m, busy with what it started")
+    // One of them has worked all the time.
+    #expect(
+      try idle(short, below: long) == "busy for 1h 0m, busy for 3h 40m with what it started")
+    #expect(
+      try idle(.busy(since: nil), below: long) == "busy, busy for 3h 40m with what it started")
+    #expect(
+      try idle(.notWatched, below: late) == "Nobody has watched it, 11m with what it started")
+    // Nothing that it started has done anything later.
+    #expect(try idle(late, below: early) == "11m")
+    #expect(try idle(early, below: early) == "3h 0m")
+    #expect(try idle(early, below: .notWatched) == "3h 0m")
+    #expect(try idle(long, below: short) == "busy for 3h 40m")
+    #expect(try idle(long, below: .busy(since: nil)) == "busy for 3h 40m")
+  }
+
   // MARK: What it takes
 
   @Test func `what finished children used is told apart from its own work`() throws {
@@ -171,13 +202,14 @@ struct ProcessFactsTests {
   }
 
   /// Whatever has lost its parent hangs below launchd, which has not started it.
-  @Test func `launchd does not answer for the memory of the whole Mac`() throws {
+  @Test func `launchd does not answer for the whole Mac`() throws {
     let launchd = ProcessRecord.make(1, parent: 0, path: "/sbin/launchd", rss: 30_000_000, user: 0)
     let scene = Scene.session(.idle, active: 2, launchd, Self.server)
 
     #expect(
       try Self.facts(about: 1, in: scene)["Memory"]
         == "\(Format.memory(30_000_000)), with what it shares")
+    #expect(try Self.facts(about: 1, in: scene)["Idle"] == "Nobody has watched it")
   }
 
   @Test func `a process that grew says from how much and since when`() throws {
@@ -344,7 +376,10 @@ struct ProcessFactsTests {
     #expect(
       lines("Disk", "0,4 MB/s read, 0 MB/s written") == ["0,4_MB/s", "read,", "0_MB/s", "written"])
     #expect(lines("Started", "Today 16:41, 2d 6h ago") == ["Today", "16:41,", "2d_6h", "ago"])
-    #expect(lines("Idle", "at least 3h 5m") == ["at", "least", "3h_5m"])
+    #expect(
+      lines("Idle", "9h 0m, ≥ 3h 5m with what it started") == [
+        "9h_0m,", "≥_3h_5m", "with", "what", "it", "started",
+      ])
     #expect(lines("CPU", "4 %, 12.5 % of it") == ["4_%,", "12.5_%", "of", "it"])
     // A line can end after a slash, but not in the middle of a unit.
     #expect(ProcessFact("Disk", "1 MB/s", isAmount: true).wrappingText == "1\u{a0}MB/\u{2060}s")

@@ -28,8 +28,11 @@ struct ProcessTotals {
 
 extension IdleTime {
   /// The shorter one of two. Whoever nobody watches says nothing about the other.
-  fileprivate func shorter(_ other: IdleTime) -> IdleTime {
+  func shorter(_ other: IdleTime) -> IdleTime {
     switch (self, other) {
+    // Together they have worked for as long as whichever began first.
+    case (.busy(let since), .busy(let otherSince)):
+      .busy(since: [since, otherSince].compactMap(\.self).min())
     case (.notWatched, _), (.idle, .busy): other
     case (_, .notWatched), (.busy, _): self
     case (.idle(let since, let exactly), .idle(let otherSince, let otherExactly)):

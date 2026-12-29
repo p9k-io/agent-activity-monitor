@@ -49,7 +49,7 @@ public struct ProcessOrder: SortComparator, Sendable {
   private func byName(_ lhs: ProcessRow, _ rhs: ProcessRow) -> ComparisonResult {
     let byName = order.compare(names: lhs.name, rhs.name)
     return byName == .orderedSame
-      ? order.compare(names: lhs.detail ?? "", rhs.detail ?? "") : byName
+      ? order.compare(names: lhs.ownDetail ?? "", rhs.ownDetail ?? "") : byName
   }
 }
 

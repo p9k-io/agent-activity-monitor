@@ -112,6 +112,22 @@ private struct Lines {
       isInside ? places : places.filter { matches[$0] || leads[$0] }
     }
 
+    /// What runs in a line that is closed, when that is one thing: the Session, the Project or the
+    /// application that the nearest of those below it belong to, as long as no line above says it.
+    func contents(of place: Int, besides said: [String]) -> String? {
+      var contents: String?
+      var pending = forest.children[place]
+      while let next = pending.popLast() {
+        guard let owner = profiles[next].belonging.distinction, !said.contains(owner) else {
+          pending += forest.children[next]
+          continue
+        }
+        guard contents == nil || contents == owner else { return nil }
+        contents = owner
+      }
+      return contents
+    }
+
     /// The lines of some that hang below the same process, the last one first.
     func lines(_ places: [Int], depth: Int, isInside: Bool, said: [String]) -> [Pending] {
       shown(places, isInside: isInside).map { place in
@@ -121,8 +137,12 @@ private struct Lines {
         let opensByItself = leads[place] && (isNarrow || !matches[place])
         let isOpen = question.isOpen(profile.id, opensByItself: opensByItself)
         let hasMore = !shown(forest.children[place], isInside: isInside).isEmpty
+        // A terminal has a line for each of its shells, and they would all read the same. A root
+        // is hardly ever one of many.
+        let needsContents = detail == nil && hasMore && !isOpen && depth > 0
         let row = ProcessRow(
-          profile, totals[place], detail: detail, depth: depth,
+          profile, totals[place], detail: detail,
+          contents: needsContents ? contents(of: place, besides: said) : nil, depth: depth,
           branch: hasMore ? isOpen ? .open : .closed : .none, opensByItself: opensByItself,
           isMatch: matches[place], now: now)
         let more = [row.name, detail].compactMap(\.self).filter { !said.contains($0) }

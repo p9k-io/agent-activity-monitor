@@ -60,7 +60,7 @@ extension ProcessProfile {
     facts += [
       ProcessFact(
         "Started", startText(now: now, calendar: calendar, locale: locale), isAmount: true),
-      ProcessFact("Idle", idle.factText(now: now), isAmount: true),
+      ProcessFact("Idle", idleText(among: profiles, in: tree, now: now), isAmount: true),
       ProcessFact("CPU", cpuText(locale), isAmount: true),
       ProcessFact(
         "Memory", memoryText(in: tree, now: now), note: growth == nil ? nil : Self.mayLeak,
@@ -112,6 +112,26 @@ extension ProcessProfile {
     return "\(day) \(time), \(Format.span(from: process.startedAt, to: now)) ago"
   }
 
+  /// How long it has done nothing, and how long with what it started when that is less.
+  ///
+  /// The line of the table and the Verdict go by the latter. Without a word about that, one of them
+  /// would say that it works and this that it is idle.
+  private func idleText(
+    among profiles: [ProcessProfile], in tree: ProcessTree, now: Date
+  ) -> String {
+    let own = idle.factText(now: now)
+    let below = Set(started(in: tree).map(\.key))
+    let all = profiles.lazy.filter { below.contains($0.id) }.reduce(idle) { $0.shorter($1.idle) }
+      .factText(now: now)
+    return all == own ? own : "\(own), \(all) with what it started"
+  }
+
+  /// Everything it has started that still runs.
+  private func started(in tree: ProcessTree) -> [ProcessRecord] {
+    // Whatever has lost its parent hangs below launchd, which has not started it.
+    process.pid > 1 ? tree.descendants(of: process.pid) : []
+  }
+
   private func cpuText(_ locale: Locale) -> String {
     guard process.isMeasured else { return ProcessFact.notTold }
     let own = Format.cpu(usage.ownPercent, locale: locale)
@@ -134,9 +154,7 @@ extension ProcessProfile {
         ", up from \(Format.memory(growth.from)) "
         + "\(Format.span(from: growth.since, to: now)) ago"
     }
-    // Whatever has lost its parent hangs below launchd, which has not started it.
-    let started = process.pid > 1 ? tree.descendants(of: process.pid) : []
-    let more = started.reduce(0) { $0 + $1.memoryBytes }
+    let more = started(in: tree).reduce(0) { $0 + $1.memoryBytes }
     if more > 0 { text += ", \(Format.memory(held + more)) with what it started" }
     return text
   }
@@ -179,6 +197,7 @@ extension Format {
     text
       .replacing(#/(\d) ([KMGT]B|bytes|%)/#) { "\($0.output.1)\u{a0}\($0.output.2)" }
       .replacing(#/(\d[dhm]) (\d+[hms])/#) { "\($0.output.1)\u{a0}\($0.output.2)" }
+      .replacing("≥ ", with: "≥\u{a0}")
       .replacing("B/s", with: "B/\u{2060}s")
   }
 
