@@ -75,7 +75,7 @@ struct OpenCodeWindowTests {
     [], ["/work/alpha"], ["--auto", "/work/alpha"], ["mini"], ["run", "Fix the login"],
     ["--print-logs", "run", "stats"], ["--prompt", "serve"], ["-p", "stats", "/work/alpha"],
     ["--log-level", "debug"], ["--log-level=debug", "--continue"], ["--server=localhost:4096"],
-    ["./serve"], ["--", "/work/alpha"],
+    ["./serve"], ["--", "/work/alpha"], ["run", "--", "--version"],
   ]
 
   @Test(arguments: windows)
@@ -96,6 +96,20 @@ struct OpenCodeWindowTests {
   @Test(arguments: others)
   func `any other command is no window`(words: [String]) {
     #expect(scene.read([Scene.window(10, words)]).sessions == [])
+  }
+
+  /// The desktop application asks for the version before it uses the program, and so does whoever
+  /// connects to the shared server.
+  static let questions: [[String]] = [
+    ["--version"], ["-v"], ["--help"], ["-h"], ["--wizard"], ["--completions", "zsh"],
+    ["--completions=zsh"], ["--log-level", "debug", "--version"], ["-v", "/work/alpha"],
+    ["run", "--help"], ["serve", "--help"], ["serve", "--service", "--version"],
+    ["serve", "--stdio", "-h"],
+  ]
+
+  @Test(arguments: questions)
+  func `a question to the program is neither a window nor a server`(words: [String]) {
+    #expect(!OpenCodeProcesses(.of(Scene.window(10, words))).isRunning)
   }
 
   @Test func `what is not OpenCode, or runs no more, is no window`() {
@@ -155,6 +169,20 @@ struct OpenCodeWindowTests {
     ]
 
     #expect(scene.read(processes).sessions.map(\.id.value) == ["ses_long"])
+  }
+
+  /// Whoever wrote that was a newer OpenCode than the one that wrote the others.
+  @Test func `one whose times nobody can read is later than one with times`() throws {
+    try home.add("ses_a", busy: 200, idle: 300)
+    try home.add("ses_b", busy: 100, idle: 150)
+    try home.hideTimes(of: "ses_b")
+    let window = Scene.window(10, ["--session", "ses_a"])
+
+    let processes = [window, Scene.server(11, of: 10), Scene.tool(12, below: 11, for: "ses_b")]
+    let session = try #require(scene.read(processes).sessions.first)
+
+    #expect(session.id.value == "ses_b")
+    #expect(session.state == .unknown)
   }
 
   @Test func `an identifier of an agent stands for the conversation at the top`() throws {

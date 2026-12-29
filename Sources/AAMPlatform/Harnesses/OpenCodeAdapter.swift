@@ -6,8 +6,8 @@ import Synchronization
 ///
 /// OpenCode keeps what it knows about its conversations in one database, and nowhere which of
 /// them a window shows. That is told from what the window was started with, from the markers of
-/// what its server runs, and from what an earlier look found. Whatever cannot be read is not
-/// known, see ADR 0002.
+/// what its server runs, and from what an earlier look found. The tabs of a window only say what
+/// it may show. Whatever cannot be read is not known, see ADR 0002.
 public final class OpenCodeAdapter: HarnessAdapter {
   public let harness = HarnessID.openCode
   public let markerNames: Set<String> = [
@@ -21,6 +21,7 @@ public final class OpenCodeAdapter: HarnessAdapter {
   private let home: String
   private let database: OpenCodeDatabase
   private let desktop: OpenCodeDesktop
+  private let tabs: OpenCodeTabs
   private let projects: any ProjectResolver
   private let wokeAt: @Sendable () -> Date?
   private let claudeOwners = Mutex(ClaudeSessionOwners())
@@ -35,6 +36,7 @@ public final class OpenCodeAdapter: HarnessAdapter {
     database = OpenCodeDatabase(
       url: home.appendingPathComponent(".local/share/opencode/opencode.db"))
     desktop = OpenCodeDesktop(home: home)
+    tabs = OpenCodeTabs(home: home)
     self.projects = projects
     self.wokeAt = wokeAt
   }
@@ -57,7 +59,9 @@ public final class OpenCodeAdapter: HarnessAdapter {
     guard processes.isRunning || !traces.conversations.isEmpty else { return HarnessReading() }
     let surroundings = OpenCodePass.Surroundings(
       snapshot: snapshot, processes: processes, traces: traces, memory: memory,
-      tabs: processes.hasApplication ? desktop.conversations() : [], wokeAt: wokeAt(), home: home)
+      openInApp: processes.hasApplication ? desktop.conversations() : [],
+      tabs: processes.windowsHere.isEmpty ? OpenCodeTabs.Lists() : tabs.lists(),
+      wokeAt: wokeAt(), home: home)
     let found = claudeOwners.withLock { owners in
       database.look { look in
         let pass = try OpenCodePass(surroundings, claudeOwners: &owners, look: look)

@@ -72,7 +72,7 @@ extension OpenCodePass {
     }
     // What may be of one of several is in doubt as well while another one of them is a Session.
     let live = places.intersection(claimed[OpenCodeAdapter.sessionMarker] ?? [])
-    let open = try live.union(mayBeOpen(places.subtracting(live), besides: sessions))
+    let open = try live.union(open(among: places.subtracting(live), besides: sessions))
 
     var unknown: [String: Set<String>] = [:]
     unknown[OpenCodeAdapter.sessionMarker] = conversations.filter {
@@ -87,16 +87,13 @@ extension OpenCodePass {
 
   /// Those of these conversations somebody may still have open, although no window is known to
   /// show them.
-  private func mayBeOpen(
-    _ conversations: Set<String>, besides sessions: [OpenCodeSession]
+  private func open(
+    among conversations: Set<String>, besides sessions: [OpenCodeSession]
   ) throws -> Set<String> {
     // Where an engine runs, each of them is a Session of its own, or it is over.
     guard processes.shared.isEmpty else { return [] }
     let lost = sessions.filter { $0.conversation == nil }.flatMap(\.windows)
-    let found = try look.conversations(conversations)
-    return try conversations.filter { id in
-      try isOpenInApp(id) ?? true
-        || found[id].map { try mayBeInWindow($0, besides: lost) } ?? false
-    }
+    let found = try look.conversations(conversations).values
+    return Set(try found.filter { try mayBeOpen($0, besides: lost) }.map(\.id))
   }
 }

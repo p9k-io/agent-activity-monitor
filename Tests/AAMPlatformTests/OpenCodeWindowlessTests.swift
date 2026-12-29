@@ -83,6 +83,18 @@ struct OpenCodeWindowlessTests {
     Case(
       testDescription: "the Mac woke up long ago as well", write: over(5), processes: [detached],
       woke: now - 2 * hour, state: nil),
+    Case(
+      testDescription: "nobody can read when somebody worked in it",
+      write: {
+        try over(5)($0)
+        try $0.hideTimes(of: "ses_a")
+      }, processes: [detached], state: .unknown),
+    Case(
+      testDescription: "nobody can read that, and there is nothing else to see",
+      write: {
+        try over(5)($0)
+        try $0.hideTimes(of: "ses_a")
+      }, state: nil),
     Case(testDescription: "it is over and has nothing", write: over(0.1), state: nil),
     Case(
       testDescription: "it has an application open", write: over(0.1),
@@ -103,8 +115,18 @@ struct OpenCodeWindowlessTests {
       processes: [detached, Scene.window(10, [], in: "/work/beta", at: now - 6 * hour)],
       state: nil),
     Case(
-      testDescription: "a window that was opened later cannot", write: over(5),
-      processes: [detached, Scene.window(10, [], at: now - 4 * hour)], state: nil),
+      testDescription: "a window that was opened later may show it as the last of its folder",
+      write: over(5), processes: [detached, Scene.window(10, [], at: now - 4 * hour)], state: .idle),
+    Case(
+      testDescription: "a window whose folder is hidden may show the last one of any",
+      write: over(5), processes: [detached, Scene.window(10, [], in: nil, at: now - 4 * hour)],
+      state: .idle),
+    Case(
+      testDescription: "a window that was opened later cannot once another one is the last",
+      write: {
+        try over(5)($0)
+        try $0.add("ses_last", busy: now - 5 * hour, idle: now - 4.5 * hour)
+      }, processes: [detached, Scene.window(10, [], at: now - 4 * hour)], state: nil),
     Case(
       testDescription: "a window on another Mac cannot", write: over(5),
       processes: [

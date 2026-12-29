@@ -34,6 +34,10 @@ struct OpenCodeCommand {
     "acp", "api", "auth", "debug", "login", "machine", "mcp", "models", "pair", "plugin",
     "reload", "service", "session", "stats", "uninstall", "update", "upgrade",
   ]
+  /// The options that make any command tell something about the program instead of doing its work.
+  private static let questions: Set<String> = [
+    "--version", "-v", "--help", "-h", "--wizard", "--completions",
+  ]
   private static let keptOptions: Set<String> = ["--standalone", "--auto"]
 
   /// Nil when the system did not tell the arguments.
@@ -60,7 +64,9 @@ struct OpenCodeCommand {
       }
     }
     role =
-      if command == "serve" {
+      if !Self.questions.isDisjoint(with: options + values.keys) {
+        .other
+      } else if command == "serve" {
         options.contains("--stdio")
           ? .windowServer : .engine(comesBack: options.contains("--service"))
       } else if let command, Self.others.contains(command) {

@@ -267,6 +267,21 @@ struct ProgramCatalogTests {
     #expect(program(path, arguments).label == label)
   }
 
+  /// The desktop application brings a copy of the program and starts the shared server from that.
+  @Test(arguments: ["opencode", "opencode-cli", "opencode-cli-dev"])
+  func `OpenCode is known by every name its program has`(name: String) {
+    for folder in [
+      "/opt/bin/", "/Applications/OpenCode.app/Contents/Resources/",
+      "/Users/me/Library/Application Support/ai.opencode.desktop/cli/9.9.9-arm64/",
+    ] {
+      for path in [folder + name, folder + name + ".exe"] {
+        #expect(program(path, [path, "--session", "ses_a"]).label == "OpenCode", "\(path)")
+        #expect(
+          program(path, [path, "serve", "--service"]).label == "OpenCode · server", "\(path)")
+      }
+    }
+  }
+
   static let processManagers: [(path: String, arguments: [String], label: String)] = [
     // The daemon writes this over its command line.
     ("/opt/bin/node", ["PM2 v5.4.2: God Daemon (/Users/me/.pm2)"], "PM2"),

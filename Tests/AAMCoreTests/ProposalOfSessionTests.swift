@@ -115,6 +115,50 @@ struct ProposalOfSessionTests {
         + "and 2 more.")
   }
 
+  /// One of its agents works, although the conversation itself has answered.
+  @Test func `work in the background goes on in the shared service, and the dialog says so`() throws
+  {
+    #expect(
+      try proposal(Self.connected(.background, running: false)).cautions == [
+        Caution(
+          key: "onlyWindow:opencode:a",
+          text: "Only the window closes. The conversation stays in the shared OpenCode service."),
+        Caution(
+          key: "background:opencode:a",
+          text: "Work the Session \"Checkout redesign\" started goes on in the background, in the "
+            + "shared OpenCode service."),
+      ])
+    // What runs in a server of its own ends with that.
+    #expect(
+      try proposal(Self.connected(.background, ownServer: true)).text("background:opencode:a")
+        == "Work the Session \"Checkout redesign\" started is still running in the background.")
+  }
+
+  @Test func `of many windows on the shared service the dialog says all that in short`() throws {
+    let scene = Self.connected(.background, running: false).with { scene in
+      for number in 1...3 {
+        let window = ProcessRecord.make(
+          110 + Int32(number), parent: 90, path: "/opt/bin/opencode", terminal: true)
+        scene.processes.append(window)
+        scene.sessions.append(
+          .make(
+            "b\(number)", root: window, harness: .openCode, title: "Task \(number)",
+            state: .background, engines: [VerdictRulesTests.opencode]))
+      }
+    }
+
+    let proposal = try #require(scene.proposal(ending: 80))
+
+    #expect(proposal.keys.filter { $0.hasPrefix("background:") }.count == 4)
+    #expect(
+      proposal.sentences == [
+        "Only the windows of 4 Sessions close: \"Checkout redesign\", \"Task 1\", \"Task 2\" and 1 "
+          + "more. The conversations stay in the shared OpenCode service.",
+        "Work 4 of these Sessions started goes on in the background, in the shared OpenCode "
+          + "service: \"Checkout redesign\", \"Task 1\", \"Task 2\" and 1 more.",
+      ])
+  }
+
   @Test func `a window with a server of its own ends with that, and its branches go on`() throws {
     let proposal = try proposal(Self.connected(ownServer: true))
 

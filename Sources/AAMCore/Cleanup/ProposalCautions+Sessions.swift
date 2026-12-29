@@ -24,7 +24,7 @@ extension ProposalCautions {
     }
       + nested(isAsked[false] ?? []) + inside + windows + stillRunning(others) + states(of: others)
       + goingOnInService(connected)
-      + states(of: connected, except: .working)
+      + states(of: connected, except: [.working, .background])
       + sessions.closing.compactMap { mayShow($0.session) }
   }
 
@@ -101,26 +101,31 @@ extension ProposalCautions {
     }
   }
 
+  /// What does not end when only the windows of some Sessions close.
   private func goingOnInService(_ groups: [SessionInventory]) -> [Caution] {
-    let working = groups.map(\.session).filter { $0.state == .working }
     guard let service = groups.first.flatMap(service)?.phrase else { return [] }
-    if let only = working.first, working.count == 1, draft.namedSessions.contains(only.id) {
-      return [
-        Caution(key: "working:\(only.id)", text: "The Session goes on working in \(service).")
-      ]
-    }
+    let sessions = groups.map(\.session)
+    let working = sessions.filter { $0.state == .working }
+    let isNamed = working.count == 1 && draft.namedSessions.contains(working[0].id)
     return each(working, "working") {
-      "The Session \($0) goes on working in \(service)."
+      "The Session \(isNamed ? "" : "\($0) ")goes on working in \(service)."
     } many: {
       "\($0) of these Sessions go on working in \(service): \($1)."
     }
+      + each(sessions.filter { $0.state == .background }, "background") {
+        "Work the Session \($0) started goes on in the background, in \(service)."
+      } many: {
+        "Work \($0) of these Sessions started goes on in the background, in \(service): \($1)."
+      }
   }
 
   /// What Sessions that end are doing, when a person should know before they do.
+  ///
+  /// - Parameter told: What something else has been said about already.
   private func states(
-    of groups: [SessionInventory], except told: SessionState? = nil
+    of groups: [SessionInventory], except told: Set<SessionState> = []
   ) -> [Caution] {
-    let sessions = groups.map(\.session).filter { $0.state != told }
+    let sessions = groups.map(\.session).filter { !told.contains($0.state) }
     func those(_ state: SessionState) -> [Session] { sessions.filter { $0.state == state } }
     return each(those(.working), "working") {
       "The Session \($0) is working right now. Ending it stops that work in the middle."

@@ -133,6 +133,37 @@ struct OpenCodeDatabaseTests {
     #expect(found.first { $0.id == "ses_new" }?.directory == "/work/beta")
   }
 
+  /// Whether there is the index that makes it quick or not.
+  @Test(arguments: OpenCodeHome.otherTimes.keys.sorted(), [true, false])
+  func `one of which nobody can read when it changed may have changed since`(
+    form: String, hasIndex: Bool
+  ) throws {
+    if !hasIndex { try home.change("DROP INDEX session_v2_parent_time_updated_idx") }
+    for id in ["ses_a", "ses_b"] { try home.add(id, busy: 5, idle: 10) }
+    try home.add("ses_agent", parent: "ses_b", written: 10)
+    try home.hideTimes(of: "ses_a", "ses_agent", as: form)
+
+    let found = try #require(database.look { try $0.conversations(changedSince: after(20)) })
+
+    #expect(found.map(\.id) == ["ses_a"])
+    // What else is known of it still is.
+    #expect(found.first?.changedAt == after(10))
+  }
+
+  /// Whether there is the index that makes it quick or not.
+  @Test(arguments: [true, false])
+  func `the last conversation at the top of a folder is the one written last`(hasIndex: Bool) throws
+  {
+    if !hasIndex { try home.change("DROP INDEX session_v2_parent_time_updated_idx") }
+    try home.add("ses_old", busy: 10, idle: 20)
+    try home.add("ses_last", busy: 5, idle: 6, written: 30)
+    try home.add("ses_agent", parent: "ses_last", written: 40)
+    try home.add("ses_there", in: "/work/alpha/app", written: 50)
+
+    #expect(database.look { try $0.last(in: "/work/alpha") } == "ses_last")
+    #expect(database.look { try $0.last(in: "/work/beta") } == .some(nil))
+  }
+
   @Test func `the session of Claude Code a conversation goes on in is told both ways`() throws {
     try home.setClaudeSession("uuid-1", of: "ses_a")
     try home.setClaudeSession("uuid-2", of: "ses_b")
@@ -192,6 +223,48 @@ struct OpenCodeDatabaseTests {
       let found = try #require(database.look { try $0.activity(of: "ses_a") })
       #expect(found.lastWorkedAt == nil, "\(value)")
     }
+  }
+
+  /// The latest of several times says nothing while one of them may be later.
+  @Test(arguments: OpenCodeHome.otherTimes.keys.sorted())
+  func `when something was last written is not known once one of the times cannot be real`(
+    form: String
+  ) throws {
+    let family = ["ses_a", "ses_agent", "ses_below"]
+    func written(in id: String) throws -> Date? {
+      try #require(database.look { try $0.activity(of: id) }).lastWrittenAt
+    }
+    for hidden in family {
+      try home.change("DELETE FROM session_v2")
+      try home.add("ses_a", busy: 10, idle: 20)
+      try home.add("ses_agent", parent: "ses_a", idle: 30)
+      try home.add("ses_below", parent: "ses_agent", idle: 40)
+      try home.add("ses_b", idle: 50)
+      #expect(try written(in: "ses_a") == after(40))
+
+      try home.hideTimes(of: hidden, as: form)
+
+      #expect(try written(in: "ses_a") == nil, "\(hidden)")
+      #expect(try written(in: "ses_b") == after(50))
+    }
+  }
+
+  /// SQLite leaves it out of the least and of the greatest one.
+  @Test func `a time that is missing cannot be real either`() throws {
+    let home = try OpenCodeHome(
+      schema: OpenCodeHome.schema.replacing("time_updated integer NOT NULL", with: "time_updated"))
+    let database = OpenCodeDatabase(url: home.file)
+    try home.add("ses_a", busy: 10, idle: 20)
+    try home.add("ses_agent", parent: "ses_a", idle: 30)
+    try home.add("ses_below", parent: "ses_agent", idle: 40)
+    try home.hideTimes(of: "ses_a", as: "NULL")
+
+    for id in ["ses_a", "ses_agent"] {
+      let written = try #require(database.look { try $0.activity(of: id) }).lastWrittenAt
+      #expect(written == (id == "ses_a" ? nil : after(40)))
+    }
+    try home.change("DELETE FROM session_v2 WHERE id = 'ses_below'")
+    #expect(try #require(database.look { try $0.activity(of: "ses_a") }).lastWrittenAt == nil)
   }
 
   // MARK: Failures

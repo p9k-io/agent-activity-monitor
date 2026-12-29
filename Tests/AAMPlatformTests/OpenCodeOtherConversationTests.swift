@@ -124,6 +124,80 @@ struct OpenCodeOtherConversationTests {
     #expect(scene.read([Scene.window(10, [], in: nil)]).sessions.first?.mayShow == nil)
   }
 
+  // MARK: One that is older than the window
+
+  /// What a window may show that was opened after everybody was done, and that nobody can place.
+  func mayShow(
+    _ words: [String] = [], in folder: String? = "/work/alpha", beside others: ProcessRecord...
+  ) -> OtherConversation? {
+    let window = Scene.window(10, words, in: folder, at: 900)
+    return scene.read([window] + others).session("pid-10")?.mayShow
+  }
+
+  /// `--continue` opens it, and nothing is written before somebody goes on in it.
+  @Test(arguments: [["--continue"], ["-c", "--auto"], []])
+  func `a window nobody can place may show the last one of its folder, however old that is`(
+    words: [String]
+  ) throws {
+    let window = Scene.window(10, words, at: 900)
+
+    let session = try #require(scene.read([window]).sessions.first)
+
+    #expect(session.id.value == "pid-10")
+    #expect(session.mayShow?.id.value == "ses_a")
+    #expect(session.mayShow?.title == "Fix the login")
+    #expect(session.state == .unknown)
+    #expect(session.resumeCommand == nil)
+  }
+
+  @Test func `that is the one at the top in exactly its folder that was written last`() throws {
+    try home.add("ses_b", busy: 100, idle: 110, written: 500)
+    try home.add("ses_agent", parent: "ses_a", busy: 310, written: 600)
+    try home.add("ses_there", in: "/work/alpha/app", busy: 700, idle: 800)
+    #expect(mayShow() == other("ses_b"))
+    #expect(mayShow(in: "/work") == nil)
+
+    // One that is put away is not opened again. Before that nobody could put one away.
+    try home.change("ALTER TABLE session_v2 ADD COLUMN time_archived integer")
+    let later = OpenCodeScene(sharing: home)
+    func last() -> String? {
+      later.read([Scene.window(10, at: 900)]).sessions.first?.mayShow?.id.value
+    }
+    #expect(last() == "ses_b")
+    try home.change("UPDATE session_v2 SET time_archived = time_updated WHERE id = 'ses_b'")
+    #expect(last() == "ses_a")
+    try home.change("UPDATE session_v2 SET time_archived = time_updated")
+    #expect(last() == nil)
+  }
+
+  @Test func `it may show each of its tabs as well, and the last that was worked in is meant`()
+    throws
+  {
+    try home.add("ses_b", in: "/work/beta", busy: 400, idle: 500)
+    try home.add("ses_c", busy: 10, idle: 20)
+    #expect(mayShow() == other("ses_a", "Fix the login"))
+
+    try home.setTabs(inFolders: ["/work/alpha": ["ses_c", "ses_b"], "/work/gamma": ["ses_a"]])
+    #expect(mayShow() == other("ses_b"))
+    #expect(mayShow(in: "/work/gamma") == other("ses_a", "Fix the login"))
+    // One whose folder is hidden may have the tabs of any, and one that is connected elsewhere has
+    // none of these.
+    #expect(mayShow(in: nil) == other("ses_b"))
+    #expect(mayShow(["--server=https://example.com"]) == nil)
+
+    // What somebody has worked in since the window was opened counts like any other.
+    try home.add("ses_d", busy: 910, idle: 920)
+    #expect(mayShow() == other("ses_d"))
+  }
+
+  @Test func `what another window is known to show is not what it shows`() throws {
+    try home.add("ses_b", busy: 10, idle: 20)
+    try home.openInTabs("ses_a", "ses_b")
+    #expect(mayShow(beside: Scene.window(30, ["-s", "ses_a"])) == other("ses_b"))
+    #expect(
+      mayShow(beside: Scene.window(30, ["-s", "ses_a"]), Scene.window(31, ["-s", "ses_b"])) == nil)
+  }
+
   // MARK: What it is doing
 
   @Test func `while the other one works nobody can tell what the window does`() throws {
@@ -140,6 +214,25 @@ struct OpenCodeOtherConversationTests {
     try home.add("ses_agent", parent: "ses_b", busy: 410, written: 950, claimed: 410)
     #expect(scene.read([window, server]).sessions.first?.state == .unknown)
     #expect(scene.read([window, server], at: 90_000).sessions.first?.state == .unknown)
+  }
+
+  /// Of that one nobody knows either whether it rests. No other window is in doubt for it.
+  @Test(arguments: OpenCodeHome.otherTimes.keys.sorted())
+  func `nor can they while the times of the other one cannot be read`(form: String) throws {
+    try home.add("ses_b", busy: 400, idle: 500)
+    try home.add("ses_c", busy: 550, idle: 600)
+    let windows = [window, server, Scene.window(30, ["--session", "ses_c"], at: 100)]
+    #expect(scene.read(windows).session("ses_a")?.state == .idle)
+    try home.hideTimes(of: "ses_b", as: form)
+
+    let reading = scene.read(windows)
+
+    let session = try #require(reading.session("ses_a"))
+    #expect(session.mayShow == other("ses_b"))
+    #expect(session.state == .unknown)
+    #expect(session.lastActivityAt == after(300))
+    #expect(reading.session("ses_c")?.mayShow == nil)
+    #expect(reading.session("ses_c")?.state == .idle)
   }
 
   @Test func `one that waits for an answer rests like the one before`() throws {

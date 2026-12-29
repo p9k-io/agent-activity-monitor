@@ -30,10 +30,10 @@ extension ProgramCatalog {
   private static let agents: [Entry] = [
     agent("Claude Code", files: ["claude", "@anthropic-ai/claude-code"]),
     agent("Codex", files: ["codex", "@openai/codex"]),
-    agent("OpenCode", files: ["opencode", "opencode-ai", "@opencode/cli"]),
+    agent("OpenCode", files: openCode),
     Entry(
-      "OpenCode", part: "server", files: ["opencode", "opencode-ai", "@opencode/cli"],
-      commands: ["serve"], isScript: true, "Does the work of one or more OpenCode windows.",
+      "OpenCode", part: "server", files: openCode, commands: ["serve"], isScript: true,
+      "Does the work of one or more OpenCode windows.",
       busyWhen: "one of its Sessions works", lost: "What its Sessions are doing breaks off.",
       startsAgain: "the next OpenCode window starts it again", comesBack: .withNextUse),
     Entry(
@@ -53,6 +53,9 @@ extension ProgramCatalog {
       "Agent Activity Monitor", part: "command line tool", files: ["aam"],
       "Tells a terminal or an AI agent what runs on this Mac."),
   ]
+
+  /// Its program by all its names, and its packages.
+  private static let openCode = ProcessRecord.openCodeNames + ["opencode-ai", "@opencode/cli"]
 
   private static func agent(_ name: String, files: [String]) -> Entry {
     Entry(

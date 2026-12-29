@@ -161,8 +161,13 @@ private struct Pass {
     guard Self.restingStates.contains(session.state), let active = session.lastActivityAt
     else { return nil }
     guard session.mayShow != nil else { return active }
-    // Somebody may have gone on in another conversation there. Then the window did something.
-    let window = group.processes.filter { $0.evidence == .tree && !$0.process.isZombie }
+    // Somebody may have gone on in another conversation there. Then the window did something. A
+    // server it has for itself keeps up with what those of all others write, so what that does says
+    // nothing about it.
+    let window = group.processes.filter {
+      $0.evidence == .tree && !$0.process.isZombie
+        && !catalog.isOwnServer($0.process, of: session.id.harness)
+    }
     return idleSince(window.map(\.process)).map { max(active, $0) }
   }
 

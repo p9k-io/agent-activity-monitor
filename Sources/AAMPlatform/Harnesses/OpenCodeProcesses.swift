@@ -27,6 +27,8 @@ struct OpenCodeProcesses {
 
   /// The newest first.
   let windows: [Window]
+  /// Those that show what is on this Mac. Every conversation asks for them.
+  let windowsHere: [Window]
   /// The one that comes back when it is gone is first, and then the newest.
   let shared: [Shared]
   /// Whether any server runs, so that there may be conversations at work.
@@ -56,8 +58,7 @@ struct OpenCodeProcesses {
     var hasApplication = false
     for process in snapshot.processes where !process.isZombie {
       if process.executablePath.hasSuffix(Self.application) { hasApplication = true }
-      guard process.isProgram(named: "opencode"), let command = OpenCodeCommand(process.arguments)
-      else { continue }
+      guard process.isOpenCode, let command = OpenCodeCommand(process.arguments) else { continue }
       switch command.role {
       case .window: windows.append((process, command))
       case .windowServer: servers.append(process)
@@ -125,6 +126,7 @@ struct OpenCodeProcesses {
     .sorted {
       ($0.process.startedAt, $0.process.pid) > ($1.process.startedAt, $1.process.pid)
     }
+    windowsHere = self.windows.filter { !$0.isElsewhere }
     shared = engines.map { engine, process in
       Shared(engine: engine, process: process, tools: tools(of: process))
     }

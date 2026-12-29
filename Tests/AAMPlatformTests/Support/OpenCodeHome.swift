@@ -69,6 +69,21 @@ final class OpenCodeHome {
       time(claimed))
   }
 
+  /// What a new version of OpenCode may write where milliseconds were, by what it is.
+  static let otherTimes = [
+    "seconds": "time_updated / 1000", "microseconds": "time_updated * 1000",
+    "text": "strftime('%Y-%m-%dT%H:%M:%SZ', time_updated / 1000, 'unixepoch')",
+    "a word": "'soon'", "nothing": "0",
+  ]
+
+  /// Writes when something was last written in these conversations in a way nobody can read.
+  func hideTimes(of conversations: String..., as form: String = "seconds") throws {
+    let time = Self.otherTimes[form] ?? form
+    for id in conversations {
+      try change("UPDATE session_v2 SET time_updated = \(time) WHERE id = '\(id)'")
+    }
+  }
+
   /// Adds a message with the tools it called, each by its name and what became of it.
   func addMessage(
     of id: String, type: String = "assistant", tools: [(name: String, status: String)] = []
@@ -147,5 +162,39 @@ extension OpenCodeHome {
   /// A tab as the desktop application writes it.
   static func tab(_ conversation: String) -> String {
     #"{"type":"session","server":"sidecar","sessionId":"\#(conversation)"}"#
+  }
+}
+
+// MARK: Windows in a terminal
+
+extension OpenCodeHome {
+  /// Where windows in a terminal keep their tabs. A release of OpenCode has a folder there, and so
+  /// has each other channel.
+  var stateFolder: URL { url.appendingPathComponent(".local/state/opencode") }
+
+  /// Opens these conversations in tabs of the windows in a folder, and of no others.
+  func openInTabs(_ conversations: String..., of folder: String = "/work/alpha") throws {
+    try setTabs(inFolders: [folder: conversations])
+  }
+
+  /// Writes the tabs as windows in a terminal do.
+  ///
+  /// - Parameters:
+  ///   - everywhere: The tabs all windows share, for a person who wants that.
+  ///   - file: Its place among the state of OpenCode.
+  func setTabs(
+    inFolders folders: [String: [String]], everywhere: [String] = [],
+    file: String = "latest/tui/tabs.json"
+  ) throws {
+    func list(_ conversations: [String]) -> String {
+      let tabs = conversations.map { #"{"sessionID":"\#($0)","title":"Fix the login"}"# }
+      return #"{"tabs":[\#(tabs.joined(separator: ","))],"unread":{}}"#
+    }
+    let lists = folders.map { #""\#($0)":\#(list($1))"# }.joined(separator: ",")
+    try setTabs(#"{"global":\#(list(everywhere)),"cwd":{\#(lists)}}"#, file: file)
+  }
+
+  func setTabs(_ text: String, file: String = "latest/tui/tabs.json") throws {
+    try scratch.file(".local/state/opencode/\(file)", text)
   }
 }

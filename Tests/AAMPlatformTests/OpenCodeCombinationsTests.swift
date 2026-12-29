@@ -15,6 +15,7 @@ struct OpenCodeCombinationsTests {
     /// `ses_c`, so everything it runs has the marker of that as well.
     case service, byHand
     /// A window on `ses_a`, and one of which nobody can tell what it shows, with its own server.
+    /// That was opened after `ses_a` was over, and has it in a tab.
     case window, lostWindow
     /// Something that server runs for an agent of `ses_a`, and the one by hand for `ses_b`.
     case branchOfA, branchOfB
@@ -43,6 +44,7 @@ struct OpenCodeCombinationsTests {
       "ses_c", in: "/work/beta", busy: now - 2 * hour, written: now - 60, claimed: now - 2 * hour)
     try home.setClaudeSession(Self.uuid, of: "ses_c")
     try home.openInApp("ses_a")
+    try home.openInTabs("ses_a")
   }
 
   func processes(_ parts: Set<Part>) -> [ProcessRecord] {
@@ -61,7 +63,13 @@ struct OpenCodeCombinationsTests {
       ),
       (.byHand, [Scene.window(22, ["serve"], in: "/home/someone", at: 100)]),
       (.window, [Scene.window(10, ["--session", "ses_a"], markers: [Scene.marker: "ses_b"])]),
-      (.lostWindow, [Scene.window(11), Scene.server(12, of: 11), Scene.tool(13, below: 12)]),
+      (
+        .lostWindow,
+        [
+          Scene.window(11, at: Self.now - Self.hour),
+          Scene.server(12, of: 11, at: Self.now - Self.hour), Scene.tool(13, below: 12),
+        ]
+      ),
       (
         .branchOfA,
         [
@@ -129,7 +137,7 @@ struct OpenCodeCombinationsTests {
     }
     let isServing = !parts.isDisjoint(with: [.service, .byHand])
     // Somebody has it in front of them.
-    if !parts.isDisjoint(with: [.window, .application]) {
+    if !parts.isDisjoint(with: [.window, .lostWindow, .application]) {
       check(!isLeft(50), "what ses_a needs was left behind")
       if isServing, parts.contains(.left) {
         check(owner(50) == "ses_a", "ses_a is without what it started")

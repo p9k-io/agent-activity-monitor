@@ -13,6 +13,9 @@ struct OpenCodeServiceTests {
     "00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002"
   )
 
+  /// Where the desktop application keeps its copy of the program.
+  static let desktop = "/Users/me/Library/Application Support/ai.opencode.desktop/cli/9.9.9-arm64"
+
   let scene: OpenCodeScene
   var home: OpenCodeHome { scene.home }
   /// It shows `ses_a`, and was the first to need the shared server.
@@ -35,10 +38,13 @@ struct OpenCodeServiceTests {
     reading.session(session)?.branches.map(\.pid).sorted()
   }
 
-  /// npm calls the file `.exe` on every system, and OpenCode starts its servers by the file.
+  /// npm calls the file `.exe` on every system, and OpenCode starts its servers by the file. The
+  /// desktop application has a copy of the program that goes by another name.
   @Test(arguments: [
     "/opt/bin/opencode", "/opt/lib/node_modules/@opencode/cli/bin/opencode.exe",
-    "/opt/lib/node_modules/opencode-ai/bin/opencode.exe",
+    "/opt/lib/node_modules/opencode-ai/bin/opencode.exe", "\(desktop)/opencode-cli",
+    "\(desktop)/opencode-cli.exe", "\(desktop)/opencode-cli-dev",
+    "\(desktop)/opencode-cli-dev.exe",
   ])
   func `the servers of an OpenCode are found wherever that came from`(file: String) {
     let window = ProcessRecord.make(10, path: file, arguments: ["opencode"])
@@ -52,6 +58,37 @@ struct OpenCodeServiceTests {
     #expect(found.windows.map(\.process.pid) == [10])
     #expect(found.windows.first?.server?.pid == 11)
     #expect(found.engines == [Engine(root: service.key, harness: .openCode, comesBack: true)])
+  }
+
+  @Test(arguments: ["opencode-cli", "opencode-cli-dev"])
+  func `the service the desktop application has started works for everybody`(program: String) throws
+  {
+    try home.add("ses_c", in: "/work/gamma", busy: 900, written: 990, claimed: 900)
+    try home.setClaudeSession(Self.first, of: "ses_c")
+    let file = "\(Self.desktop)/\(program)"
+    let service = ProcessRecord.make(
+      20, parent: 90, path: file, arguments: [file, "serve", "--service"], cwd: "/", terminal: false
+    )
+    var memory = Memory.empty
+
+    let reading = scene.look(
+      [
+        Scene.app(90), service, terminals, Scene.window(10, ["--session", "ses_a"]),
+        Scene.shell(40, below: 21), Scene.tool(41, below: 40, for: "ses_agent"),
+        Scene.claude(30, "--resume", Self.first, below: 20), Scene.shell(32, below: 30),
+        // It has let go of this one.
+        Scene.tool(50, for: "ses_c"),
+      ], remembering: &memory)
+
+    // Claude Code in there is no Session, whatever works there works, and nothing is left behind.
+    #expect(reading.sessions.map(\.id.value) == ["ses_a", "ses_b", "ses_c"])
+    #expect(reading.sessions.map(\.state) == [.idle, .idle, .working])
+    #expect(reading.inventory.session(owning: 41)?.id.value == "ses_b")
+    #expect(reading.inventory.session(owning: 32)?.id.value == "ses_c")
+    #expect(reading.inventory.session(owning: 50)?.id.value == "ses_c")
+    #expect(reading.engines.first?.processes.map(\.process.pid) == [20, 21])
+    // Whoever ends the application or slows it down leaves all of that alone.
+    #expect(reading.tree.descendants(of: 90) == [])
   }
 
   // MARK: Branches

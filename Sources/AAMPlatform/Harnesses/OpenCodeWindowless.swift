@@ -30,19 +30,16 @@ extension OpenCodePass {
     let standing = try standing(of: id, in: neighbours(of: conversation))
     // What it has left running is there for somebody who comes back to it before long, or who may
     // still have it open.
-    let isOpen = isOpenInApp(id)
     let isLeft =
       try branches.detached.contains(id)
-      && (isOpen ?? true || isRecent(standing.lastActivityAt)
-        || mayBeInWindow(conversation, besides: lost))
+      && (isRecent(standing.lastActivityAt) || mayBeOpen(conversation, besides: lost))
     guard isAtWork || isLeft else { return nil }
 
     var session = OpenCodeSession(windows: [], conversation: id)
     session.title = conversation.title
     session.directory = conversation.directory
-    session.state = standing.state
-    session.lastActivityAt = standing.lastActivityAt
-    session.isOpenInApp = isOpen ?? false
+    session.tell(standing)
+    session.isOpenInApp = isOpenInApp(id) ?? false
     session.branches = served
     session.engines = try engines(of: id)
     session.isAtWork = isAtWork
@@ -61,19 +58,28 @@ extension OpenCodePass {
     return Set(there.isEmpty ? processes.engines.prefix(1).map(\.root) : there)
   }
 
-  /// Whether a window may have a conversation open that none is known to show. Its run may go on in
-  /// the server of one that shows another conversation by now. Or somebody worked in it after one
-  /// was opened that nobody can place.
+  /// Whether somebody may still have a conversation open that no window is known to show, for any
+  /// of these reasons:
+  ///
+  /// - It is in a tab of the desktop application or of a window.
+  /// - Its run goes on in the server of a window that shows another conversation by now.
+  /// - A window nobody can place was opened before somebody last worked in it, or could begin with
+  ///   it, because it is the last one of its folder.
+  /// - Nobody can read when somebody worked in it.
   ///
   /// - Parameter lost: The windows of which nobody can tell what they show.
-  func mayBeInWindow(
+  func mayBeOpen(
     _ conversation: OpenCodeDatabase.Conversation, besides lost: [Window]
   ) throws -> Bool {
+    let id = conversation.id
     let neighbours = neighbours(of: conversation)
-    let standing = try standing(of: conversation.id, in: neighbours)
-    if standing.isAtWork { return true }
-    guard let at = standing.lastActivityAt else { return false }
-    let lost = Set(lost.map(\.process.pid))
-    return neighbours.contains { lost.contains($0.process.pid) && $0.process.startedAt < at }
+    // While nobody can tell what is in the tabs, it may be in one of any window that could have it.
+    if isOpenInApp(id) ?? true || isInTab(id) ?? !neighbours.isEmpty { return true }
+    let standing = try standing(of: id, in: neighbours)
+    if standing.isAtWork || !standing.isReadable { return true }
+    let lost = Set(lost.map(\.process.key))
+    let opened = neighbours.map(\.process).filter { lost.contains($0.key) }.map(\.startedAt).min()
+    guard let opened else { return false }
+    return try standing.workedAt > opened || look.last(in: conversation.directory) == id
   }
 }

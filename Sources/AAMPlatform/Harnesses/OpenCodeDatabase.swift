@@ -22,7 +22,9 @@ final class OpenCodeDatabase: @unchecked Sendable {
     let lastBegunAt: Date?
     /// When a run last began or ended.
     let lastWorkedAt: Date?
-    /// When anything was last written, by a person as well.
+    /// When anything was last written, by a person as well. Each of the conversations has such a
+    /// time, so it is nil when one of these is no time that can be real: a new version of OpenCode
+    /// may write them in another way.
     let lastWrittenAt: Date?
   }
 
@@ -57,6 +59,8 @@ final class OpenCodeDatabase: @unchecked Sendable {
     let file: FileIdentity
     /// Whether plugins keep anything in it.
     let hasPlugins: Bool
+    /// Whether a conversation can be put away in it.
+    let hasArchive: Bool
   }
 
   private let url: URL
@@ -106,7 +110,8 @@ final class OpenCodeDatabase: @unchecked Sendable {
       throw StoreError(description: "\(url.path): \(table) has another shape")
     }
     let opened = Connection(
-      database: database, file: file, hasPlugins: try has(["key", "value"], in: "kv"))
+      database: database, file: file, hasPlugins: try has(["key", "value"], in: "kv"),
+      hasArchive: try has(["time_archived"], in: "session_v2"))
     connection = opened
     tops = [:]
     return opened
@@ -124,6 +129,7 @@ extension OpenCodeDatabase {
       /// For this one alone, in which nothing changes.
       var activities: [String: Activity] = [:]
       var questions: [String: Bool] = [:]
+      var last: [String: String?] = [:]
     }
 
     fileprivate let connection: Connection
@@ -143,13 +149,29 @@ extension OpenCodeDatabase {
       return Dictionary(found.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
     }
 
-    /// The conversations at the top in which something was written since a moment.
+    /// The conversations at the top in which something was written since a moment, as far as anybody
+    /// can tell. A time that is too early to be real does not say that nothing was.
     func conversations(changedSince date: Date) throws -> [Conversation] {
       try database.rows(
         """
         SELECT \(Self.conversation) FROM session_v2
-        WHERE parent_id IS NULL AND time_updated >= ?
+        WHERE parent_id IS NULL AND (time_updated >= ? OR time_updated <= \(Self.earliest))
         """, .integer(Int64(date.timeIntervalSince1970 * 1000)), read: conversation)
+    }
+
+    /// The conversation at the top that was written last in exactly this folder. A window that is
+    /// told to go on without saying with which one opens it, unless somebody has put it away.
+    func last(in directory: String) throws -> String? {
+      if let known = found.last[directory] { return known }
+      let last = try database.rows(
+        """
+        SELECT id FROM session_v2 WHERE parent_id IS NULL AND directory = ?
+          \(connection.hasArchive ? "AND time_archived IS NULL" : "")
+        ORDER BY time_updated DESC LIMIT 1
+        """, .text(directory)
+      ) { $0.text(0) }.first
+      found.last[directory] = .some(last)
+      return last
     }
 
     private static let conversation = "id, directory, title, time_updated, time_busy, time_idle"
@@ -192,10 +214,11 @@ extension OpenCodeDatabase {
       func ask(_ question: String) throws -> (activity: Activity, goesDeeper: Bool)? {
         try database.rows(question, .text(id)) { row in
           let times = (0..<3).map { Date(milliseconds: row.double($0)) }
+          let sign = row.integer(3)
           let activity = Activity(
             lastBegunAt: times[0], lastWorkedAt: times[..<2].compactMap(\.self).max(),
-            lastWrittenAt: times[2])
-          return (activity: activity, goesDeeper: row.double(3) == 1)
+            lastWrittenAt: sign == 2 ? nil : times[2])
+          return (activity: activity, goesDeeper: sign > 0)
         }.first
       }
       // Few agents have any of their own, and to go down step by step takes twice as long.
@@ -207,8 +230,14 @@ extension OpenCodeDatabase {
       return activity
     }
 
+    private static let earliest = Int64(Date.earliestMilliseconds)
+
+    /// The last column is 1 when an agent has some of its own, and 2 when something was written too
+    /// early to be real, or at no time at all. The latest time does not show that. One that is too
+    /// late, or no number, is the latest itself. To ask for the earliest as well takes longer.
     private static let activityWithAgents = """
-      SELECT max(busy), max(idle), max(written), max(has_agents) FROM (
+      SELECT max(busy), max(idle), max(written),
+        max(CASE WHEN written > \(earliest) THEN has_agents ELSE 2 END) FROM (
         SELECT time_busy AS busy, time_idle AS idle, time_updated AS written, 0 AS has_agents
         FROM session_v2 WHERE id = ?1
         UNION ALL
@@ -226,7 +255,8 @@ extension OpenCodeDatabase {
         SELECT s.id, s.time_busy, s.time_idle, s.time_updated
         FROM session_v2 s JOIN family ON s.parent_id = family.id
         LIMIT 100000)
-      SELECT max(busy), max(idle), max(written), 0 FROM family
+      SELECT max(busy), max(idle), max(written),
+        max(CASE WHEN written > \(earliest) THEN 0 ELSE 2 END) FROM family
       """
 
     /// The conversations with a run that is not over, and when it began. A server that ended in

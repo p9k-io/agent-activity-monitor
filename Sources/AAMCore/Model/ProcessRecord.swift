@@ -50,6 +50,10 @@ public struct ProcessRecord: Sendable, Equatable, Identifiable {
     let markers: [String: String]
     /// What the program is called. Every look compares it many times.
     let name: String
+    /// The program in the first word it was started with, which every look compares as well. Nil
+    /// when that is no program: npm writes what it was asked to run over its own command line, as
+    /// in `npm exec @openai/codex`.
+    let startedAs: String?
 
     package init(
       executablePath: String, arguments: [String] = [], workingDirectory: String? = nil,
@@ -60,6 +64,10 @@ public struct ProcessRecord: Sendable, Equatable, Identifiable {
       self.workingDirectory = workingDirectory
       self.markers = markers
       name = executablePath.lastComponent.withoutExe
+      let word = arguments.first.flatMap {
+        $0.hasPrefix("/") || !$0.containsBytes(of: " ") ? $0 : nil
+      }
+      startedAs = word?.lastComponent.withoutExe
     }
 
     package static func == (left: Origin, right: Origin) -> Bool {
@@ -190,13 +198,20 @@ public struct ProcessRecord: Sendable, Equatable, Identifiable {
   /// Whether it runs the program with this name, by its file or by the word it was started with.
   public func isProgram(named program: String) -> Bool {
     // Of somebody else's process macOS may tell nothing but a name, and that is not enough.
-    if name == program, executablePath.hasPrefix("/") { return true }
-    // The last letters tell nearly all processes apart, and this is asked on every look.
-    guard let word = arguments.first, word.hasSuffix(program) || word.hasSuffix(".exe")
+    name == program && executablePath.hasPrefix("/") || origin.startedAs == program
+  }
+
+  /// What the program of OpenCode is called. The desktop application starts the shared server from
+  /// a copy that goes by another name, and by a third one in what developers build.
+  package static let openCodeNames = ["opencode", "opencode-cli", "opencode-cli-dev"]
+
+  /// Whether it runs the program of OpenCode, by whichever of its names.
+  package var isOpenCode: Bool {
+    // All of them begin alike. That tells nearly all processes apart, and this is asked about each
+    // of them on every look.
+    guard name.hasPrefix("opencode") || origin.startedAs?.hasPrefix("opencode") == true
     else { return false }
-    // npm writes what it was asked to run over its own command line: `npm exec @openai/codex`.
-    return (word.hasPrefix("/") || !word.contains(" "))
-      && word.lastComponent.withoutExe == program
+    return Self.openCodeNames.contains { isProgram(named: $0) }
   }
 
   /// The markers that say something about this process. What an engine was started with, everything

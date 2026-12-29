@@ -183,6 +183,64 @@ struct OpenCodeStateTests {
     #expect(try session([window, server], at: 1000).state == .working)
   }
 
+  // MARK: Times nobody can read
+
+  /// That is not the same as a conversation in which nothing has happened.
+  @Test(arguments: OpenCodeHome.otherTimes.keys.sorted())
+  func `nobody can tell what one does whose times cannot be read`(form: String) throws {
+    try home.add("ses_a", title: "Fix the login", busy: 500, idle: 600)
+    #expect(try session([window, server], at: 1000).state == .idle)
+    try home.hideTimes(of: "ses_a", as: form)
+
+    func check(_ processes: [ProcessRecord]) throws {
+      let session = try session(processes, at: 1000)
+      #expect(session.state == .unknown)
+      #expect(session.lastActivityAt == nil)
+      #expect(session.title == "Fix the login")
+      #expect(session.resumeCommand == "opencode --session ses_a")
+    }
+    try check([window, server])
+    try check([window, server, Scene.tool(12, below: 11, for: "ses_a")])
+
+    // Whatever else is written down about it, and in whichever way.
+    try home.change("UPDATE session_v2 SET time_suspended = time_busy")
+    try check([window, server])
+    try check([window, server, Scene.tool(12, below: 11, for: "ses_a")])
+    try home.addMessage(of: "ses_a", tools: [("question", "running")])
+    try check([window, server])
+    try home.change("UPDATE session_v2 SET time_busy = time_updated, time_idle = time_updated")
+    try check([window, server])
+  }
+
+  @Test func `one whose agent has such a time may have been at work since`() throws {
+    try home.add("ses_a", busy: 500, idle: 600)
+    try home.add("ses_agent", parent: "ses_a", busy: 510, idle: 520)
+    try home.hideTimes(of: "ses_agent")
+
+    let session = try session([window, server], at: 1000)
+
+    #expect(session.state == .unknown)
+    #expect(session.lastActivityAt == nil)
+  }
+
+  @Test func `everything else is as well known as before`() throws {
+    for id in ["ses_a", "ses_b", "ses_c"] { try home.add(id, busy: 500, idle: 600) }
+    try home.add("ses_d", busy: 700, written: 900, claimed: 700)
+    try home.hideTimes(of: "ses_b", "ses_c")
+    let windows = [
+      window, server, Scene.window(30, ["-s", "ses_b"]), Scene.window(40, ["-s", "ses_d"]),
+    ]
+
+    let reading = scene.read(windows + [Scene.service(20)])
+
+    #expect(reading.session("ses_a")?.state == .idle)
+    #expect(reading.session("ses_a")?.lastActivityAt == after(600))
+    #expect(reading.session("ses_a")?.mayShow == nil)
+    #expect(reading.session("ses_b")?.state == .unknown)
+    #expect(reading.session("ses_d")?.state == .working)
+    #expect(reading.sessions.count == 3)
+  }
+
   // MARK: A database that cannot be read
 
   /// Ways in which the database gives no answer.

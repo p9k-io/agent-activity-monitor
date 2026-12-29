@@ -12,11 +12,14 @@ final class OpenCodeDesktop: @unchecked Sendable {
     let windowIds: [String]
   }
 
-  /// A tab may be of something else than a conversation, or of a server elsewhere.
+  /// A tab may be of something else than a conversation, or of a server elsewhere. One that does
+  /// not say of which server it is may be of the shared one.
   private struct Tab: Decodable {
     let type: String
     let server: String?
     let sessionId: String?
+
+    var isOpenHere: Bool { type == "session" && (server ?? "sidecar") == "sidecar" }
   }
 
   /// How long to wait for somebody who holds the file.
@@ -70,7 +73,7 @@ final class OpenCodeDesktop: @unchecked Sendable {
     ) { $0.text(0) }.first
     guard let list else { return nil }
     return try JSONDecoder().decode([Tab].self, from: Data(list.utf8))
-      .filter { $0.type == "session" && $0.server == "sidecar" }
+      .filter(\.isOpenHere)
       .map { tab in
         guard let conversation = tab.sessionId else { throw unexpected(state) }
         return conversation

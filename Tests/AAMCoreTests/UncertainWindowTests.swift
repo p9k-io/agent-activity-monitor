@@ -3,11 +3,15 @@ import Foundation
 import Testing
 
 /// A window that may show another conversation than the one it is known for. How long that one has
-/// rested says little then, so what the window itself did counts as well.
+/// rested says little then, so what the window itself did counts as well, and what it has started.
 struct UncertainWindowTests {
   let now = epoch.addingTimeInterval(500 * 3600)
   let window = ProcessRecord.make(100, path: "/opt/bin/opencode", terminal: true)
-  let server = ProcessRecord.make(101, parent: 100, path: "/opt/bin/opencode")
+  /// The server it has for itself. That starts everything else.
+  let server = ProcessRecord.make(
+    101, parent: 100, path: "/opt/bin/opencode", arguments: ["opencode", "serve", "--stdio"])
+  let script = ProcessRecord.make(
+    104, parent: 101, path: "/opt/bin/node", arguments: ["node", "jobs/import.mjs"])
   let simulator = ProcessRecord.make(
     700, path: "/Library/Developer/CoreSimulator/Volumes/x/usr/libexec/backboardd",
     cwd: "/work/alpha")
@@ -45,32 +49,64 @@ struct UncertainWindowTests {
       launch: LaunchState(readAt: now), now: now)
   }
 
-  /// For how many hours the conversation has rested, the window and its server, and since when
-  /// the Session counts as idle.
-  static let rests: [(conversation: Double, window: Double, server: Double, idle: Double?)] = [
+  /// For how many hours the conversation has rested, the window and a script it has started, and
+  /// since when the Session counts as idle.
+  static let rests: [(conversation: Double, window: Double, script: Double, idle: Double?)] = [
     (30, 26, 40, 26), (30, 40, 26, 26), (25, 40, 40, 25), (30, 3, 40, nil), (30, 40, 3, nil),
     (20, 40, 40, nil),
   ]
 
   @Test(arguments: rests)
   func `a Session is idle since the last of its conversation and its window`(
-    conversation: Double, window rested: Double, server served: Double, idle: Double?
+    conversation: Double, window rested: Double, script ran: Double, idle: Double?
   ) {
     let expected = idle.map { StaleFinding.Reason.sessionIdle(since: ago(hours: $0)) }
 
     // Whether somebody watched it stop or only saw it doing nothing since.
     for isExact in [true, false] {
-      let memory = memory([(window, rested), (server, served)], isExact: isExact)
-      let found = findings([window, server], session(active: conversation), memory)
+      let memory = memory([(window, rested), (server, 40), (script, ran)], isExact: isExact)
+      let found = findings([window, server, script], session(active: conversation), memory)
       #expect(found.map(\.reason) == [expected].compactMap(\.self))
     }
   }
 
   @Test func `a window that works, or that nobody watches, is not judged`() {
-    #expect(findings([window, server], session(active: 30), .empty).isEmpty)
-    #expect(findings([window, server], session(active: 30), memory([(window, 40)])).isEmpty)
-    #expect(
-      findings([window, server], session(active: 30), memory([(window, 40), (server, 0)])).isEmpty)
+    for watched in [[], [(window, 0)], [(server, 40)]] as [[(ProcessRecord, Double)]] {
+      #expect(findings([window, server], session(active: 30), memory(watched)).isEmpty)
+    }
+  }
+
+  /// It keeps up with what the servers of all other windows write, so it works whenever somebody
+  /// works in one of those.
+  @Test(arguments: [0, 3, 26, nil])
+  func `what its own server does says nothing about a window`(hours: Double?) {
+    let served = hours.map { [(server, $0)] } ?? []
+
+    let found = findings([window, server], session(active: 30), memory([(window, 40)] + served))
+
+    #expect(found.map(\.reason) == [.sessionIdle(since: ago(hours: 30))])
+  }
+
+  /// A script, an MCP server, two other agents, and a server that anybody can come to.
+  static let others: [ProcessRecord] = [
+    ("/opt/bin/node", ["node", "jobs/import.mjs"]),
+    ("/opt/bin/node", ["node", "/opt/lib/node_modules/@playwright/mcp/cli.js"]),
+    ("/opt/bin/codex", ["codex", "exec"]), ("/opt/bin/opencode", ["opencode", "run"]),
+    ("/opt/bin/opencode", ["opencode", "serve", "--port", "4096"]),
+  ].map { .make(105, parent: 101, path: $0, arguments: $1) }
+
+  @Test(arguments: others)
+  func `whatever else it has started counts, also when nobody watches it`(process: ProcessRecord) {
+    func found(_ worked: [(ProcessRecord, Double)]) -> [StaleFinding.Reason] {
+      findings(
+        [window, server, process], session(active: 30),
+        memory([(window, 40), (server, 40)] + worked)
+      ).map(\.reason)
+    }
+
+    #expect(found([(process, 0)]) == [])
+    #expect(found([(process, 26)]) == [.sessionIdle(since: ago(hours: 26))])
+    #expect(found([]) == [])
   }
 
   @Test func `neither what has ended nor what has come loose stands in for the window`() {
@@ -95,6 +131,7 @@ struct UncertainWindowTests {
     }
 
     #expect(quiet(memory([(window, 3), (server, 4)])) == [.projectQuiet(since: ago(hours: 3))])
+    #expect(quiet(memory([(window, 3), (server, 0)])) == [.projectQuiet(since: ago(hours: 3))])
     #expect(quiet(memory([(window, 1), (server, 4)])) == [])
     #expect(quiet(.empty) == [])
   }

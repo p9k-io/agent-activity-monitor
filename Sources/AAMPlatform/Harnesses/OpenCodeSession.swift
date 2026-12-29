@@ -16,7 +16,7 @@ struct OpenCodeSession {
   var directory: String?
   var state = SessionState.unknown
   var lastActivityAt: Date?
-  /// The conversation the window may have gone on to.
+  /// The conversation the window may have gone on to, or may have been opened with.
   var mayShow: OpenCodeDatabase.Conversation?
   /// Whether the desktop application has the conversation open.
   var isOpenInApp = false
@@ -29,6 +29,12 @@ struct OpenCodeSession {
   /// Whether it works, waits, or has something running in an engine, as opposed to having only
   /// left something behind. Nobody asks this about one with a window.
   var isAtWork = false
+
+  /// Tells what the conversation is doing, unless nobody can read its times.
+  mutating func tell(_ standing: OpenCodePass.Standing) {
+    guard standing.isReadable else { return }
+    (state, lastActivityAt) = (standing.state, standing.lastActivityAt)
+  }
 
   /// What is left to say when the database cannot be read: the conversation a window showed at an
   /// earlier look, or was started with, and what was remembered of it.
@@ -44,7 +50,7 @@ struct OpenCodeSession {
       return OpenCodeSession(
         windows: windows, conversation: conversation, title: known?.title,
         project: known?.project,
-        isOpenInApp: conversation.map { surroundings.tabs?.contains($0) == true } ?? false,
+        isOpenInApp: conversation.map { surroundings.openInApp?.contains($0) == true } ?? false,
         markers: conversation.map { [OpenCodeAdapter.sessionMarker: [$0]] } ?? [:])
     }
   }

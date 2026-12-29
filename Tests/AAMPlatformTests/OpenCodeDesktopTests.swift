@@ -36,6 +36,18 @@ struct OpenCodeDesktopTests {
     #expect(OpenCodeDesktop(home: home.url).conversations() == ["ses_a", "ses_b"])
   }
 
+  /// It has the shared one unless it says something else.
+  @Test func `a tab that does not say on which server is open`() throws {
+    try home.setTabs([
+      "w1": """
+      {"type":"session","sessionId":"ses_a"},{"type":"session","server":null,"sessionId":"ses_b"},
+      {"type":"session","server":"","sessionId":"ses_c"},{"type":"draft","sessionId":"ses_d"}
+      """
+    ])
+
+    #expect(OpenCodeDesktop(home: home.url).conversations() == ["ses_a", "ses_b"])
+  }
+
   @Test func `nothing is read but one row for each window`() throws {
     // Whoever asks for the value of another row gets an error instead of what somebody wrote.
     try home.setTabs(["w1": OpenCodeHome.tab("ses_a"), "w2": OpenCodeHome.tab("ses_b")])

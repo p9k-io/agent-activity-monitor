@@ -84,11 +84,13 @@ struct OpenCodeUnknownMarkersTests {
 
   // MARK: Conversations nobody shows
 
-  @Test func `without an engine a conversation is over when no window can show it`() {
+  @Test func `without an engine a conversation is over when no window can show it`() throws {
+    try home.add("ses_last", busy: 400, idle: 500)
     #expect(unknown(tool) == [:])
-    // A window in another folder does not count, nor one opened after everything was over.
+    // A window in another folder does not count, nor one opened after everything was over, which
+    // begins with the last conversation at most.
     #expect(unknown(tool, elsewhere[0]) == [:])
-    #expect(unknown(tool, Scene.window(10, [], at: 301)) == [:])
+    #expect(unknown(tool, Scene.window(10, [], at: 501)) == [:])
     // Nor does one that shows what is on another Mac.
     #expect(unknown(tool, Scene.window(10, ["--server=https://example.com"], at: 100)) == [:])
   }
@@ -96,11 +98,32 @@ struct OpenCodeUnknownMarkersTests {
   @Test func `one that a window may show is in doubt, with its agents`() throws {
     try home.setClaudeSession(Self.first, of: "ses_agent")
     let top = Scene.tool(51, for: "ses_a")
-    // The window was opened before the conversation was last worked in.
-    for window in [Scene.window(10, [], at: 100), Scene.window(10, [], in: nil, at: 100)] {
+    // The window was opened before the conversation was last worked in, or after that. Then it may
+    // show the last one of its folder.
+    for window in [
+      Scene.window(10, [], at: 100), Scene.window(10, [], in: nil, at: 100),
+      Scene.window(10, [], at: 301), Scene.window(10, [], in: nil, at: 301),
+    ] {
       #expect(
         unknown(tool, top, window)
           == [Scene.marker: ["ses_a", "ses_agent"], Scene.claudeMarker: [Self.first]])
+    }
+  }
+
+  @Test func `one with times nobody can read is in doubt, whatever runs`() throws {
+    try home.add("ses_b", busy: 200, idle: 300)
+    try home.setClaudeSession(Self.first, of: "ses_agent")
+    let other = Scene.tool(51, for: "ses_b")
+    #expect(unknown(tool, other) == [:])
+
+    for hidden in ["ses_a", "ses_agent"] {
+      try home.hideTimes(of: hidden)
+      for processes in [[], [elsewhere[0]], elsewhere] {
+        let reading = scene.read([tool, other] + processes)
+        #expect(
+          reading.unknownMarkers
+            == [Scene.marker: ["ses_agent"], Scene.claudeMarker: [Self.first]])
+      }
     }
   }
 
