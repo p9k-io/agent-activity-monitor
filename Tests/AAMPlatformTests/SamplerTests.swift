@@ -117,22 +117,18 @@ struct SamplerTests {
     #expect(samples.map { $0.usage.cpuPercent(of: shell.key) } == [0, 0, 40])
   }
 
-  @Test func `a Culprit is what uses as much as a person chose, from the first look on`() async {
-    // It uses half a core all the time.
-    let source = ScriptedSource(
-      (0...3).map { look in
-        snapshot(after: Double(look) * 10, process(1, cpu: Int64(look) * 5))
-      })
-    let sampler = Sampler(
-      source: source, observer: Observer(source: source, adapters: []), store: nil,
-      settings: Sampler.Settings(culpritThreshold: 60), ownUser: 501)
+  @Test func `a Culprit is what uses at least a quarter of one core`() async {
+    let (sampler, _) = sampler([
+      snapshot(
+        after: 0, process(1, path: "/opt/bin/busy", cpu: 0),
+        process(2, path: "/opt/bin/calm", cpu: 0)),
+      snapshot(
+        after: 100, process(1, path: "/opt/bin/busy", cpu: 25),
+        process(2, path: "/opt/bin/calm", cpu: 24)),
+    ])
 
     _ = await sampler.tick()
-    #expect(await sampler.tick().culprits.isEmpty)
-    await sampler.update(Sampler.Settings(culpritThreshold: 40))
-    #expect(await sampler.tick().culprits.map(\.culprit.cpuPercent) == [50])
-    await sampler.update(Sampler.Settings(culpritThreshold: 60))
-    #expect(await sampler.tick().culprits.isEmpty)
+    #expect(await sampler.tick().culprits.map(\.culprit.title) == ["busy"])
   }
 
   @Test func `a Culprit keeps the time it became one`() async {

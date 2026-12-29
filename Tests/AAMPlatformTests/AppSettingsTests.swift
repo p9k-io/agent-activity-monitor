@@ -26,7 +26,6 @@ final class AppSettingsTests {
     settings.idleDevServerHours = 3
     settings.quietProjectHours = 4
     settings.orphanMinutes = 5
-    settings.culpritThreshold = 50
     settings.alertsEnabled = true
     settings.alertAfterMinutes = 20
     settings.alertAboveCPU = 200
@@ -67,6 +66,15 @@ final class AppSettingsTests {
     #expect(isNothingNewOn(settings))
   }
 
+  /// In version 0.1.1 a person chose from how much CPU on something is a Culprit. The app does not list
+  /// them any more, so all that number could still do is to hold back an alert.
+  @Test func `a setting that is gone is left behind`() throws {
+    load("{\(Self.saved)}").save(to: defaults)
+
+    #expect(try saved()["idleSessionHours"] == 48 as NSNumber)
+    #expect(try saved()["culpritThreshold"] == nil)
+  }
+
   @Test func `what a person has chosen is there at the next start`() {
     var chosen = Self.ofSaved
     chosen.cleanupRules = CleanupRules(
@@ -98,8 +106,8 @@ final class AppSettingsTests {
 
   @Test(arguments: [
     "idleSessionHours", "idleDevServerHours", "quietProjectHours", "orphanMinutes",
-    "culpritThreshold", "alertsEnabled", "alertAfterMinutes", "alertAboveCPU", "cleanupRules",
-    "reminder", "overloadAlertEnabled", "isTidyCardClosed",
+    "alertsEnabled", "alertAfterMinutes", "alertAboveCPU", "cleanupRules", "reminder",
+    "overloadAlertEnabled", "isTidyCardClosed",
   ])
   func `what is unreadable costs only itself`(key: String) throws {
     AppSettings().save(to: defaults)
@@ -138,7 +146,7 @@ final class AppSettingsTests {
           thresholds: StaleThresholds(
             idleSession: .seconds(48 * 3600), idleDevServer: .seconds(3 * 3600),
             orphan: .seconds(5 * 60), quietProject: .seconds(4 * 3600)),
-          culpritThreshold: 50, cleanupRules: settings.cleanupRules, canNotify: false))
+          cleanupRules: settings.cleanupRules, canNotify: false))
   }
 
   // MARK: Notifications
@@ -166,12 +174,12 @@ final class AppSettingsTests {
     #expect(!isNeeded(from: one) { $0.cleanupRules.leftoversAfter = .seconds(60) })
     #expect(!isNeeded { $0.reminder.hour = 7 })
     #expect(!isNeeded { $0.isTidyCardClosed = true })
-    #expect(!isNeeded { $0.culpritThreshold = 50 })
+    #expect(!isNeeded { $0.idleSessionHours = 48 })
     var all = AppSettings()
     all.cleanupRules.enabled = Set(CleanupRule.allCases)
     all.reminder.isOn = true
     all.overloadAlertEnabled = true
     all.alertsEnabled = true
-    #expect(!isNeeded(from: all) { $0.culpritThreshold = 50 })
+    #expect(!isNeeded(from: all) { $0.idleSessionHours = 48 })
   }
 }

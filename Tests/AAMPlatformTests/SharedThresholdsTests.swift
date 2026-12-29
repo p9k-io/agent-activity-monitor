@@ -86,7 +86,8 @@ struct SharedThresholdsTests {
     // As at every start of the app, and when a person changes something else.
     await app.update(
       Sampler.Settings(
-        thresholds: StaleThresholds(orphan: .seconds(60)), culpritThreshold: 50))
+        thresholds: StaleThresholds(orphan: .seconds(60)),
+        cleanupRules: CleanupRules(enabled: [.leftovers])))
     #expect(try counter.take() == [:])
     await app.update(Sampler.Settings(thresholds: StaleThresholds(orphan: .seconds(90))))
 

@@ -10,8 +10,6 @@ public struct AppSettings: Codable, Equatable, Sendable {
   public var idleDevServerHours = 2.0
   public var quietProjectHours = 2.0
   public var orphanMinutes = 2.0
-  /// CPU use, in percent of one core, from which something is listed as a Culprit.
-  public var culpritThreshold = 25.0
   /// Whether a notification is sent about load that does not stop.
   public var alertsEnabled = false
   /// How long something must have been using CPU before a notification is sent.
@@ -42,7 +40,6 @@ public struct AppSettings: Codable, Equatable, Sendable {
     idleDevServerHours = value(.idleDevServerHours, or: idleDevServerHours)
     quietProjectHours = value(.quietProjectHours, or: quietProjectHours)
     orphanMinutes = value(.orphanMinutes, or: orphanMinutes)
-    culpritThreshold = value(.culpritThreshold, or: culpritThreshold)
     alertsEnabled = value(.alertsEnabled, or: alertsEnabled)
     alertAfterMinutes = value(.alertAfterMinutes, or: alertAfterMinutes)
     alertAboveCPU = value(.alertAboveCPU, or: alertAboveCPU)
@@ -74,7 +71,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         idleDevServer: .seconds(idleDevServerHours * 3600),
         orphan: .seconds(orphanMinutes * 60),
         quietProject: .seconds(quietProjectHours * 3600)),
-      culpritThreshold: culpritThreshold, cleanupRules: cleanupRules)
+      cleanupRules: cleanupRules)
   }
 
   /// Whether something was switched on since `old` that has to tell a person what it did or found.

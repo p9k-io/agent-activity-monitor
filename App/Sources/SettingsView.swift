@@ -68,16 +68,6 @@ struct SettingsView: View {
         }
       }
 
-      Section("Culprits") {
-        LabeledContent("Listed from") {
-          Stepper(
-            "\(Int(model.settings.culpritThreshold)) % of one core",
-            value: $model.settings.culpritThreshold, in: 5...200, step: 5
-          )
-          .accessibilityIdentifier("settings.culprits")
-        }
-      }
-
       Section {
         LabeledContent("Version") {
           HStack {

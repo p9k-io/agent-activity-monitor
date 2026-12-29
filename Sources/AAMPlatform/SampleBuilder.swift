@@ -9,9 +9,6 @@ struct SampleBuilder {
   /// How long the load of the whole Mac is kept to show how it went.
   private static let recentSpan: TimeInterval = 600
 
-  /// CPU use, in percent of one core, from which something counts as a Culprit.
-  var culpritThreshold = Sampler.Settings().culpritThreshold
-
   private let observer: Observer
   private let sockets: (any SocketSource)?
   private let stillness: (any StillnessSource)?
@@ -128,7 +125,7 @@ struct SampleBuilder {
     let now = reading.snapshot.takenAt
     let usage = look.usage ?? Usage([:])
 
-    let ranker = CulpritRanker(threshold: culpritThreshold)
+    let ranker = CulpritRanker()
     let groups = ranker.groups(
       in: reading.inventory, usage: usage, inducedLoad: facts.inducedLoad, memory: look.memory,
       catalog: catalog)

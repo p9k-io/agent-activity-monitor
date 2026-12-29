@@ -19,19 +19,16 @@ extension SystemProcessSource: SamplingSource {}
 public actor Sampler {
   public struct Settings: Sendable, Equatable {
     public var thresholds: StaleThresholds
-    /// CPU use, in percent of one core, from which something counts as a Culprit.
-    public var culpritThreshold: Double
     /// What is cleaned up without asking each time.
     public var cleanupRules: CleanupRules
     /// Whether macOS shows what the app has to say. Until it does, no rule ends anything.
     public var canNotify: Bool
 
     public init(
-      thresholds: StaleThresholds = StaleThresholds(), culpritThreshold: Double = 25,
+      thresholds: StaleThresholds = StaleThresholds(),
       cleanupRules: CleanupRules = CleanupRules(), canNotify: Bool = false
     ) {
       self.thresholds = thresholds
-      self.culpritThreshold = culpritThreshold
       self.cleanupRules = cleanupRules
       self.canNotify = canNotify
     }
@@ -131,7 +128,6 @@ public actor Sampler {
     builder = SampleBuilder(
       observer: observer, sockets: sockets, stillness: stillness, signatures: signatures,
       machineRights: machineRights, ownUser: ownUser)
-    builder.culpritThreshold = settings.culpritThreshold
   }
 
   /// A Sampler of this machine. Without a store it forgets everything when the app quits.
@@ -150,7 +146,6 @@ public actor Sampler {
   ///   the command line tool finds the same as the app.
   public func update(_ settings: Settings) {
     self.settings = settings
-    builder.culpritThreshold = settings.culpritThreshold
     try? store?.save(settings.thresholds)
   }
 
