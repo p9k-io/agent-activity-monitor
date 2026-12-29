@@ -138,10 +138,9 @@
   nonisolated struct RunningProcess {
     private(set) var process: DemoProcess
     let key: ProcessRecord.Key
-    /// When the demo has begun to follow it.
-    private let begin: Double
     /// What it had used by `since`.
     private var past: DemoUse
+    private var pastCalls = 0.0
     private var since: Double
     /// 1 is full speed.
     private var speed = 1.0
@@ -150,8 +149,7 @@
     init(_ process: DemoProcess, startedAt: Date, from seconds: Double) {
       self.process = process
       key = ProcessRecord.Key(pid: process.pid, startedAt: startedAt)
-      begin = max(seconds, process.start)
-      since = begin
+      since = max(seconds, process.start)
       // Whoever does nothing has done something once.
       let before = max(0, since - process.start)
       let once = process.megabytes / 15
@@ -173,6 +171,7 @@
 
     private mutating func stop(at seconds: Double) {
       past = used(at: seconds)
+      pastCalls = callCount(at: seconds)
       since = max(since, seconds)
     }
 
@@ -188,15 +187,19 @@
       let worked = speed * max(0, course(max(since, seconds)) - course(since))
       return past
         + DemoUse(
-          cpu: process.work.cpu / 100 * worked + 0.05 * untilLastWork(from: begin, to: seconds),
+          cpu: process.work.cpu / 100 * worked + 0.05 * untilLastWork(from: since, to: seconds),
           read: process.work.reads * 1e6 * worked, written: process.work.writes * 1e6 * worked)
     }
 
     /// The small calls it has made, or those its work takes.
     func calls(at seconds: Double) -> Int {
+      1000 + Int(callCount(at: seconds))
+    }
+
+    private func callCount(at seconds: Double) -> Double {
       let rate = process.calls + (process.work.counts ? 40 : 0)
-      return 1000
-        + Int(rate * max(0, seconds - begin) + 40 * untilLastWork(from: begin, to: seconds))
+      return pastCalls + rate * max(0, seconds - since) + 40
+        * untilLastWork(from: since, to: seconds)
     }
 
     /// For how long it has worked in a time, when it has stopped somewhere in there.
