@@ -1,16 +1,19 @@
+import Foundation
+
 /// Looking into a text by its bytes. `contains` and `split` compare whole characters, which takes
 /// about ten times as long, and these questions are asked about every process on every look. What
 /// is looked for is always plain ASCII, so both ways give the same answer.
 extension String {
-  func containsBytes(of part: String) -> Bool {
-    guard let first = part.utf8.first else { return true }
-    var rest = utf8[...]
-    while let start = rest.firstIndex(of: first) {
-      rest = rest[start...]
-      if rest.starts(with: part.utf8) { return true }
-      rest = rest.dropFirst()
+  package func containsBytes(of part: String) -> Bool {
+    var (text, part) = (self, part)
+    return text.withUTF8 { text in
+      part.withUTF8 { part in
+        guard let start = text.baseAddress, let wanted = part.baseAddress else {
+          return part.isEmpty
+        }
+        return memmem(start, text.count, wanted, part.count) != nil
+      }
     }
-    return false
   }
 
   /// The last component of a path.

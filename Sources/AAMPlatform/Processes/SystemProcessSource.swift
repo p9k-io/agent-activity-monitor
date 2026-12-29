@@ -1,5 +1,4 @@
 import AAMCore
-import AppKit
 import Foundation
 import Synchronization
 
@@ -12,15 +11,36 @@ import Synchronization
 /// more, so a caller that samples often asks for them only now and then.
 public final class SystemProcessSource: ProcessSource {
   private struct Remembered: Sendable {
-    var origins: [ProcessRecord.Key: (shortName: String, origin: Libproc.Origin)] = [:]
-    var others: [Int32: PsFacts] = [:]
+    var origins: [ProcessRecord.Key: (shortName: String, origin: ProcessRecord.Origin)] = [:]
+    /// What `ps` said about processes of other users, with the program it named.
+    var others: [Int32: (facts: PsFacts, origin: ProcessRecord.Origin?)] = [:]
+  }
+
+  /// What was read about a process.
+  private struct Read {
+    let entry: KernelProcess
+    /// What libproc says, for a process of the current user.
+    var vitals: Libproc.Vitals?
+    /// A zombie has none any more.
+    var origin: ProcessRecord.Origin?
+    /// What `ps` says, for a process of another user.
+    var facts: PsFacts?
+
+    /// Whether it counts when macOS lists the process among the running applications. It lists
+    /// some of its own as well, which run as another user.
+    var mayBeApplication: Bool { vitals != nil && !entry.isZombie }
   }
 
   private let libproc: Libproc
+  private let isFollowingApplications: Bool
   private let remembered = Mutex(Remembered())
 
-  public init(markerNames: Set<String>) {
+  /// - Parameter isFollowingApplications: Whether to hear from AppKit what changes about the running
+  ///   applications, instead of asking about each of them every time. It is worth it for whoever
+  ///   looks again and again.
+  public init(markerNames: Set<String>, isFollowingApplications: Bool = false) {
     libproc = Libproc(markerNames: markerNames)
+    self.isFollowingApplications = isFollowingApplications
   }
 
   public func snapshot() -> Snapshot {
@@ -37,46 +57,48 @@ public final class SystemProcessSource: ProcessSource {
       refreshingOtherUsers
       ? PsRunner.facts(
         ofUsers: Set(KernelProcessTable.read().lazy.map(\.userID).filter { $0 != me })) : nil
-    let applications = Self.applications()
     let takenAt = Date()
     let awake = Duration.nanoseconds(Int64(clock_gettime_nsec_np(CLOCK_UPTIME_RAW)))
     // When a child ends, its parent is handed all the CPU time it ever used. A child read before
     // its parent could end in between, and would then be counted at both. The kernel lists the
     // newest first, so turning the list around leaves little to sort.
-    let table = KernelProcessTable.read().reversed().sorted { $0.startedAt < $1.startedAt }
+    let table = KernelProcessTable.read().reversed().sorted { $0.key.start < $1.key.start }
     var buffer = [UInt8](repeating: 0, count: libproc.argumentBufferSize)
 
-    let processes = remembered.withLock { remembered -> [ProcessRecord] in
+    let read = remembered.withLock { remembered -> [Read] in
       if let fresh {
-        remembered.others = fresh
+        remembered.others = fresh.mapValues { facts in
+          (facts, facts.executablePath.map { ProcessRecord.Origin(executablePath: $0) })
+        }
       }
-      var alive: Set<ProcessRecord.Key> = []
-      let records = table.compactMap { entry -> ProcessRecord? in
+      let known = remembered.origins
+      remembered.origins = [:]
+      remembered.origins.reserveCapacity(known.count)
+      return table.compactMap { entry -> Read? in
         guard entry.userID == me else {
-          return Self.record(entry, facts: entry.isZombie ? nil : remembered.others[entry.pid])
+          let other = entry.isZombie ? nil : remembered.others[entry.pid]
+          return Read(entry: entry, origin: other?.origin, facts: other?.facts)
         }
         // Without vitals it ended since the table was read, and is left out: what it used is
         // with its parent by now, or will be in a moment.
         guard let vitals = libproc.vitals(of: entry.pid) else { return nil }
         if entry.isZombie {
-          return Self.record(entry, vitals: vitals)
+          return Read(entry: entry, vitals: vitals)
         }
-        let key = ProcessRecord.Key(pid: entry.pid, startedAt: entry.startedAt)
-        alive.insert(key)
-        let origin: Libproc.Origin
-        if let known = remembered.origins[key], known.shortName == entry.shortName {
-          origin = known.origin
-        } else {
-          origin = libproc.origin(of: entry.pid, buffer: &buffer)
-          remembered.origins[key] = (entry.shortName, origin)
-        }
-        return Self.record(
-          entry, vitals: vitals, origin: origin, application: applications[entry.pid])
+        let before = known[entry.key].flatMap { $0.shortName == entry.shortName ? $0.origin : nil }
+        let origin = before ?? libproc.origin(of: entry, buffer: &buffer)
+        remembered.origins[entry.key] = (entry.shortName, origin)
+        return Read(entry: entry, vitals: vitals, origin: origin)
       }
-      remembered.origins = remembered.origins.filter { alive.contains($0.key) }
-      return records
     }
-    return Snapshot(takenAt: takenAt, processes: processes, awake: awake)
+    // Whoever wanted this look did so on the main thread, and that is done with it by now.
+    let applications = RunningApplications.list(following: isFollowingApplications)
+    return Snapshot(
+      takenAt: takenAt,
+      processes: read.map {
+        Self.record($0, application: $0.mayBeApplication ? applications[$0.entry.pid] : nil)
+      },
+      awake: awake)
   }
 
   /// The current user's process with this identifier right now, read afresh. Nil when it is
@@ -86,59 +108,33 @@ public final class SystemProcessSource: ProcessSource {
       let vitals = libproc.vitals(of: pid)
     else { return nil }
     if entry.isZombie {
-      return Self.record(entry, vitals: vitals)
+      return Self.record(Read(entry: entry, vitals: vitals))
     }
     var buffer = [UInt8](repeating: 0, count: libproc.argumentBufferSize)
     return Self.record(
-      entry, vitals: vitals, origin: libproc.origin(of: pid, buffer: &buffer),
-      application: NSRunningApplication(processIdentifier: pid).map(Application.init))
-  }
-
-  // MARK: Applications
-
-  /// What macOS says about a process it lists among the running applications.
-  private struct Application {
-    let isInDock: Bool
-
-    init(_ application: NSRunningApplication) {
-      isInDock = application.activationPolicy == .regular
-    }
-  }
-
-  /// AppKit keeps this up to date through the run loop of the main thread. The app has one. A
-  /// command that stays open without one goes on seeing the applications it saw first.
-  private static func applications() -> [Int32: Application] {
-    Dictionary(
-      NSWorkspace.shared.runningApplications.map { ($0.processIdentifier, Application($0)) },
-      uniquingKeysWith: { first, _ in first })
+      Read(entry: entry, vitals: vitals, origin: libproc.origin(of: entry, buffer: &buffer)),
+      application: RunningApplications.application(of: pid))
   }
 
   // MARK: Records
 
-  /// - Parameters:
-  ///   - vitals: What libproc says, for a process of the current user.
-  ///   - origin: The same. A zombie has none any more.
-  ///   - facts: What `ps` says, for a process of another user.
-  ///   - application: What macOS says when it lists the process among the running applications.
+  /// - Parameter application: What macOS says when it lists the process among the running
+  ///   applications.
   private static func record(
-    _ entry: KernelProcess, vitals: Libproc.Vitals? = nil, origin: Libproc.Origin? = nil,
-    facts: PsFacts? = nil, application: Application? = nil
+    _ read: Read, application: RunningApplications.Application? = nil
   ) -> ProcessRecord {
-    ProcessRecord(
-      pid: entry.pid,
+    let (entry, vitals, origin, facts) = (read.entry, read.vitals, read.origin, read.facts)
+    return ProcessRecord(
+      key: entry.key,
       parentPID: entry.parentPID,
       groupID: entry.groupID,
       userID: entry.userID,
-      startedAt: entry.startedAt,
-      executablePath: origin?.executablePath ?? facts?.executablePath ?? entry.shortName,
-      arguments: origin?.arguments ?? [],
-      workingDirectory: origin?.workingDirectory,
+      origin: origin ?? .init(executablePath: entry.shortName),
       cpuTime: vitals?.cpuTime ?? facts?.cpuTime ?? .zero,
       // A zombie has given its memory back, but the system still tells how much it was.
       residentBytes: entry.isZombie ? 0 : vitals?.residentBytes ?? facts?.residentBytes ?? 0,
       isZombie: entry.isZombie,
       hasTerminal: entry.hasTerminal,
-      markers: origin?.markers ?? [:],
       collectedCPUTime: vitals?.collectedCPUTime ?? .zero,
       footprintBytes: vitals?.footprintBytes,
       disk: vitals?.disk,

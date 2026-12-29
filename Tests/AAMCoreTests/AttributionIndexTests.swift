@@ -80,7 +80,128 @@ struct AttributionIndexTests {
     #expect(inventory.projects.flatMap(\.loose).map(\.formerSession) == (0..<50).map(id))
   }
 
+  /// Nobody can tell whose it is. Whoever has looked for hours must not say something else than
+  /// whoever has just begun.
+  @Test func `a marker that several live Sessions have claimed always goes to the same one`() {
+    let roots = (100..<110).map { ProcessRecord.make($0, path: "/opt/bin/claude") }
+    let tagged = ProcessRecord.make(200, cwd: "/elsewhere", markers: ["ID": "shared"])
+    let source = Still(taken: Snapshot(takenAt: epoch, processes: roots + [tagged]))
+    let observer = Observer(source: source, adapters: [Claude()])
+    var memory = Memory.empty
+    var kept = AttributionIndex(memory: memory)
+    var random = FixedRandom(seed: 1)
+    for root in roots.shuffled(using: &random) {
+      let session = SessionID(harness: .claudeCode, value: "s-\(root.pid)")
+      memory.sessions[session] = Memory.PastSession(
+        project: Project(root: "/work/alpha"), title: nil, markers: ["ID": ["shared"]],
+        lastSeenAt: epoch, endedAt: nil)
+      kept.follow(memory)
+    }
+
+    let owners = [kept, AttributionIndex(memory: memory)].map { index in
+      observer.observe(source.taken, remembering: memory, index: index).inventory.projects
+        .flatMap(\.sessions).first { $0.processes.contains { $0.process.pid == 200 } }?
+        .session.id.value
+    }
+
+    #expect(owners == ["s-109", "s-109"])
+  }
+
+  // MARK: Following memory
+
+  /// Whoever looks again and again keeps an index and has it follow what the looks find.
+  @Test(arguments: 0..<20)
+  func `an index that follows memory answers like one that is built from it`(seed: UInt64) {
+    var random = FixedRandom(seed: seed)
+    var memory = Memory.empty
+    var kept = AttributionIndex(memory: memory)
+    let values = (0..<12).map { "value-\($0)" }
+    let roots = ["/work/alpha", "/work/alpha/web", "/work/beta", "/work"]
+    func markers() -> [String: Set<String>] {
+      Dictionary(
+        uniqueKeysWithValues: ["ID", "MORE"].filter { _ in Bool.random(using: &random) }.map {
+          ($0, Set(values.filter { _ in Int.random(in: 0..<4, using: &random) == 0 }))
+        })
+    }
+
+    for _ in 0..<40 {
+      for _ in 0..<Int.random(in: 0..<6, using: &random) {
+        let session = id(.random(in: 0..<10, using: &random))
+        switch Int.random(in: 0..<5, using: &random) {
+        case 0: memory.sessions[session] = nil
+        case 1: memory.sessions[session]?.markers = markers()
+        case 2:
+          memory.sessions[session]?.project = Project(root: roots.randomElement(using: &random)!)
+        case 3: memory.sessions[session]?.endedAt = epoch
+        default:
+          memory.sessions[session] = Memory.PastSession(
+            project: Project(root: roots.randomElement(using: &random)!), title: nil,
+            markers: markers(), lastSeenAt: epoch, endedAt: nil)
+        }
+      }
+      kept.follow(memory)
+
+      let new = AttributionIndex(memory: memory)
+      #expect(kept.revision == new.revision)
+      for value in values {
+        let claimants = memory.sessions.byID.filter { _, session in
+          session.markers.values.contains { $0.contains(value) }
+        }
+        #expect(kept.sessions(claiming: value) == Set(claimants.keys))
+        #expect(new.sessions(claiming: value) == Set(claimants.keys))
+      }
+      for directory in roots + ["/work/alpha/web/src", "/work/gamma", "/other"] {
+        #expect(kept.project(containing: directory) == new.project(containing: directory))
+      }
+    }
+  }
+
+  /// Two that began as one and went different ways do not know of each other's changes.
+  @Test func `an index can be made to follow any memory`() {
+    let common = memory(sessions: 3)
+    var (one, other) = (common, common)
+    one.sessions[id(0)] = nil
+    other.sessions[id(1)] = nil
+    var index = AttributionIndex(memory: common)
+
+    index.follow(one)
+    index.follow(other)
+
+    #expect(index.sessions(claiming: "past-0") == [id(0)])
+    #expect(index.sessions(claiming: "past-1") == [])
+    #expect(index.project(containing: "/work/project-1") == nil)
+    // More has changed than anybody keeps in mind.
+    index.follow(memory(sessions: 5_000))
+    #expect(index.sessions(claiming: "past-4999") == [id(4_999)])
+    index.follow(.empty)
+    #expect(index.sessions(claiming: "past-4999") == [])
+  }
+
+  @Test func `the Sessions that have claimed a value are found under whatever name they had it`() {
+    var memory = memory(sessions: 3)
+    memory.sessions[id(1)]?.markers = ["OTHER": ["past-0"], "ID": ["past-1"]]
+    let index = AttributionIndex(memory: memory)
+
+    #expect(index.sessions(claiming: "past-0") == [id(0), id(1)])
+    #expect(index.sessions(claiming: "never") == [])
+  }
+
   // MARK: Cost
+
+  /// A Session that begins or claims another marker is an everyday thing while agents work.
+  @Test func `an index follows one Session in a fraction of the time it takes to build`() {
+    var memory = memory(sessions: 12_000)
+    var index = AttributionIndex(memory: memory)
+    var (following, building): ([UInt64], [UInt64]) = ([], [])
+    for look in 0..<9 {
+      memory.sessions[id(look)]?.markers = ["ID": ["past-\(look)", "agent-\(look)"]]
+      following.append(cpuTime { index.follow(memory) })
+      building.append(cpuTime { withExtendedLifetime(AttributionIndex(memory: memory)) {} })
+    }
+
+    #expect(index.sessions(claiming: "agent-8") == [id(8)])
+    #expect(ratio(of: building, to: following) > 20)
+  }
 
   @Test func `twelve thousand remembered Sessions do not make a look take twice as long`() {
     let source = busyMac()

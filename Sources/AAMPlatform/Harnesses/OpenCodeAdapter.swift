@@ -44,9 +44,15 @@ public final class OpenCodeAdapter: HarnessAdapter {
   }
 
   public func read(_ snapshot: Snapshot, remembering memory: Memory) -> HarnessReading {
+    read(snapshot, remembering: memory, index: AttributionIndex(memory: memory))
+  }
+
+  public func read(
+    _ snapshot: Snapshot, remembering memory: Memory, index: AttributionIndex
+  ) -> HarnessReading {
     let processes = OpenCodeProcesses(snapshot)
     let traces = OpenCodeTraces(
-      snapshot, running: processes.claudeSessions, remembering: memory)
+      snapshot, running: processes.claudeSessions, remembering: memory, index: index)
     // Most Macs have nothing of OpenCode.
     guard processes.isRunning || !traces.conversations.isEmpty else { return HarnessReading() }
     let surroundings = OpenCodePass.Surroundings(

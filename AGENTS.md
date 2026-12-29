@@ -22,6 +22,7 @@ A native macOS app, a command line tool (`aam`) and an MCP server that show whic
 
 - `scripts/check.sh` runs every gate in order, cheapest first. Run it before you push.
 - `swift test` runs the tests. `swift test --enable-code-coverage && scripts/check-coverage.sh` also checks the coverage floors.
+- `AAM_MEASURE=1 swift test -c release --filter SamplerCostTests` measures what a look costs on this Mac, and fails when it takes 25 ms of CPU time or more in the median. It says which part took how long. Neither CI nor `scripts/check.sh` runs it, because it needs a Mac in use: run it after a change to anything a look is made of.
 - `swift format --in-place --recursive Package.swift Sources Tests App/Sources` formats. CI runs the same paths with `lint --strict`.
 - `xcodegen generate --spec App/project.yml` generates `App/AgentActivityMonitor.xcodeproj`.
 - `scripts/run-app.sh` builds the app and runs it. The app lives in the menu bar; these arguments make it easier to look at:

@@ -132,7 +132,10 @@ struct OpenCodePass {
   /// worked in last. A server that a conversation left running has its marker for as long as it
   /// runs, so a marker alone does not tell.
   private func shown(in window: Window) throws -> String? {
-    try pointers(of: window)
+    let pointers = pointers(of: window)
+    guard pointers.count > 1 else { return pointers.first }
+    return
+      try pointers
       .map { ($0, try standing(of: $0, in: [window]).lastActivityAt ?? .distantPast) }
       .max { ($0.1, $0.0) < ($1.1, $1.0) }?.0
   }

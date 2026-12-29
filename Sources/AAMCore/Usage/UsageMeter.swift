@@ -59,8 +59,11 @@ public struct UsageMeter: Sendable {
   /// The way up leads through parents that are gone as well.
   private mutating func settleGone(since last: Snapshot, in snapshot: Snapshot) {
     let present = Set(snapshot.processes.lazy.map(\.key))
+    let gone = last.processes.filter { !present.contains($0.key) }
+    // On a Mac where little goes on that is so at most looks.
+    guard !gone.isEmpty else { return }
     let tree = ProcessTree(last.processes)
-    for process in last.processes where !present.contains(process.key) {
+    for process in gone {
       guard let settled = known[process.key]?.settled,
         let heir = tree.ancestors(of: process.pid).first(where: { present.contains($0.key) })
       else { continue }

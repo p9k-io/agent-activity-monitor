@@ -7,37 +7,53 @@ import Synchronization
 public final class CodeSignatures: SignatureSource {
   private static let unreadable = CodeSignature(signer: .unreadable, identifier: nil)
 
-  private let limit: Int
-  private let answers = Mutex<[String: (stamp: FileStamp, signature: CodeSignature)]>([:])
+  private enum Knowledge {
+    /// It was there when somebody asked, and nobody has read it yet.
+    case unread
+    case read(FileStamp, CodeSignature)
+  }
 
-  /// - Parameter limit: How many answers are remembered. A Mac runs about a thousand programs, but
+  private let limit: Int
+  private let files = Mutex<[String: Knowledge]>([:])
+
+  /// - Parameter limit: How many files are remembered. A Mac runs about a thousand programs, but
   ///   whoever builds some leaves new files behind all day.
   public init(limit: Int = 4096) {
     self.limit = limit
   }
 
   public func known(_ path: String) -> CodeSignature? {
+    let known = files.withLock { $0[path] }
+    // Right after the start every look asks about hundreds of programs that nobody has read yet.
+    // Whether such a file still is there takes a fifth of the time to tell that `stat` takes.
+    if case .unread = known, access(path, F_OK) == 0 { return nil }
     guard let stamp = Self.stamp(of: path) else { return Self.unreadable }
-    return answer(for: path, stamp)
+    if case .read(stamp, let signature) = known { return signature }
+    files.withLock { if $0[path] == nil { remember(.unread, about: path, in: &$0) } }
+    return nil
   }
 
   public func read(_ path: String) -> CodeSignature {
     // Before the file, so that a change meanwhile is noticed the next time.
-    guard let stamp = Self.stamp(of: path) else { return Self.unreadable }
-    if let known = answer(for: path, stamp) { return known }
+    guard let stamp = Self.stamp(of: path) else {
+      // Then `known` must not take it for one that only has to be read.
+      files.withLock { if case .unread = $0[path] { $0[path] = nil } }
+      return Self.unreadable
+    }
+    if case .read(stamp, let signature) = files.withLock({ $0[path] }) { return signature }
     let (signer, identifier) = Self.signer(of: path)
     let signature = CodeSignature(
       signer: signer, identifier: identifier, file: signer == .unreadable ? nil : stamp)
-    answers.withLock { answers in
-      // Rare enough not to choose which ones to keep.
-      if answers.count >= limit { answers.removeAll() }
-      answers[path] = (stamp, signature)
-    }
+    files.withLock { remember(.read(stamp, signature), about: path, in: &$0) }
     return signature
   }
 
-  private func answer(for path: String, _ stamp: FileStamp) -> CodeSignature? {
-    answers.withLock { $0[path].flatMap { $0.stamp == stamp ? $0.signature : nil } }
+  private func remember(
+    _ knowledge: Knowledge, about path: String, in files: inout [String: Knowledge]
+  ) {
+    // Rare enough not to choose which ones to keep.
+    if files.count >= limit { files.removeAll() }
+    files[path] = knowledge
   }
 
   /// Nil when there is no file. Of some processes only the name is known, and a file of that name

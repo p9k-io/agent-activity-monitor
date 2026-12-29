@@ -179,8 +179,8 @@ private struct Counter {
       if let load = names.load(of: process) {
         add(process, to: &loads[load.id, default: (load, Total())].total)
       } else {
-        let name = names.catalog.program(of: process).name
-        addProgram(process, to: &programs[name, default: Total()])
+        let facts = names.catalog.facts(about: process)
+        add(process, facts, to: &programs[facts.program.name, default: Total()])
       }
     }
     let scope = project.map { "project:\($0.root)" } ?? "machine"
@@ -196,10 +196,9 @@ private struct Counter {
       }
   }
 
-  private func addProgram(_ process: ProcessRecord, to total: inout Total) {
+  private func add(_ process: ProcessRecord, _ facts: ProgramFacts, to total: inout Total) {
     add(process, to: &total)
-    total.isApplication =
-      total.isApplication || SystemPlaces.application(of: process.executablePath) != nil
+    total.isApplication = total.isApplication || facts.application != nil
   }
 
   private func add(_ process: ProcessRecord, to total: inout Total) {

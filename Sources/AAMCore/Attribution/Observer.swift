@@ -82,7 +82,7 @@ public struct Observer: Sendable {
     _ snapshot: Snapshot, remembering memory: Memory, index: AttributionIndex,
     catalog: ProgramCatalog = .standard
   ) -> Reading {
-    let readings = readings(of: snapshot, remembering: memory)
+    let readings = readings(of: snapshot, remembering: memory, index: index)
     let sessions = readings.flatMap(\.sessions)
     let engines = readings.flatMap(\.engines)
     let given = readings.map(\.parents) + linkers.map { $0.parents(in: snapshot) }
@@ -117,11 +117,11 @@ public struct Observer: Sendable {
 
   /// What every adapter found.
   private func readings(
-    of snapshot: Snapshot, remembering memory: Memory
+    of snapshot: Snapshot, remembering memory: Memory, index: AttributionIndex
   ) -> [HarnessReading] {
     var rest = snapshot
     return adapters.map { adapter in
-      let reading = adapter.read(rest, remembering: memory)
+      let reading = adapter.read(rest, remembering: memory, index: index)
       if !reading.tools.isEmpty {
         rest = Snapshot(
           takenAt: rest.takenAt,

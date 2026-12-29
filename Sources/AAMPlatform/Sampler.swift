@@ -136,7 +136,7 @@ public actor Sampler {
 
   /// A Sampler of this machine. Without a store it forgets everything when the app quits.
   public static func system(store: Store?) -> Sampler {
-    Sampler(SystemParts(), store: store)
+    Sampler(SystemParts(isLookingAgain: true), store: store)
   }
 
   init(_ parts: SystemParts, store: Store?) {
@@ -165,11 +165,7 @@ public actor Sampler {
     // Right after the processes, so that everything is about the same moment.
     let load = measureMachine()
     var facts = builder.facts(for: snapshot, detail: detail, watching: cleanup.watching)
-    // Most looks find the Sessions of the look before, and building an index takes longer than
-    // the look itself.
-    if index.revision != memory.sessionsRevision {
-      index = AttributionIndex(memory: memory)
-    }
+    index.follow(memory)
     let observation = observer.observe(
       snapshot, remembering: memory, index: index, catalog: builder.catalog)
     // Between two refreshes nothing new is known about everyone else's processes.

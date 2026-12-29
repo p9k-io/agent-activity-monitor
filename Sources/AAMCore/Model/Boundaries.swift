@@ -69,11 +69,24 @@ public protocol HarnessAdapter: Sendable {
   /// - Parameter memory: What earlier looks found. What a Harness writes down for a moment only
   ///   can be known from it later.
   func read(_ snapshot: Snapshot, remembering memory: Memory) -> HarnessReading
+
+  /// The same, with the index of `memory`. An adapter that looks for something among all the
+  /// Sessions that are remembered asks there, because there may be thousands. Any other one leaves
+  /// this out.
+  func read(
+    _ snapshot: Snapshot, remembering memory: Memory, index: AttributionIndex
+  ) -> HarnessReading
 }
 
 extension HarnessAdapter {
   public func read(_ snapshot: Snapshot, remembering memory: Memory) -> HarnessReading {
     HarnessReading(sessions: sessions(in: snapshot))
+  }
+
+  public func read(
+    _ snapshot: Snapshot, remembering memory: Memory, index: AttributionIndex
+  ) -> HarnessReading {
+    read(snapshot, remembering: memory)
   }
 }
 

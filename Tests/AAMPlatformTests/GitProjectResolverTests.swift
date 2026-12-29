@@ -50,4 +50,47 @@ struct GitProjectResolverTests {
 
     #expect(resolver.project(for: module.path) == Project(root: module.path))
   }
+
+  // MARK: Looking again and again
+
+  /// Every Session of a worktree asks at every look, and to read the file takes the longest.
+  @Test func `what a worktree points to is read once`() throws {
+    let worktree = try worktree("feature", of: "alpha")
+    let project = resolver.project(for: worktree.path)
+
+    // Nobody can read it any more, and still it is the same.
+    try FileManager.default.setAttributes(
+      [.posixPermissions: 0], ofItemAtPath: worktree.path + "/.git")
+
+    #expect(project.root == scratch.url.path + "/alpha")
+    #expect(resolver.project(for: worktree.path) == project)
+    #expect(GitProjectResolver().project(for: worktree.path).root == worktree.path)
+  }
+
+  @Test func `a worktree goes where it points to by now`() throws {
+    let worktree = try worktree("feature", of: "alpha")
+    #expect(resolver.project(for: worktree.path).root == scratch.url.path + "/alpha")
+
+    // Its main repository was moved. The new pointer is as long as the old one.
+    try self.worktree("feature", of: "gamma")
+    #expect(resolver.project(for: worktree.path).root == scratch.url.path + "/gamma")
+
+    try FileManager.default.removeItem(atPath: worktree.path + "/.git")
+    #expect(resolver.project(for: worktree.path).root == worktree.path)
+
+    try self.worktree("feature", of: "alpha")
+    #expect(resolver.project(for: worktree.path).root == scratch.url.path + "/alpha")
+
+    // It has become a repository of its own.
+    try FileManager.default.removeItem(atPath: worktree.path + "/.git")
+    try scratch.directory("worktrees/feature/.git")
+    #expect(resolver.project(for: worktree.path).root == worktree.path)
+  }
+
+  @discardableResult
+  private func worktree(_ name: String, of main: String) throws -> URL {
+    let main = try scratch.directory("\(main)/.git/worktrees/\(name)")
+    try scratch.file("worktrees/\(name)/.git", "gitdir: \(main.path)\n")
+    return scratch.url.appendingPathComponent("worktrees/\(name)")
+  }
 }

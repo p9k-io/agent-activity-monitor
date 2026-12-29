@@ -44,6 +44,14 @@ final class OpenCodeDatabase: @unchecked Sendable {
     "session_part": ["session_id", "message_id", "type", "data"],
   ]
 
+  /// What the plugin for Claude Code notes about a conversation. It is long and hardly ever
+  /// changes, and to understand it takes several times as long as to see that it has not.
+  fileprivate struct Note {
+    let text: [UInt8]
+    /// The session of Claude Code that is in there, if there is one.
+    var session: String?
+  }
+
   fileprivate struct Connection {
     let database: Database
     let file: FileIdentity
@@ -57,6 +65,8 @@ final class OpenCodeDatabase: @unchecked Sendable {
   private var connection: Connection?
   /// The conversation at the top of each that the last look asked for. It never changes.
   private var tops: [String: String] = [:]
+  /// What the plugin for Claude Code had noted about each conversation the last look asked for.
+  private var notes: [String: Note] = [:]
 
   init(url: URL) {
     self.url = url
@@ -68,9 +78,10 @@ final class OpenCodeDatabase: @unchecked Sendable {
     lock.withLock {
       do {
         let connection = try connect()
-        let look = Look(connection: connection, knownTops: tops)
+        let look = Look(connection: connection, knownTops: tops, knownNotes: notes)
         let answer = try connection.database.transaction(.reading) { try body(look) }
         tops = look.found.tops
+        notes = look.found.notes
         return answer
       } catch {
         connection = nil
@@ -107,14 +118,17 @@ extension OpenCodeDatabase {
   struct Look {
     /// What one look has found out.
     fileprivate final class Found {
-      /// For the next look as well.
+      /// Both are for the next look as well.
       var tops: [String: String] = [:]
+      var notes: [String: Note] = [:]
       /// For this one alone, in which nothing changes.
       var activities: [String: Activity] = [:]
+      var questions: [String: Bool] = [:]
     }
 
     fileprivate let connection: Connection
     fileprivate let knownTops: [String: String]
+    fileprivate let knownNotes: [String: Note]
     fileprivate let found = Found()
 
     private var database: Database { connection.database }
@@ -175,23 +189,45 @@ extension OpenCodeDatabase {
     /// so it is found out once for each conversation.
     func activity(of id: String) throws -> Activity {
       if let known = found.activities[id] { return known }
-      let times = try database.rows(
-        """
-        WITH RECURSIVE family(id, busy, idle, written) AS (
-          SELECT id, time_busy, time_idle, time_updated FROM session_v2 WHERE id = ?
-          UNION
-          SELECT s.id, s.time_busy, s.time_idle, s.time_updated
-          FROM session_v2 s JOIN family ON s.parent_id = family.id)
-        SELECT max(busy), max(idle), max(written) FROM family
-        """, .text(id)
-      ) { row in (0..<3).map { Date(milliseconds: row.double($0)) } }.first
-      let activity = Activity(
-        lastBegunAt: times?[0],
-        lastWorkedAt: times.flatMap { [$0[0], $0[1]].compactMap(\.self).max() },
-        lastWrittenAt: times?[2])
+      func ask(_ question: String) throws -> (activity: Activity, goesDeeper: Bool)? {
+        try database.rows(question, .text(id)) { row in
+          let times = (0..<3).map { Date(milliseconds: row.double($0)) }
+          let activity = Activity(
+            lastBegunAt: times[0], lastWorkedAt: times[..<2].compactMap(\.self).max(),
+            lastWrittenAt: times[2])
+          return (activity: activity, goesDeeper: row.double(3) == 1)
+        }.first
+      }
+      // Few agents have any of their own, and to go down step by step takes twice as long.
+      var answer = try ask(Self.activityWithAgents)
+      if answer?.goesDeeper == true { answer = try ask(Self.activityWithAllBelow) }
+      let activity =
+        answer?.activity ?? Activity(lastBegunAt: nil, lastWorkedAt: nil, lastWrittenAt: nil)
       found.activities[id] = activity
       return activity
     }
+
+    private static let activityWithAgents = """
+      SELECT max(busy), max(idle), max(written), max(has_agents) FROM (
+        SELECT time_busy AS busy, time_idle AS idle, time_updated AS written, 0 AS has_agents
+        FROM session_v2 WHERE id = ?1
+        UNION ALL
+        SELECT time_busy, time_idle, time_updated,
+          EXISTS (SELECT 1 FROM session_v2 WHERE parent_id = agent.id)
+        FROM session_v2 agent WHERE parent_id = ?1)
+      """
+
+    /// Each agent has one conversation above it, so none is found twice, and SQLite need not look
+    /// out for that. The limit is there for a file in which two are below each other.
+    private static let activityWithAllBelow = """
+      WITH RECURSIVE family(id, busy, idle, written) AS (
+        SELECT id, time_busy, time_idle, time_updated FROM session_v2 WHERE id = ?
+        UNION ALL
+        SELECT s.id, s.time_busy, s.time_idle, s.time_updated
+        FROM session_v2 s JOIN family ON s.parent_id = family.id
+        LIMIT 100000)
+      SELECT max(busy), max(idle), max(written), 0 FROM family
+      """
 
     /// The conversations with a run that is not over, and when it began. A server that ended in
     /// the middle of one leaves it like that, so somebody has to be there who can lead it.
@@ -209,26 +245,52 @@ extension OpenCodeDatabase {
       return Dictionary(runs, uniquingKeysWith: max)
     }
 
-    /// Whether the conversation has asked the person something and waits for the answer.
+    /// Whether the conversation has asked the person something and waits for the answer. The last
+    /// message can hold all that its tools have read, so it is gone through once.
     func isAsking(_ id: String) throws -> Bool {
-      try database.rows(
-        """
-        SELECT 1 FROM session_part
-        WHERE session_id = ?1 AND type = 'tool' AND message_id = (
-            SELECT id FROM session_message WHERE session_id = ?1 AND type = 'assistant'
-            ORDER BY seq DESC LIMIT 1)
-          AND CASE WHEN json_valid(data) THEN json_extract(data, '$.name') = 'question'
-            AND json_extract(data, '$.state.status') = 'running' END
-        LIMIT 1
-        """, .text(id)
-      ) { _ in true }.first ?? false
+      if let known = found.questions[id] { return known }
+      let isAsking =
+        try database.rows(
+          """
+          SELECT 1 FROM session_part
+          WHERE session_id = ?1 AND type = 'tool' AND message_id = (
+              SELECT id FROM session_message WHERE session_id = ?1 AND type = 'assistant'
+              ORDER BY seq DESC LIMIT 1)
+            AND CASE WHEN json_valid(data) THEN json_extract(data, '$.name') = 'question'
+              AND json_extract(data, '$.state.status') = 'running' END
+          LIMIT 1
+          """, .text(id)
+        ) { _ in true }.first ?? false
+      found.questions[id] = isAsking
+      return isAsking
     }
 
     /// The session of Claude Code each of these conversations goes on in now. It changes, and
     /// nothing in the database tells what it was before.
     func claudeSessions(of ids: Set<String>) throws -> [String: String] {
-      try claudeSessions(
-        where: "key IN (SELECT ?1 || value FROM json_each(?2))", .text(claudeKeys), .json(ids))
+      guard connection.hasPlugins else { return [:] }
+      let ofThese = "key IN (SELECT ?1 || value FROM json_each(?2))"
+      var changed: Set<String> = []
+      try database.rows(
+        "SELECT substr(key, length(?1) + 1), value FROM kv WHERE \(ofThese)", .text(claudeKeys),
+        .json(ids.filter { found.notes[$0] == nil })
+      ) { row in
+        let id = row.text(0)
+        if let known = knownNotes[id], row.holds(known.text, in: 1) {
+          found.notes[id] = known
+        } else {
+          found.notes[id] = Note(text: row.bytes(1))
+          changed.insert(id)
+        }
+      }
+      if !changed.isEmpty {
+        for (id, session) in try claudeSessions(
+          where: ofThese, .text(claudeKeys), .json(changed))
+        {
+          found.notes[id]?.session = session
+        }
+      }
+      return ids.reduce(into: [:]) { $0[$1] = found.notes[$1]?.session }
     }
 
     /// The same for all conversations there are, which takes longer.

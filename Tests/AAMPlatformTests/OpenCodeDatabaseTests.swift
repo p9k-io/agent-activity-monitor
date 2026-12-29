@@ -54,6 +54,17 @@ struct OpenCodeDatabaseTests {
     #expect(database.look { try $0.tops(of: ["ses_x"]) } == ["ses_x": "ses_top"])
   }
 
+  /// Nothing the database holds may keep a look from ending.
+  @Test func `conversations that are below each other have an activity as well`() throws {
+    try home.add("ses_ring", parent: "ses_other", busy: 10, idle: 20)
+    try home.add("ses_other", parent: "ses_ring", busy: 40, idle: 30)
+
+    let activity = try #require(database.look { try $0.activity(of: "ses_ring") })
+
+    #expect(activity.lastBegunAt == after(40))
+    #expect(activity.lastWorkedAt == after(40))
+  }
+
   @Test func `activity is that of a conversation with everything below it`() throws {
     try home.add("ses_top", busy: 10, idle: 20, written: 25)
     try home.add("ses_agent", parent: "ses_top", busy: 40, idle: 30)
@@ -135,6 +146,43 @@ struct OpenCodeDatabaseTests {
     let ids: Set = ["ses_a", "ses_c", "ses_d", "ses_x"]
     #expect(database.look { try $0.claudeSessions(of: ids) } == ["ses_a": "uuid-1"])
     #expect(database.look { try $0.claudeSessions() } == ["ses_a": "uuid-1", "ses_b": "uuid-2"])
+  }
+
+  /// What the plugin notes about a conversation is long, and every look asks for dozens of them.
+  @Test func `a note of the plugin is gone through again only when it is another one`() throws {
+    let more = String(repeating: #"{"kind":"step","parts":[1,2,3]},"#, count: 1000) + "{}"
+    let ids = (0..<40).map { "ses_\($0)" }
+    for id in ids {
+      try Database(url: home.file).run(
+        "INSERT INTO kv VALUES (?, ?)", .text(OpenCodeDatabase.claudeKeys + id),
+        .text(#"{"more":[\#(more)],"claudeSessionID":"uuid-\#(id)"}"#))
+    }
+
+    let times = try (0..<10).map { _ in
+      let start = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+      let found = try #require(database.look { try $0.claudeSessions(of: Set(ids)) })
+      #expect(found.count == 40)
+      return clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - start
+    }
+
+    #expect(times.dropFirst().min()! * 3 < times[0])
+  }
+
+  @Test func `a conversation that goes on in another session of Claude Code is told so`() throws {
+    func session() -> [String: String]? { database.look { try $0.claudeSessions(of: ["ses_a"]) } }
+    #expect(session() == [:])
+
+    // As long as the one before, so that only the text itself tells them apart.
+    for uuid in ["uuid-1", "uuid-2", "uuid-1"] {
+      try home.setClaudeSession(uuid, of: "ses_a")
+      #expect(session() == ["ses_a": uuid])
+    }
+    try home.change("UPDATE kv SET value = 'not JSON'")
+    #expect(session() == [:])
+    try home.setClaudeSession("uuid-1", of: "ses_a")
+    #expect(session() == ["ses_a": "uuid-1"])
+    try home.change("DELETE FROM kv")
+    #expect(session() == [:])
   }
 
   @Test func `times that cannot be real are not known`() throws {

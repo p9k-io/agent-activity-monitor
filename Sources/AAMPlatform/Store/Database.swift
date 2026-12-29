@@ -47,6 +47,30 @@ final class Database {
       isNull(column) ? nil : text(column)
     }
 
+    /// The bytes of a text, for whoever wants to know later with `holds` whether it has changed.
+    func bytes(_ column: Int32) -> [UInt8] {
+      withBytes(of: column) { Array($0) }
+    }
+
+    /// Whether a text still is this one. For a long one that takes far less time than to read it.
+    func holds(_ text: [UInt8], in column: Int32) -> Bool {
+      withBytes(of: column) { found in
+        text.withUnsafeBytes { known in
+          guard let one = known.baseAddress, let other = found.baseAddress else {
+            return known.count == found.count
+          }
+          return known.count == found.count && memcmp(one, other, known.count) == 0
+        }
+      }
+    }
+
+    private func withBytes<T>(of column: Int32, _ body: (UnsafeRawBufferPointer) -> T) -> T {
+      // The bytes have to be asked for before their number.
+      let start = sqlite3_column_blob(statement, column)
+      return body(
+        UnsafeRawBufferPointer(start: start, count: Int(sqlite3_column_bytes(statement, column))))
+    }
+
     func double(_ column: Int32) -> Double {
       sqlite3_column_double(statement, column)
     }
@@ -56,8 +80,15 @@ final class Database {
     }
   }
 
+  /// How many statements are kept at most. The looks need a few dozen.
+  private static let mostStatements = 100
+
   private let connection: OpaquePointer
   private let patience: Duration
+  /// Statements that were run before, by their text. Whoever looks again and again asks the same
+  /// questions each time, and to understand one takes SQLite as long as many an answer. When the
+  /// tables have changed since, SQLite notices that and understands it anew by itself.
+  private var statements: [String: OpaquePointer] = [:]
 
   /// - Parameter patience: How long to wait for somebody else who is writing.
   init(url: URL, access: Access = .full, patience: Duration = .seconds(2)) throws {
@@ -87,6 +118,7 @@ final class Database {
   }
 
   deinit {
+    forgetStatements()
     sqlite3_close_v2(connection)
   }
 
@@ -128,16 +160,16 @@ final class Database {
 
   /// Runs a statement that gives no rows.
   func run(_ sql: String, _ values: Value...) throws {
-    let statement = try prepare(sql, values)
-    defer { sqlite3_finalize(statement) }
+    let statement = try statement(sql, values)
+    defer { keep(statement, for: sql) }
     guard sqlite3_step(statement) == SQLITE_DONE else { throw failure() }
   }
 
   /// Runs a query and hands over each row it gives.
   @discardableResult
   func rows<T>(_ sql: String, _ values: Value..., read: (Row) throws -> T) throws -> [T] {
-    let statement = try prepare(sql, values)
-    defer { sqlite3_finalize(statement) }
+    let statement = try statement(sql, values)
+    defer { keep(statement, for: sql) }
     var found: [T] = []
     while true {
       switch sqlite3_step(statement) {
@@ -161,10 +193,12 @@ final class Database {
     }
   }
 
-  private func prepare(_ sql: String, _ values: [Value]) throws -> OpaquePointer {
-    var statement: OpaquePointer?
-    guard sqlite3_prepare_v2(connection, sql, -1, &statement, nil) == SQLITE_OK, let statement
-    else { throw failure() }
+  // MARK: Statements
+
+  /// The statement with these values. Until it is kept again nobody else gets it, so the same one
+  /// can be run while it is still being read.
+  private func statement(_ sql: String, _ values: [Value]) throws -> OpaquePointer {
+    let statement = try statements.removeValue(forKey: sql) ?? prepare(sql)
     // SQLite copies the text before the call returns.
     let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
     for (index, value) in values.enumerated() {
@@ -177,6 +211,28 @@ final class Database {
       }
     }
     return statement
+  }
+
+  private func prepare(_ sql: String) throws -> OpaquePointer {
+    var statement: OpaquePointer?
+    let status = sqlite3_prepare_v3(
+      connection, sql, -1, UInt32(SQLITE_PREPARE_PERSISTENT), &statement, nil)
+    guard status == SQLITE_OK, let statement else { throw failure() }
+    return statement
+  }
+
+  /// Keeps a statement for the next time. It lets go of the file and of its values, wherever
+  /// somebody has stopped reading.
+  private func keep(_ statement: OpaquePointer, for sql: String) {
+    sqlite3_reset(statement)
+    sqlite3_clear_bindings(statement)
+    if statements.count >= Self.mostStatements { forgetStatements() }
+    sqlite3_finalize(statements.updateValue(statement, forKey: sql))
+  }
+
+  private func forgetStatements() {
+    for statement in statements.values { sqlite3_finalize(statement) }
+    statements = [:]
   }
 
   private func failure() -> StoreError {

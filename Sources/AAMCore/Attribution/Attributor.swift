@@ -228,6 +228,11 @@ private struct Sorter {
   /// A process manager runs things for everybody who asks. Whoever happened to start it first says
   /// nothing about them, so their place comes from nobody at or above it.
   mutating func inherit(_ process: ProcessRecord) -> Bool {
+    // Most of what a Mac runs has nobody above it who has a place.
+    let hasHeritage = tree.hasAncestor(of: process.pid) {
+      ownerByPID[$0.pid] != nil || looseByPID[$0.pid] != nil
+    }
+    guard hasHeritage else { return false }
     var isBehindTerminal = process.hasTerminal
     let ancestors = tree.ancestors(of: process.pid)
     for (steps, ancestor) in ancestors.enumerated() {
@@ -325,9 +330,10 @@ private struct Sorter {
 
   /// Whether the process is part of an application a person installed, or runs because of one.
   private func isInApplication(_ process: ProcessRecord) -> Bool {
-    ([process] + tree.ancestors(of: process.pid)).contains {
-      SystemPlaces.isInstalledApplication($0.executablePath, home: home)
+    func isOne(_ process: ProcessRecord) -> Bool {
+      SystemPlaces.isInstalledApplication(process.executablePath, home: home)
     }
+    return isOne(process) || tree.hasAncestor(of: process.pid, where: isOne)
   }
 
   /// The live Session whose marker the process carries.

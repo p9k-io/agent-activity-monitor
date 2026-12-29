@@ -13,9 +13,7 @@ final class ProgramFacts: Sendable {
   /// Whether macOS has the program for itself.
   let isForMacOS: Bool
 
-  private let path: String
-  private let arguments: [String]
-  private let workingDirectory: String?
+  private let origin: ProcessRecord.Origin
 
   init(
     _ process: ProcessRecord, program: Program, note: ProgramNote?, kind: ProcessKind,
@@ -28,15 +26,12 @@ final class ProgramFacts: Sendable {
     self.interpreter = interpreter
     self.script = script
     self.isForMacOS = isForMacOS
-    path = process.executablePath
-    arguments = process.arguments
-    workingDirectory = process.workingDirectory
+    origin = process.origin
   }
 
   /// Whether they are still those of this process. It can replace its program and stay the same
   /// process.
   func fits(_ process: ProcessRecord) -> Bool {
-    path == process.executablePath && arguments == process.arguments
-      && workingDirectory == process.workingDirectory
+    origin == process.origin
   }
 }

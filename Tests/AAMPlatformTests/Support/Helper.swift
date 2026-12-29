@@ -87,8 +87,14 @@ struct WorkingHelper {
   }
 
   func letGo() {
-    try? input.fileHandleForWriting.close()
+    dismiss()
     process.waitUntilExit()
+  }
+
+  /// Lets go without waiting for the end. An `async` test may not wait on whatever thread it has
+  /// come to, because the process reports to the one that started it.
+  func dismiss() {
+    try? input.fileHandleForWriting.close()
   }
 
   struct EndedEarly: Error {}

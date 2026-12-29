@@ -36,6 +36,9 @@ import IOKit.pwr_mgt
 //   aam-test-helper let-go <path>            the same the way a daemon is started: by a process
 //                                            that ends at once, and leading a group of its own
 //
+//   aam-test-helper icon <number>            is an application with that many icons in the Dock, none
+//                                            or one, and the other way round at every further byte
+//
 // These have sockets. The system picks the ports, so that no two of them collide. Whoever is
 // connected is a copy of the helper, and ends together with it.
 //
@@ -77,9 +80,11 @@ func usedCPUTime() -> Int {
     + Int(usage.ru_utime.tv_usec + usage.ru_stime.tv_usec)
 }
 
-func waitForByte() {
+/// Returns false when standard input has closed.
+@discardableResult
+func waitForByte() -> Bool {
   var byte: UInt8 = 0
-  _ = read(STDIN_FILENO, &byte, 1)
+  return read(STDIN_FILENO, &byte, 1) == 1
 }
 
 func workWhenAsked(_ work: () -> Void) {
@@ -98,6 +103,20 @@ func askToStayAwake(_ kind: String) {
   let result = IOPMAssertionCreateWithName(
     text(kind), IOPMAssertionLevel(kIOPMAssertionLevelOn), text("aam-test-helper"), &assertion)
   guard result == kIOReturnSuccess else { exit(76) }
+}
+
+/// Makes this process an application, with an icon in the Dock or without one. Nothing but that mode
+/// loads what it takes.
+func becomeApplication(withIcon hasIcon: Bool) {
+  typealias Transform = @convention(c) (UnsafeRawPointer, UInt32) -> Int32
+  let services = "/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices"
+  guard let handle = dlopen(services, RTLD_NOW), let symbol = dlsym(handle, "TransformProcessType")
+  else { exit(77) }
+  // How that interface calls the process that asks, and the two kinds of application.
+  var current: (UInt32, UInt32) = (0, 2)
+  let (withIcon, withoutIcon): (UInt32, UInt32) = (1, 4)
+  let transform = unsafeBitCast(symbol, to: Transform.self)
+  guard transform(&current, hasIcon ? withIcon : withoutIcon) == 0 else { exit(78) }
 }
 
 // No test takes that long. Whatever goes wrong, nobody waits for this process forever.
@@ -180,6 +199,14 @@ case "children", "unheard-children":
       // Also returns when nobody wanted to hear of the child: with an error, once it is over.
       waitpid(child, nil, 0)
     }
+  }
+case "icon":
+  var hasIcon = amount > 0
+  while waitForByte() {
+    becomeApplication(withIcon: hasIcon)
+    hasIcon.toggle()
+    print("done")
+    fflush(stdout)
   }
 case "allocate":
   workWhenAsked {

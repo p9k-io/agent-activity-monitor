@@ -68,9 +68,11 @@ struct OpenCodeBranches {
     for process in snapshot.processes {
       let conversations = owners.conversations(of: process, besides: engines)
       guard !conversations.isSubset(of: detached) else { continue }
-      let isPlaced = ([process] + processes.tree.ancestors(of: process.pid)).contains {
-        roots.contains($0.pid) || SystemPlaces.isInstalledApplication($0.executablePath, home: home)
-      }
+      // Nearly all of them hang below a window or an engine, and that is quick to tell.
+      let above = [process] + processes.tree.ancestors(of: process.pid)
+      let isPlaced =
+        above.contains { roots.contains($0.pid) }
+        || above.contains { SystemPlaces.isInstalledApplication($0.executablePath, home: home) }
       if !isPlaced { detached.formUnion(conversations) }
     }
   }

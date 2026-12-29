@@ -89,7 +89,7 @@ public struct Memory: Sendable, Equatable {
       }
     }
 
-    for id in sessions.running.subtracting(live) {
+    for id in sessions.running.keys where !live.contains(id) {
       sessions[id]?.endedAt = now
     }
 
@@ -100,7 +100,7 @@ public struct Memory: Sendable, Equatable {
   /// Goes through all Sessions and makes an index of them out of date, so it is nothing for
   /// every look.
   public mutating func forget(sessionsEndedBefore date: Date) {
-    for (id, session) in sessions.byID {
+    for (id, session) in sessions.ended {
       if let endedAt = session.endedAt, endedAt < date {
         sessions[id] = nil
       }

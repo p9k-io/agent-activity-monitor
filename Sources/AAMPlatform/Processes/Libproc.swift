@@ -15,14 +15,6 @@ struct Libproc: Sendable {
     let disk: DiskBytes
   }
 
-  /// The facts that stay the same until the process replaces its program.
-  struct Origin: Sendable {
-    let executablePath: String?
-    let arguments: [String]
-    let markers: [String: String]
-    let workingDirectory: String?
-  }
-
   private let markerNames: Set<String>
   private let secondsPerTick: Double
   let argumentBufferSize: Int
@@ -43,10 +35,11 @@ struct Libproc: Sendable {
 
   /// Nil when the process is gone or belongs to someone else. A zombie still has its totals.
   func vitals(of pid: pid_t) -> Vitals? {
-    var info = rusage_info_v6()
+    // The oldest version that has all of these. The later ones add up more, and that takes longer.
+    var info = rusage_info_v2()
     let status = withUnsafeMutablePointer(to: &info) {
       $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) {
-        proc_pid_rusage(pid, RUSAGE_INFO_V6, $0)
+        proc_pid_rusage(pid, RUSAGE_INFO_V2, $0)
       }
     }
     guard status == 0 else { return nil }
@@ -62,13 +55,16 @@ struct Libproc: Sendable {
     .seconds((Double(userTicks) + Double(systemTicks)) * secondsPerTick)
   }
 
-  func origin(of pid: pid_t, buffer: inout [UInt8]) -> Origin {
-    let arguments = arguments(of: pid, buffer: &buffer)
-    return Origin(
-      executablePath: Self.executablePath(of: pid) ?? arguments?.executablePath,
+  /// What stays the same until the process replaces its program. When nothing tells the path, the
+  /// name the kernel has has to do.
+  func origin(of process: KernelProcess, buffer: inout [UInt8]) -> ProcessRecord.Origin {
+    let arguments = arguments(of: process.pid, buffer: &buffer)
+    return ProcessRecord.Origin(
+      executablePath: Self.executablePath(of: process.pid) ?? arguments?.executablePath
+        ?? process.shortName,
       arguments: arguments?.arguments ?? [],
-      markers: arguments?.markers ?? [:],
-      workingDirectory: workingDirectory(of: pid))
+      workingDirectory: workingDirectory(of: process.pid),
+      markers: arguments?.markers ?? [:])
   }
 
   static func executablePath(of pid: pid_t) -> String? {

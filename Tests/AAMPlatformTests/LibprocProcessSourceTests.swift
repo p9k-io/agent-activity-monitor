@@ -209,6 +209,13 @@ struct SystemProcessSourceTests {
     #expect(!processes.contains { $0.isInDock && !$0.isListedAsApplication })
   }
 
+  /// macOS lists some of its own as well, which run as another user.
+  @Test func `only a process of the current user is told to be an application`() {
+    let listed = source.snapshot().processes.filter { $0.isListedAsApplication || $0.isInDock }
+
+    #expect(listed.allSatisfy { $0.userID == getuid() && !$0.isZombie })
+  }
+
   @Test func `no process is listed twice`() {
     let pids = source.snapshot().processes.map(\.pid)
 

@@ -13,9 +13,13 @@ struct OpenCodeTraces {
   /// having claimed it.
   private(set) var claimants: [String: Set<String>] = [:]
 
-  /// - Parameter running: The sessions of Claude Code that servers run, whether anything carries
-  ///   them or not. There are claimants of these as well.
-  init(_ snapshot: Snapshot, running: Set<String>, remembering memory: Memory) {
+  /// - Parameters:
+  ///   - running: The sessions of Claude Code that servers run, whether anything carries them or
+  ///     not. There are claimants of these as well.
+  ///   - index: The index of `memory`.
+  init(
+    _ snapshot: Snapshot, running: Set<String>, remembering memory: Memory, index: AttributionIndex
+  ) {
     for process in snapshot.processes {
       if let id = process.markers[OpenCodeAdapter.sessionMarker] { conversations.insert(id) }
       if let id = process.markers[OpenCodeAdapter.claudeMarker] { claudeSessions.insert(id) }
@@ -30,17 +34,18 @@ struct OpenCodeTraces {
         claudeSessions.insert(session.value)
       }
     }
-    let all = conversations.union(claudeSessions).union(running)
-    guard !all.isEmpty else { return }
-    for (id, session) in memory.sessions.byID {
-      if id.harness == .openCode {
-        // A Session may claim several conversations, each with what that has gone on in.
-        let together = (session.markers[OpenCodeAdapter.sessionMarker] ?? []).union([id.value])
-        for value in session.markers.values.joined() where all.contains(value) {
+    for value in conversations.union(claudeSessions).union(running) {
+      for id in index.sessions(claiming: value) {
+        guard let session = memory.sessions[id] else { continue }
+        if id.harness == .openCode {
+          // A Session may claim several conversations, each with what that has gone on in.
+          let together = (session.markers[OpenCodeAdapter.sessionMarker] ?? []).union([id.value])
           claims[value, default: []].append(together)
+        } else if id.harness == .claudeCode, !memory.isDated(session),
+          session.markers[OpenCodeAdapter.claudeMarker]?.contains(value) == true
+        {
+          claudeSessions.remove(value)
         }
-      } else if id.harness == .claudeCode, !memory.isDated(session) {
-        claudeSessions.subtract(session.markers[OpenCodeAdapter.claudeMarker] ?? [])
       }
     }
     claimants = claims.mapValues { claims in

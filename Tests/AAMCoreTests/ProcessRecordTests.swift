@@ -26,6 +26,24 @@ struct ProcessRecordTests {
     #expect(!process.isListedAsApplication)
     #expect(!process.isSuspended)
   }
+
+  /// Requests and slowdowns are stored with the processes they are about.
+  @Test func `which process it was is written the way it always was`() throws {
+    let started = Date(timeIntervalSinceReferenceDate: 700_000_000.123456)
+    let key = ProcessRecord.Key(pid: 7, startedAt: started)
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = .sortedKeys
+
+    #expect(
+      String(decoding: try encoder.encode(key), as: UTF8.self)
+        == #"{"pid":7,"startedAt":700000000.123456}"#)
+    #expect(try JSONDecoder().decode(ProcessRecord.Key.self, from: encoder.encode(key)) == key)
+    encoder.dateEncodingStrategy = .iso8601
+    #expect(
+      String(decoding: try encoder.encode(key), as: UTF8.self)
+        == #"{"pid":7,"startedAt":"2023-03-08T20:26:40Z"}"#)
+    #expect(key.startedAt == started)
+  }
 }
 
 struct SnapshotTests {

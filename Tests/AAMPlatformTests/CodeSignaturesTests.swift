@@ -134,6 +134,42 @@ struct CodeSignaturesTests {
     #expect(signatures.read(copy.path) != signature)
   }
 
+  @Test func `a program that is gone before anybody has read it is told at once`() throws {
+    let copy = try copyOfHelper()
+    let unreadable = CodeSignature(signer: .unreadable, identifier: nil)
+    #expect(signatures.known(copy.path) == nil)
+    #expect(signatures.known(copy.path) == nil)
+
+    let aside = folder.url.appending(path: "aside")
+    try FileManager.default.moveItem(at: copy, to: aside)
+    #expect(signatures.known(copy.path) == unreadable)
+
+    try FileManager.default.moveItem(at: aside, to: copy)
+    #expect(signatures.known(copy.path) == nil)
+    let signature = signatures.read(copy.path)
+    #expect(signature.signer == .localOnly)
+    #expect(signatures.known(copy.path) == signature)
+  }
+
+  /// Right after the start that is asked about hundreds of programs at every look.
+  @Test func `whether a program nobody has read is still there takes less than to look at it`()
+    throws
+  {
+    let files = try (0..<300).map { try folder.file("program-\($0)", "#!/bin/sh\n").path }
+    func time(_ signatures: CodeSignatures) -> UInt64 {
+      let start = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+      for file in files { #expect(signatures.known(file) == nil) }
+      return clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - start
+    }
+
+    let times = (0..<10).map { _ in
+      let signatures = CodeSignatures()
+      return (first: time(signatures), later: time(signatures))
+    }
+
+    #expect(times.map(\.later).min()! * 3 < times.map(\.first).min()! * 2)
+  }
+
   @Test func `no more is remembered than the limit`() throws {
     let signatures = CodeSignatures(limit: 2)
     let files = try ["one", "two", "three"].map { try folder.file($0, "#!/bin/sh\n").path }

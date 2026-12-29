@@ -29,8 +29,9 @@ struct SampleBuilder {
   private let places = ProjectPlaces()
   /// Who signed the programs that ran at the latest look that asked for it.
   private var signed: [String: CodeSignature] = [:]
-  /// The processes of that look, each with its program.
-  private var signedFor: [ProcessRecord.Key: String] = [:]
+  /// The processes of that look, each with its program and what was known about it. Every look
+  /// asks about each of them.
+  private var signedFor: [ProcessRecord.Key: (program: String, signature: CodeSignature?)] = [:]
   /// The programs of that look whose files nobody had read by then.
   private(set) var unread: [String] = []
   /// What tells whether the processes a Cleanup rule watches are at rest, at the latest look.
@@ -83,7 +84,8 @@ struct SampleBuilder {
     to signatures: any SignatureSource, in snapshot: Snapshot
   ) -> [String: CodeSignature] {
     var started: Set<String> = []
-    for process in snapshot.processes where signedFor[process.key] != process.executablePath {
+    for process in snapshot.processes
+    where signedFor[process.key]?.program != process.executablePath {
       started.insert(process.executablePath)
     }
     let programs = snapshot.programs
@@ -94,15 +96,17 @@ struct SampleBuilder {
     signed = known
     unread = programs.filter { known[$0] == nil }
     signedFor = Dictionary(
-      snapshot.processes.map { ($0.key, $0.executablePath) }, uniquingKeysWith: { $1 })
+      snapshot.processes.map { ($0.key, ($0.executablePath, known[$0.executablePath])) },
+      uniquingKeysWith: { $1 })
     return known
   }
 
   /// Who signed the program of a process, as far as the latest look that asked for it knew. Nil for
   /// one that has started since: another file may lie there by now.
   func signature(of process: ProcessRecord) -> CodeSignature? {
-    let path = process.executablePath
-    return signedFor[process.key] == path ? signed[path] : nil
+    guard let known = signedFor[process.key], known.program == process.executablePath
+    else { return nil }
+    return known.signature
   }
 
   /// What is odd about the programs and the background items of a look.

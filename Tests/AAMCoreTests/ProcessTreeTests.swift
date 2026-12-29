@@ -30,6 +30,22 @@ struct ProcessTreeTests {
     #expect(looping.ancestors(of: 6).map(\.pid) == [5])
   }
 
+  @Test func `children are listed in the order of the snapshot`() {
+    #expect(tree.children(of: 10).map(\.pid) == [11, 13])
+    #expect(tree.children(of: 1).map(\.pid) == [10, 20])
+    #expect(tree.children(of: 12).isEmpty)
+  }
+
+  /// macOS lists nothing twice. If it ever did, everybody would have to go by the same one.
+  @Test func `of two processes with one identifier the first counts`() {
+    let first = ProcessRecord.make(11, parent: 10, path: "/opt/bin/first")
+    let second = ProcessRecord.make(11, parent: 10, path: "/opt/bin/second")
+    let tree = ProcessTree([.make(10, parent: 1), first, second])
+
+    #expect(tree.process(11) == first)
+    #expect(tree.descendants(of: 10) == [first])
+  }
+
   @Test func `a process is found by its identifier`() {
     #expect(tree.process(13)?.parentPID == 10)
     #expect(tree.process(999) == nil)

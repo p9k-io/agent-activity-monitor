@@ -1,13 +1,13 @@
+import AAMCore
 import Darwin
 import Foundation
 
 /// The identity of a process as the kernel's process table holds it.
 public struct KernelProcess: Sendable, Equatable {
-  public let pid: Int32
+  public let key: ProcessRecord.Key
   public let parentPID: Int32
   public let groupID: Int32
   public let userID: UInt32
-  public let startedAt: Date
   /// Ended, but not yet collected by its parent.
   public let isZombie: Bool
   /// Stopped for the time being, until somebody lets it go on.
@@ -21,6 +21,9 @@ public struct KernelProcess: Sendable, Equatable {
   /// Whether the process has asked not to hear of its children ending. The system then collects
   /// them itself and credits the process with the CPU time of each of them twice.
   public let countsChildrenTwice: Bool
+
+  public var pid: Int32 { key.pid }
+  public var startedAt: Date { key.startedAt }
 }
 
 /// Reads the kernel's process table. It is readable for every process, whoever owns it, and
@@ -34,14 +37,19 @@ public enum KernelProcessTable {
 
   public static func read() -> [KernelProcess] {
     var name = [CTL_KERN, KERN_PROC, KERN_PROC_ALL, 0]
-    var size = 0
-    guard sysctl(&name, 4, nil, &size, nil, 0) == 0, size > 0 else { return [] }
-    let stride = MemoryLayout<kinfo_proc>.stride
-    // Room for processes started between the two calls.
-    var entries = [kinfo_proc](repeating: kinfo_proc(), count: size / stride + 64)
-    size = entries.count * stride
-    guard sysctl(&name, 4, &entries, &size, nil, 0) == 0 else { return [] }
-    return entries.prefix(size / stride).compactMap(process)
+    // More than a Mac lets run. What stays empty takes no memory, and to ask first how many there
+    // are takes longer, and by the time they are read there may be more.
+    var room = 16_384
+    while true {
+      var error: Int32 = 0
+      let entries = [kinfo_proc](unsafeUninitializedCapacity: room) { entries, count in
+        var size = entries.count * MemoryLayout<kinfo_proc>.stride
+        error = sysctl(&name, 4, entries.baseAddress, &size, nil, 0) == 0 ? 0 : errno
+        count = error == 0 ? size / MemoryLayout<kinfo_proc>.stride : 0
+      }
+      guard error == ENOMEM else { return entries.compactMap(process) }
+      room *= 2
+    }
   }
 
   /// The process with this identifier, or nil when there is none.
@@ -58,12 +66,13 @@ public enum KernelProcessTable {
     guard entry.kp_proc.p_pid > 0 else { return nil }
     let started = entry.kp_proc.p_starttime
     return KernelProcess(
-      pid: entry.kp_proc.p_pid,
+      key: ProcessRecord.Key(
+        pid: entry.kp_proc.p_pid,
+        startedAt: Date(
+          timeIntervalSince1970: Double(started.tv_sec) + Double(started.tv_usec) / 1_000_000)),
       parentPID: entry.kp_eproc.e_ppid,
       groupID: entry.kp_eproc.e_pgid,
       userID: entry.kp_eproc.e_ucred.cr_uid,
-      startedAt: Date(
-        timeIntervalSince1970: Double(started.tv_sec) + Double(started.tv_usec) / 1_000_000),
       isZombie: entry.kp_proc.p_stat == zombieStatus,
       isSuspended: entry.kp_proc.p_stat == suspendedStatus,
       hasTerminal: entry.kp_eproc.e_tdev != noTerminal,

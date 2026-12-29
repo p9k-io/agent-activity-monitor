@@ -56,6 +56,65 @@ struct DatabaseTests {
         == "UNIQUE constraint failed: t.x")
   }
 
+  /// Whoever looks again and again asks the same questions each time, so they are understood once.
+  @Test func `a question asked again gets the answer that holds by then`() throws {
+    let (database, other) = (try Database(url: url), try Database(url: url))
+    try other.execute("CREATE TABLE t (x); INSERT INTO t VALUES (1), (2)")
+    func numbers(above least: Int64) throws -> [Int64] {
+      try database.rows("SELECT x FROM t WHERE x > ? ORDER BY x", .integer(least)) { $0.integer(0) }
+    }
+
+    #expect(try numbers(above: 0) == [1, 2])
+    #expect(try numbers(above: 1) == [2])
+    try other.execute("INSERT INTO t VALUES (3)")
+    #expect(try numbers(above: 1) == [2, 3])
+    // An update of the program the file belongs to may change its tables while it is open here.
+    try other.execute("ALTER TABLE t ADD COLUMN y; CREATE INDEX by_x ON t (x)")
+    #expect(try numbers(above: 1) == [2, 3])
+    try other.execute("DROP TABLE t")
+    #expect(throws: StoreError.self) { try numbers(above: 1) }
+    try other.execute("CREATE TABLE t (y, x); INSERT INTO t VALUES (8, 9)")
+    #expect(try numbers(above: 1) == [9])
+  }
+
+  @Test func `a value of the time before does not stay in a statement`() throws {
+    let database = try Database(url: url)
+    try database.execute("CREATE TABLE t (x, y)")
+    let insertion = "INSERT INTO t VALUES (?, ?)"
+
+    try database.run(insertion, .integer(1), .text("one"))
+    try database.run(insertion, .integer(2))
+
+    #expect(
+      try database.rows("SELECT y FROM t ORDER BY x") { $0.optionalText(0) } == ["one", nil])
+  }
+
+  @Test func `a question can be asked while the same one is being answered`() throws {
+    let database = try Database(url: url)
+    try database.execute("CREATE TABLE t (x); INSERT INTO t VALUES (1), (2)")
+
+    let answers = try database.rows("SELECT x FROM t ORDER BY x") { row in
+      [row.integer(0)] + (try numbers(in: database))
+    }
+
+    #expect(answers == [[1, 1, 2], [2, 1, 2]])
+  }
+
+  @Test func `an answer nobody hears to its end keeps nobody waiting`() throws {
+    let (database, other) = (try Database(url: url), try Database(url: url, patience: .zero))
+    try other.execute("CREATE TABLE t (x UNIQUE); INSERT INTO t VALUES (1), (2)")
+    struct Failure: Error {}
+
+    #expect(throws: Failure.self) { try database.rows("SELECT x FROM t") { _ in throw Failure() } }
+    #expect(throws: StoreError.self) { try database.run("INSERT INTO t VALUES (?)", .integer(1)) }
+
+    // Somebody who is still reading would have to be waited for.
+    try other.execute("INSERT INTO t VALUES (3)")
+    #expect(try numbers(in: database) == [1, 2, 3])
+    try database.run("INSERT INTO t VALUES (?)", .integer(4))
+    #expect(try numbers(in: database) == [1, 2, 3, 4])
+  }
+
   // MARK: Transactions
 
   @Test func `a transaction gives what its body gives, and one that fails leaves nothing behind`()
