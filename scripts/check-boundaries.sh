@@ -70,9 +70,10 @@ launchd=$(
 )
 complain "launchctl may be run only in Sources/AAMPlatform/Launch, and only to list:" "$launchd"
 
-# macOS has functions for the rest of what launchctl does. They are deprecated, and they work. That
-# the app itself starts at login is another matter: `SMAppService.mainApp` changes nothing else.
-jobs=$(code 'SMJob(Remove|Submit|Bless)' | grep -v '^Sources/AAMCleanup/' || true)
+# Unregistering a helper can end it. Check where the app gets the service, since it may register
+# or unregister it elsewhere. SMAppService.mainApp only changes the app's own login setting.
+helpers='(^|[^[:alnum:]_])SMAppService[[:space:]]*\.[[:space:]]*(loginItem|agent|daemon)([^[:alnum:]_]|$)'
+jobs=$(code -e 'SMJob(Remove|Submit|Bless)' -e "$helpers" | grep -v '^Sources/AAMCleanup/' || true)
 complain "Only Sources/AAMCleanup may give launchd a job or take one away from it:" "$jobs"
 
 # One file runs cmux, with three commands, each written on one line. Whatever else in there names

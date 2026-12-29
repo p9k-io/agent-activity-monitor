@@ -74,6 +74,9 @@ extension BoundariesTests {
     "let isGone = ServiceManagement.SMJobRemove(domain, label, rights, false, &problem)",
     "SMJobSubmit(kSMDomainUserLaunchd, job as CFDictionary, nil, nil)",
     "let isIn = SMJobBless(kSMDomainSystemLaunchd, label as CFString, rights, &problem)",
+    #"try SMAppService.loginItem(identifier: "org.example.app.helper").unregister()"#,
+    "try ServiceManagement.SMAppService.agent(plistName: name).register()",
+    "let helper = SMAppService.daemon(plistName: name)",
   ]
 
   @Test(arguments: everywhere)
@@ -108,6 +111,7 @@ extension BoundariesTests {
       "/// Not `cmux close-surface`, and no `SMJobRemove` either.",
       "let isOn = SMAppService.mainApp.status == .enabled", "try SMAppService.mainApp.register()",
       "try SMAppService.mainApp.unregister()",
+      "SMAppService.openSystemSettingsLoginItems()",
     ]
 
     #expect(try letThrough(harmless, in: folder) == harmless)
