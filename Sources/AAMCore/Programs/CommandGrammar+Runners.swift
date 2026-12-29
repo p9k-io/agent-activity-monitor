@@ -134,7 +134,8 @@ extension CommandGrammar {
     """)
 
   private static let uv = CommandGrammar(
-    expects: .task, verbs: ["run": .package, "tool": .task, "uvx": .package],
+    expects: .task, fileAfterDoubleDash: true,
+    verbs: ["run": .package, "tool": .task, "uvx": .package],
     valueLetters: "pifwCP", moduleLetters: "m", switchLetters: "hnqsvU", valueOptions: uvValues,
     moduleOptions: ["--module"], switches: uvSwitches)
 

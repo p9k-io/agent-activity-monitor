@@ -53,7 +53,7 @@ extension CommandGrammar {
     // The option says that the first word behind all of them is code, and not the name of a file.
     var isCode = false
     while let word = words.popFirst() {
-      guard word.hasPrefix("-") || word.hasPrefix("+") else { return isCode ? word : nil }
+      guard grammar.isOption(word) else { return isCode ? word : nil }
       if word == "--" { return isCode ? words.first : nil }
       if word.hasPrefix("--") {
         switch grammar.role(of: word) {

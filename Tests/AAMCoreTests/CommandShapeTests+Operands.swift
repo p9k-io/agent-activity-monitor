@@ -2,6 +2,64 @@ import AAMCore
 import Testing
 
 extension CommandShapeTests {
+  @Test(arguments: [
+    ["node"], ["node", "--"], ["node", "-r", "hook", "--"], ["python3"], ["python3", "--"],
+    ["ruby"], ["perl"], ["php"], ["fish"], ["lua"], ["luajit"], ["julia"], ["osascript"],
+    ["tsx"], ["ts-node"], ["bash", "--"], ["sh", "--"], ["dash", "--"], ["ksh", "--"],
+    ["zsh", "--"], ["ruby", "--"], ["perl", "--"], ["fish", "--"], ["lua", "--"],
+    ["luajit", "--"], ["julia", "--"], ["osascript", "--"], ["tsx", "--"], ["ts-node", "--"],
+  ])
+  func `a file operand keeps its name whatever its parameters are`(prefix: [String]) {
+    let path = "/opt/bin/" + prefix[0]
+    let interpreter = program(path, [prefix[0]]).recordedName
+    var files = ["+v", "+e", "+node", "python3", "npx", "tsx"]
+    if prefix.last == "--" { files += ["-node", "-job.py", "-m", "-c", "-npx"] }
+    for file in files {
+      for tail in [[], ["HiddenValue"], ["private-mcp", "Later.js"], ["-m", "private-mcp"]] {
+        let result = program(path, prefix + [file] + tail)
+        #expect(result.label == file)
+        #expect(result.recordedName == interpreter)
+      }
+    }
+  }
+
+  @Test(arguments: [
+    ["node", "--"], ["python3", "--"], ["bash", "--"], ["node", "-e"], ["bash", "-s", "--"],
+    ["node", "--unknown", "possible", "--"], ["node", "-"], ["node", "+"],
+  ])
+  func `markers and ambiguous options never reveal a later argument`(prefix: [String]) {
+    let path = "/opt/bin/" + prefix[0]
+    let interpreter = program(path, [prefix[0]])
+    for word in ["-", "+", "--", "+-", "-token=value", "+key=value", "-host:private", ""] {
+      let result = program(path, prefix + [word, "private-mcp"])
+      #expect(result.label == interpreter.label)
+      #expect(result.recordedName == interpreter.recordedName)
+    }
+  }
+
+  @Test func `an installed wrapper starts its own options after the interpreter ends its options`()
+  {
+    let words = ["node", "--", "/opt/bin/npx", "tsx", "--", "-node", "Private"]
+    let result = program("/opt/bin/node", words)
+    #expect(result.label == "-node")
+    #expect(result.recordedName == "tsx")
+  }
+
+  @Test(arguments: [
+    (["tsx", "--", "watch"], "watch", "tsx"),
+    (["deno", "run", "--", "eval"], "eval", "Deno"),
+    (["uv", "run", "--script", "--", "-job.py"], "-job.py", "uv"),
+  ])
+  func `a runner takes one literal file after the end of script options`(
+    words: [String], label: String, recorded: String
+  ) {
+    for argument in ["HiddenValue", "private-mcp"] {
+      let result = program("/opt/bin/" + words[0], words + [argument])
+      #expect(result.label == label)
+      #expect(result.recordedName == recorded)
+    }
+  }
+
   @Test(
     arguments: [
       "/opt/project/bin", "/usr/local/project/bin", "/opt/../work/project/bin",

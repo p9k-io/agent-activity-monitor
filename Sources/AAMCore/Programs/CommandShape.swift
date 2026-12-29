@@ -75,18 +75,14 @@ struct CommandShape {
 
   /// Where the script or program name sits among the remaining arguments.
   private func scriptIndex(after head: String) -> Int? {
-    // After zsh has ended its options, even a word beginning with a dash can be the file.
-    if head == "zsh", let first = trailing.first, let grammar = CommandGrammar.of(head),
-      grammar.isOption(first)
+    // Skipping every dash can make a private argument look like the program after `--`.
+    // Use the same boundary for rules and names, including code, modules and standard input.
+    let family = head == "python3" ? "python" : head
+    if let first = trailing.first, let grammar = CommandGrammar.of(family),
+      grammar.expects == .file && grammar.isOption(first)
+        || family == "uv" && trailing.contains("--script")
     {
-      var search = Search(for: self, in: trailing, ofTitle: false, by: grammar, of: head)
-      if search.script() != nil { return search.arguments.startIndex - 1 }
-    }
-    // A later -m may belong to a file, a module or code given with -c.
-    if head.hasPrefix("python"), trailing.first?.hasPrefix("-") == true,
-      let grammar = CommandGrammar.of("python")
-    {
-      var search = Search(for: self, in: trailing, ofTitle: false, by: grammar, of: "python")
+      var search = Search(for: self, in: trailing, ofTitle: false, by: grammar, of: family)
       return search.script() == nil ? nil : search.arguments.startIndex - 1
     }
     return trailing.firstIndex { argument in

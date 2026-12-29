@@ -52,14 +52,21 @@ extension CommandShape {
 
     private mutating func step(over word: String) -> Step {
       if word == "--" {
+        if expected == .file, !isTitle {
+          guard grammar.fileAfterDoubleDash, !hasPassed else { return .end(nil) }
+          return .end(fileOperand())
+        }
         // Whatever follows is no option any more, and no value of one.
         isInDoubt = isInDoubt && hasPassed
         return arguments.first?.hasPrefix("-") == true ? .end(nil) : .goOn
       }
       if word == "-" || word.isEmpty { return .end(nil) }
-      if grammar.isOption(word), !(said.first == "python" && word.hasPrefix("+")) {
+      if grammar.isOption(word) {
         // Nobody can tell where its value ends in a title.
         return isTitle ? .end(nil) : step(overOption: word)
+      }
+      if word.hasPrefix("+"), word == "+" || word == "+-" || word.contains("=") {
+        return .end(nil)
       }
       if !(said.first == "uv" && expected == .file), let next = grammar.verbs[word] {
         return step(overVerb: word, before: next)
@@ -136,9 +143,13 @@ extension CommandShape {
         }
         if flags.contains("b") { break }
       }
-      guard !stdin, let file = arguments.popFirst(), !file.isEmpty else { return nil }
-      // A sign can reach here only after options ended. A second marker is ambiguous.
-      if grammar.isOption(file) {
+      return stdin ? nil : fileOperand()
+    }
+
+    /// Once options end, even a switch or verb can be the file. A second marker is ambiguous.
+    private mutating func fileOperand() -> Script? {
+      guard let file = arguments.popFirst(), !file.isEmpty else { return nil }
+      if file.hasPrefix("-") || file.hasPrefix("+") {
         guard !["-", "+", "--", "+-"].contains(file), !file.contains("=") else { return nil }
         return shape.file(file, afterOptions: true)
       }

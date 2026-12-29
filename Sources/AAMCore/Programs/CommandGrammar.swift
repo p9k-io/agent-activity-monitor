@@ -43,6 +43,10 @@ struct CommandGrammar: Sendable {
   }
 
   var expects: Expected
+  /// Shells can turn options off with `+`. Elixir has switches such as `+iex`.
+  var acceptsPlus = false
+  /// Whether `--` introduces a literal script when this grammar expects a file.
+  var fileAfterDoubleDash = false
   /// Words that may stand before the program, and what comes after them: `npm exec`, `bun run`.
   var verbs: [String: Expected] = [:]
   /// Those among them that nobody writes when they talk about it: `pnpm run dev` is `pnpm dev`.
@@ -106,7 +110,7 @@ struct CommandGrammar: Sendable {
 
   /// Whether a word is an option, and neither a program nor an argument of one.
   func isOption(_ word: String) -> Bool {
-    if word.hasPrefix("-") || word.hasPrefix("+") { return true }
+    if word.hasPrefix("-") || acceptsPlus && word.hasPrefix("+") { return true }
     // Anything else behind a slash is a path.
     return isPowerShell && word.hasPrefix("/") && role(of: word) != .unknown
   }

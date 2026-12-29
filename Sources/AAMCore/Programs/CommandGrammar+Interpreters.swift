@@ -78,20 +78,23 @@ extension CommandGrammar {
 
   /// What follows `--prof-process` is a recording and no program.
   private static let node = CommandGrammar(
-    expects: .file, valueLetters: "rC", codeLetters: "ep", switchLetters: "chiv",
+    expects: .file, fileAfterDoubleDash: true, valueLetters: "rC", codeLetters: "ep",
+    switchLetters: "chiv",
     valueOptions: nodeValues, codeOptions: ["--eval", "--print", "--run", "--prof-process"],
     switches: nodeSwitches, switchPrefixes: ["--no-"])
 
   /// It hands on to node whatever it does not know itself.
   private static let tsx = CommandGrammar(
-    expects: .file, verbs: ["watch": .file], valueLetters: "rC", codeLetters: "ep",
+    expects: .file, fileAfterDoubleDash: true, verbs: ["watch": .file], valueLetters: "rC",
+    codeLetters: "ep",
     switchLetters: "chiv",
     valueOptions: nodeValues.union(["--tsconfig", "--include", "--ignore", "--exclude"]),
     codeOptions: ["--eval", "--print"], switches: nodeSwitches.union(["--clear-screen"]),
     switchPrefixes: ["--no-"])
 
   private static let tsNode = CommandGrammar(
-    expects: .file, valueLetters: "rPOCDI", codeLetters: "ep", switchLetters: "ihsvTH",
+    expects: .file, fileAfterDoubleDash: true, valueLetters: "rPOCDI", codeLetters: "ep",
+    switchLetters: "ihsvTH",
     valueOptions: [
       "--require", "--cwd", "--dir", "--compiler", "--compilerOptions", "--compiler-options",
       "--project", "--ignoreDiagnostics", "--ignore-diagnostics", "--ignore", "--transpiler",
@@ -123,7 +126,7 @@ extension CommandGrammar {
       """), switchPrefixes: ["--no-"])
 
   private static let deno = CommandGrammar(
-    expects: .fileOrTask,
+    expects: .fileOrTask, fileAfterDoubleDash: true,
     verbs: [
       "run": .file, "serve": .file, "test": .file, "bench": .file, "task": .task, "eval": .code,
       "repl": .code,
@@ -145,13 +148,14 @@ extension CommandGrammar {
   // MARK: Python, Ruby, Perl and PHP
 
   private static let python = CommandGrammar(
-    expects: .file, valueLetters: "WX", moduleLetters: "m", codeLetters: "c",
+    expects: .file, fileAfterDoubleDash: true, valueLetters: "WX", moduleLetters: "m",
+    codeLetters: "c",
     valueOptions: ["--check-hash-based-pycs"])
 
   /// `-K`, `-W` and `-T` can stand without a value as well. `e` is one of an encoding, too, but
   /// hardly anybody means that.
   private static let ruby = CommandGrammar(
-    expects: .file, valueLetters: "IrECX", attachedLetters: "Fix",
+    expects: .file, fileAfterDoubleDash: true, valueLetters: "IrECX", attachedLetters: "Fix",
     limitedLetters: ["0": "01234567", "W": "01234567", "T": "01234567", "K": "aAnNsSuU"],
     codeLetters: "e", switchLetters: "apndyvwcslSUh",
     valueOptions: options(
@@ -164,7 +168,7 @@ extension CommandGrammar {
   /// `-V` tells how Perl was built and runs nothing. `E` is one of the letters of `-C`, too, but
   /// hardly anybody means that.
   private static let perl = CommandGrammar(
-    expects: .file, valueLetters: "IMm", attachedLetters: "FiDx",
+    expects: .file, fileAfterDoubleDash: true, valueLetters: "IMm", attachedLetters: "FiDx",
     limitedLetters: ["0": "01234567", "l": "01234567", "C": "0123456789IOioADSLa"],
     codeLetters: "eEV", switchLetters: "acdfghnpstuvwSTUWX?")
 
@@ -185,7 +189,8 @@ extension CommandGrammar {
   /// `-s` reads the script from somewhere else, so no word after it names one. A whole word can
   /// also stand behind a single dash, but only before the letters.
   private static let bash = CommandGrammar(
-    expects: .file, valueLetters: "oO", codeLetters: "cs",
+    expects: .file, acceptsPlus: true, fileAfterDoubleDash: true, valueLetters: "oO",
+    codeLetters: "cs",
     switchLetters: "abefhiklmnprtuvxBCDEHIPTV", isShell: true, takesNextWords: true,
     valueOptions: ["--rcfile", "--init-file", "-rcfile", "-init-file"],
     switches: options(
@@ -196,20 +201,24 @@ extension CommandGrammar {
       """))
 
   private static let dash = CommandGrammar(
-    expects: .file, valueLetters: "o", codeLetters: "cs", switchLetters: "abefilmnpuvxCEIV",
+    expects: .file, acceptsPlus: true, fileAfterDoubleDash: true, valueLetters: "o",
+    codeLetters: "cs", switchLetters: "abefilmnpuvxCEIV",
     isShell: true, takesNextWords: true)
 
   /// Every one of its options can be written out behind two dashes, and only one takes a word.
   private static let zsh = CommandGrammar(
-    expects: .file, valueLetters: "o", codeLetters: "cs", isShell: true,
+    expects: .file, acceptsPlus: true, fileAfterDoubleDash: true, valueLetters: "o",
+    codeLetters: "cs", isShell: true,
     valueOptions: ["--emulate"], listsAllValues: true)
 
   private static let ksh = CommandGrammar(
-    expects: .file, valueLetters: "oRA", codeLetters: "cs",
+    expects: .file, acceptsPlus: true, fileAfterDoubleDash: true, valueLetters: "oRA",
+    codeLetters: "cs",
     switchLetters: "abefhiklmnprtuvxBCDEGH", isShell: true)
 
   private static let fish = CommandGrammar(
-    expects: .file, valueLetters: "CdDfop", codeLetters: "c", switchLetters: "hilnvNP",
+    expects: .file, fileAfterDoubleDash: true, valueLetters: "CdDfop", codeLetters: "c",
+    switchLetters: "hilnvNP",
     isShell: true,
     valueOptions: [
       "--init-command", "--debug", "--debug-output", "--debug-stack-frames", "--features",
@@ -253,11 +262,13 @@ extension CommandGrammar {
   // MARK: Lua, R, Julia and Dart
 
   private static let lua = CommandGrammar(
-    expects: .file, valueLetters: "l", codeLetters: "e", switchLetters: "iEvW")
+    expects: .file, fileAfterDoubleDash: true, valueLetters: "l", codeLetters: "e",
+    switchLetters: "iEvW")
 
   /// With `-b` it only compiles something.
   private static let luajit = CommandGrammar(
-    expects: .file, valueLetters: "lj", attachedLetters: "O", codeLetters: "eb",
+    expects: .file, fileAfterDoubleDash: true, valueLetters: "lj", attachedLetters: "O",
+    codeLetters: "eb",
     switchLetters: "iEv")
 
   /// It passes over a word that is no option, and leaves all that follows `--args` to the program.
@@ -271,7 +282,8 @@ extension CommandGrammar {
     expects: .file, hasLongSingleDash: true, codeOptions: ["-e"], switchPrefixes: ["--"])
 
   private static let julia = CommandGrammar(
-    expects: .file, valueLetters: "HLJCtpOg", moduleLetters: "m", codeLetters: "eE",
+    expects: .file, fileAfterDoubleDash: true, valueLetters: "HLJCtpOg", moduleLetters: "m",
+    codeLetters: "eE",
     switchLetters: "vhqi",
     valueOptions: options(
       """
@@ -309,7 +321,7 @@ extension CommandGrammar {
 
   /// What it has behind the arguments of Erlang. `+elixirc` only compiles something.
   private static let elixir = CommandGrammar(
-    expects: .file, taskScripts: ["mix"], hasLongSingleDash: true,
+    expects: .file, acceptsPlus: true, taskScripts: ["mix"], hasLongSingleDash: true,
     valueOptions: options(
       """
       -r -pr -pa -pz --boot --cookie --dbg --dot-iex --erl --erl-config --logger-otp-reports
@@ -336,5 +348,6 @@ extension CommandGrammar {
       """))
 
   private static let osascript = CommandGrammar(
-    expects: .file, valueLetters: "ls", codeLetters: "e", switchLetters: "i")
+    expects: .file, fileAfterDoubleDash: true, valueLetters: "ls", codeLetters: "e",
+    switchLetters: "i")
 }
