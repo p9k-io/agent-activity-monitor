@@ -87,7 +87,7 @@ extension CleanupProposer {
       obstacle: slowdown != nil
         ? cannotRemember
         : mustStay ?? cannotRemember ?? thing.session?.cannotSlowDownReason
-          ?? reasonToStayFast(running, whenSlow: slowed))
+          ?? (slowed.isEmpty ? CleanupFlow.endedText : "Nothing else of it can be slowed down."))
     let isSlow = !slowed.isEmpty && running.allSatisfy(facts.slowed.contains)
     return CleanupChoices(
       end: isSeveral ? nil : end,
@@ -111,16 +111,6 @@ extension CleanupProposer {
   private func reasonToStay(_ process: ProcessRecord.Key) -> String? {
     let proposal = proposal(for: .process(process, withWhatItStarted: true))
     return proposal?.canProceed == false ? proposal?.message : nil
-  }
-
-  /// Why the rest of something that is slow in part cannot be slowed down as well.
-  private func reasonToStayFast(
-    _ running: [ProcessRecord.Key], whenSlow slowed: [ProcessRecord.Key]
-  ) -> String {
-    guard !slowed.isEmpty else { return CleanupFlow.endedText }
-    return running.contains { !facts.slowed.contains($0) && mayTouch($0) }
-      ? "Its main process is slowed down already. Slow down the others one by one."
-      : "Nothing else of it can be slowed down."
   }
 
   /// Whether a Cleanup may touch this very process. Whatever it may not touch cannot be slowed down

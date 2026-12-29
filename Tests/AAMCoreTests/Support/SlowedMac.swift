@@ -57,9 +57,14 @@ struct SlowedMac {
     }
   }
 
+  static let daemon = "/usr/libexec/exampled"
+  static let application = "/Applications/Example.app/Contents/MacOS/Example"
+  /// A part of it that macOS starts, so it does not hang below the application.
+  static let service =
+    "/Applications/Example.app/Contents/XPCServices/Sync.xpc/Contents/MacOS/Sync"
   static let programs = [
     "/opt/bin/worker", "/opt/bin/worker", "/opt/bin/node", "/opt/bin/java", "/bin/zsh",
-    "/usr/bin/make", "/usr/libexec/exampled", "/Applications/Example.app/Contents/MacOS/Example",
+    "/usr/bin/make", daemon, application,
   ]
 
   var random: FixedRandom
@@ -86,6 +91,7 @@ struct SlowedMac {
       awake += Double.random(in: 0...60, using: &random)
       start(below: random.hits(80) ? specs.last : specs.randomElement(using: &random))
     }
+    startApplication()
   }
 
   func spec(_ pid: Int32) -> Spec? { specs.first { $0.pid == pid } }
@@ -185,11 +191,17 @@ struct SlowedMac {
     if random.hits(40) { end(parent.pid) }
   }
 
+  @discardableResult
+  private mutating func startApplication() -> Int32 {
+    start(below: nil, path: Self.service)
+    return start(below: nil, path: Self.application)
+  }
+
   private mutating func runByLaunchd() {
     let isItem = random.hits(50)
-    let pid = start(
-      below: nil,
-      path: isItem ? "/opt/bin/worker" : Self.programs.suffix(2).randomElement(using: &random)!)
+    let pid =
+      !isItem && random.hits(50)
+      ? startApplication() : start(below: nil, path: isItem ? "/opt/bin/worker" : Self.daemon)
     let isSlow = random.hits(50)
     change(pid) {
       $0.label = isItem ? "com.example.item\(pid)" : nil
@@ -308,8 +320,11 @@ struct SlowedMac {
     return false
   }
 
+  /// An engine that nobody has found hands on nothing of what is above it.
   private func isBelow(_ keys: Set<ProcessRecord.Key>, _ spec: Spec) -> Bool {
-    keys.contains(spec.key) || self.spec(spec.parent).map { isBelow(keys, $0) } ?? false
+    if keys.contains(spec.key) { return true }
+    if spec.isEngine, spec.isBeyondReach { return false }
+    return self.spec(spec.parent).map { isBelow(keys, $0) } ?? false
   }
 
   /// The app has crashed, and with it goes what it has seen.
@@ -329,7 +344,9 @@ struct SlowedMac {
     guard let first = records.map(\.since).min() else { return }
     let written = Set(records.flatMap(\.members))
     for spec in specs where spec.parent == 1 || spec.isEngine {
-      guard !written.contains(spec.key), spec.record.startedAt <= first.addingTimeInterval(-1)
+      // The clock may have been set back between two of them.
+      let since = records.first { spec.slowness == .byApp($0.id) }?.since ?? first
+      guard !written.contains(spec.key), spec.record.startedAt <= since.addingTimeInterval(-1)
       else { continue }
       markBeyondReach(spec.pid, except: written)
     }

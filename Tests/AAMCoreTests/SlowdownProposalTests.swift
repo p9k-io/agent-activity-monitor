@@ -215,6 +215,52 @@ struct SlowdownProposalTests {
     #expect(try slowdown(first, child, second) == nil)
   }
 
+  /// The part of an application that does the work is often one that macOS has started for it, so
+  /// it does not hang below its main process.
+  static let service = ProcessRecord.make(
+    73, path: "/Applications/Example Browser.app/Contents/XPCServices/Sync")
+
+  func proposed(forGroupOf process: ProcessRecord, in scene: VerdictScene) throws -> Slowdown? {
+    let look = scene.look
+    let group = try #require(look.groups.first { $0.processes.contains(process.key) })
+    return look.proposer.slowdown(of: .group(group.id))
+  }
+
+  @Test func `an application is slowed down with what macOS has started for it`() throws {
+    let browser = VerdictScene.browser
+    let helper = ProposalOfGroupTests.helper
+    let foreign = ProcessRecord.make(
+      74, path: "/Applications/Example Browser.app/Contents/Library/Updater", user: 0)
+    let scene = VerdictScene(processes: [Self.service, foreign, helper, browser])
+
+    let slowdown = try #require(try proposed(forGroupOf: browser, in: scene))
+
+    #expect(slowdown.root == browser.key)
+    #expect(Set(slowdown.members) == [browser.key, helper.key, Self.service.key])
+  }
+
+  /// macOS starts such a part again whenever the application needs it, and then it is not slow.
+  @Test func `what macOS has started again for a slow application is slowed down by itself`() throws
+  {
+    let scene = VerdictScene(processes: [
+      VerdictScene.browser, ProposalOfGroupTests.helper, Self.service,
+    ]).with { $0.slowed = [VerdictScene.browser.key, ProposalOfGroupTests.helper.key] }
+
+    let slowdown = try #require(try proposed(forGroupOf: Self.service, in: scene))
+
+    #expect(slowdown.root == Self.service.key)
+    #expect(slowdown.members == [Self.service.key])
+  }
+
+  /// A part of it says nothing about the whole.
+  @Test func `nothing of an application is slowed down when its main process has to stay`() throws {
+    let scene = VerdictScene(processes: [VerdictScene.browser, Self.service]).with {
+      $0.protected = [VerdictScene.browser.pid]
+    }
+
+    #expect(try proposed(forGroupOf: VerdictScene.browser, in: scene) == nil)
+  }
+
   /// Quitting the application would stop the machine. It is the machine that keeps the Mac busy.
   @Test func `a virtual machine is slowed down itself, and not the application it belongs to`()
     throws

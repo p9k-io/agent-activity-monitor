@@ -11,6 +11,8 @@ struct SlowdownInvariantTests {
   /// How often something came up that a rule is there for.
   struct Tally {
     var slowdowns = 0
+    /// Slowdowns with a part that does not hang below what was asked for.
+    var scattered = 0
     var joined = 0
     var over = 0
     var gave = 0
@@ -26,8 +28,10 @@ struct SlowdownInvariantTests {
 
     /// A search that never meets something proves nothing about it.
     var hasMetEverything: Bool {
-      [slowdowns, joined, over, gave, gaveOrphans, engines, crashes, dropped, unreadable, spared]
-        .allSatisfy { $0 > 0 }
+      [
+        slowdowns, scattered, joined, over, gave, gaveOrphans, engines, crashes, dropped,
+        unreadable, spared,
+      ].allSatisfy { $0 > 0 }
     }
   }
 
@@ -217,12 +221,22 @@ struct SlowdownInvariantTests {
       guard couldRead, let reading,
         let target = reading.snapshot.processes.randomElement(using: &mac.random)
       else { return }
+      // An application is slowed down with the parts that macOS has started for it.
+      let groups =
+        mac.random.hits(25) ? CulpritRanker().groups(in: reading.inventory, usage: Usage([:])) : []
+      let group = groups.first { $0.kind == .application }
       let proposer = CleanupProposer(
-        reading: reading, planner: planner, memory: .empty, findings: [], groups: [], requests: [],
-        facts: MachineFacts(slowed: slowed))
-      let subject = CleanupSubject.process(target.key, withWhatItStarted: true)
+        reading: reading, planner: planner, memory: .empty, findings: [], groups: groups,
+        requests: [], facts: MachineFacts(slowed: slowed))
+      let subject =
+        group.map { CleanupSubject.group($0.id) } ?? .process(target.key, withWhatItStarted: true)
       guard let slowdown = proposer.slowdown(of: subject) else { return }
       tally.slowdowns += 1
+      let isScattered = slowdown.members.contains { key in
+        key != slowdown.root
+          && !reading.tree.ancestors(of: key.pid).contains { $0.key == slowdown.root }
+      }
+      if isScattered { tally.scattered += 1 }
       isStarting = true
       defer { isStarting = false }
       save(slowdown)

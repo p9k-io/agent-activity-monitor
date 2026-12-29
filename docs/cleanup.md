@@ -55,7 +55,7 @@ If you would rather decide yourself, the app can remind you: every day or every 
 
 ## Slow Down
 
-**Slow Down** is in the **…** menu of every line in **Overview**, and in the menu and the inspector of a process in **Processes**. It takes everything that was started below as well. It uses `taskpolicy`, a tool of macOS. What is slow runs on the efficiency cores and gets to the disk and the network after the others, and whatever it starts from then on is slow too.
+**Slow Down** is in the **…** menu of every line in **Overview**, and in the menu and the inspector of a process in **Processes**. It takes everything that was started below as well, and with an application the parts that macOS runs for it. It uses `taskpolicy`, a tool of macOS. What is slow runs on the efficiency cores and gets to the disk and the network after the others, and whatever it starts from then on is slow too.
 
 macOS does not say who is slow. So the app writes it down before it slows anybody down, and could otherwise undo nothing after a crash. That is why there is no Slow Down while the app cannot open its data.
 

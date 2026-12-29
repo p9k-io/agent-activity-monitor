@@ -1,6 +1,6 @@
 # The app can slow work down instead of ending it
 
-What overloads a Mac is often a build or a test run that somebody wants to finish. Ending it frees the machine and loses the work. So the app offers Slow Down: `/usr/sbin/taskpolicy -b -p` for a process and everything it has started. They run on the efficiency cores and get to the disk and the network after the others; only connections that were open before keep their speed. Whatever they start later is slow as well. The tool is documented and needs no rights, and `-B -p` undoes it.
+What overloads a Mac is often a build or a test run that somebody wants to finish. Ending it frees the machine and loses the work. So the app offers Slow Down: `/usr/sbin/taskpolicy -b -p` for a process and everything it has started, and for an application also the parts that macOS runs for it. They run on the efficiency cores and get to the disk and the network after the others; only connections that were open before keep their speed. Whatever they start later is slow as well. The tool is documented and needs no rights, and `-B -p` undoes it.
 
 We do not call `setpriority` ourselves, because its manual allows this only for the calling process. We do not suspend anything, because what is suspended does not finish either. And macOS documents no way to ask who is slow. A flag for it is in one header only, with the remark that it should be removed from there, so we do not rely on it ([ADR 0003](0003-public-apis-only.md)). The app goes by its own record.
 

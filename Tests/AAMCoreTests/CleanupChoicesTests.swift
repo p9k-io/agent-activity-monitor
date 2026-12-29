@@ -349,23 +349,16 @@ struct CleanupChoicesTests {
   }
 
   /// macOS starts some parts of an application, so they do not hang below its main process.
-  @Test func `parts that do not hang below a slow process have to be slowed down by themselves`()
-    throws
-  {
-    let part = ProcessRecord.make(
-      73, path: "/Applications/Example Browser.app/Contents/XPCServices/Sync")
+  @Test func `parts that do not hang below a slow process can be slowed down as well`() throws {
+    let part = SlowdownProposalTests.service
     let scene = Scene(processes: [Scene.browser, ProposalOfGroupTests.helper, part]).with {
       $0.slowed = [Scene.browser.key, ProposalOfGroupTests.helper.key]
     }
 
-    let choices = try Self.choices(scene, with: 73)
+    let choices = try Self.choices(scene, with: part.pid)
 
     #expect(choices.slowed == [Scene.browser.key, ProposalOfGroupTests.helper.key])
-    #expect(
-      choices.slowDown
-        == Choice(
-          "Slow Down",
-          obstacle: "Its main process is slowed down already. Slow down the others one by one."))
+    #expect(choices.slowDown == Choice("Slow Down"))
   }
 
   /// Ending the Session is possible, so its Verdict has no words for that.

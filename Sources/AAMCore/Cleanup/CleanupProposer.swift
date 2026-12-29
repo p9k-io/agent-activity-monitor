@@ -63,7 +63,7 @@ public struct CleanupProposer: Sendable {
   /// slowed down as a whole, and for what no Cleanup may touch either.
   ///
   /// It always takes along what a process has started. Whatever that starts from now on is slow in
-  /// any case.
+  /// any case. An application takes along what macOS has started for it as well.
   public func slowdown(of subject: CleanupSubject) -> Slowdown? {
     slowdown(of: subject, as: proposal(for: subject))
   }
@@ -73,7 +73,7 @@ public struct CleanupProposer: Sendable {
   func slowdown(
     of subject: CleanupSubject, as proposal: @autoclosure () -> CleanupProposal?
   ) -> Slowdown? {
-    let asked = slowable(subject) { proposal()?.asked ?? [] }
+    let asked = slowable(subject, as: proposal)
     let members = planner.plan(for: asked, in: reading.tree).ending.filter {
       planner.mayEnd($0) && !facts.slowed.contains($0.key)
     }
@@ -87,21 +87,24 @@ public struct CleanupProposer: Sendable {
 
   /// The processes a person means when they slow something down. Empty for what is no single thing.
   private func slowable(
-    _ subject: CleanupSubject, asked: () -> [ProcessRecord.Key]
+    _ subject: CleanupSubject, as proposal: () -> CleanupProposal?
   ) -> [ProcessRecord.Key] {
     switch subject {
     case .process(let key, withWhatItStarted: true): return [key]
     case .session(let id):
       let session = reading.sessions.first { $0.id == id }
       guard let session, session.cannotSlowDownReason == nil else { return [] }
-      return asked()
+      return proposal()?.asked ?? []
     case .group(let id):
       guard let group = groups.first(where: { $0.id == id }) else { return [] }
       switch group.kind {
-      case .session(let session): return slowable(.session(session), asked: asked)
+      case .session(let session): return slowable(.session(session), as: proposal)
       // A person may be asked to quit an application to end these. That one is not what is busy.
       case .virtualMachine, .simulator, .pages: return group.processes
-      case .engine, .application, .program: return asked()
+      case .engine, .application, .program:
+        guard let proposal = proposal(), proposal.canProceed else { return [] }
+        // Whatever macOS has started for an application does not hang below its main process.
+        return proposal.asked + group.processes.filter { !proposal.asked.contains($0) }
       }
     case .process, .processes, .findings, .request: return []
     }
