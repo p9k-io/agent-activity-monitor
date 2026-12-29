@@ -11,6 +11,7 @@ public struct ReminderSchedule {
   private static let offsetKey = "lastReminderSecondsFromGMT"
   /// When a person was told something the last time. After that they may have chosen another hour.
   private static let shownKey = "lastReminderShownAt"
+  private static let shownDayKey = "lastReminderScheduledLocalDay"
 
   private let defaults: UserDefaults
   private let calendar: Calendar
@@ -41,15 +42,38 @@ public struct ReminderSchedule {
       let difference = Double(offset) - Double(calendar.timeZone.secondsFromGMT(for: due))
       if last + difference >= due { return false }
     }
-    return !hasMoved(to: due, since: last)
+    guard let last, last <= now else { return true }
+    if let day = date(Self.shownDayKey) {
+      return localDay(of: due, in: calendar) != day
+    }
+    // Older versions kept only the delivery time when the hour changed.
+    if let shown = date(Self.shownKey), shown < last {
+      return !calendar.isDate(shown, inSameDayAs: due)
+    }
+    return true
   }
 
-  /// Whether a person was reminded on the day on which this one was due, and has chosen its time
-  /// after that. One a day is what they have asked for. The day of the look says nothing about that:
-  /// it may be the next one by then.
-  private func hasMoved(to due: Date, since last: Date?) -> Bool {
-    guard let last, let shown = date(Self.shownKey) else { return false }
-    return shown < last && calendar.isDate(shown, inSameDayAs: due)
+  /// Midnight in GMT stands for the same calendar day wherever the Mac goes next.
+  private func localDay(of date: Date, in calendar: Calendar) -> Date {
+    var utc = calendar
+    utc.timeZone = .gmt
+    return utc.startOfDay(for: date + Double(calendar.timeZone.secondsFromGMT(for: date)))
+  }
+
+  /// The old hour and frequency are still known at the first change. A reminder made up after
+  /// midnight belongs to the day it was due. Keep that day through any further changes.
+  private func rememberShownDay(for old: ReminderSettings) {
+    guard date(Self.shownDayKey) == nil, let shown = date(Self.shownKey), shown == date(Self.key)
+    else { return }
+    var original = calendar
+    if let offset = defaults.object(forKey: Self.offsetKey) as? Int,
+      let zone = TimeZone(secondsFromGMT: offset)
+    {
+      original.timeZone = zone
+    }
+    if let due = reminder.lastTime(for: old, until: shown, in: original) {
+      defaults.set(localDay(of: due, in: original), forKey: Self.shownDayKey)
+    }
   }
 
   private func date(_ key: String) -> Date? { defaults.object(forKey: key) as? Date }
@@ -61,6 +85,7 @@ public struct ReminderSchedule {
     _ new: ReminderSettings, insteadOf old: ReminderSettings, now: Date
   ) {
     if new != old {
+      rememberShownDay(for: old)
       defaults.set(now, forKey: Self.key)
       defaults.removeObject(forKey: Self.offsetKey)
     }
@@ -76,6 +101,7 @@ public struct ReminderSchedule {
     defaults.set(now, forKey: Self.key)
     defaults.set(calendar.timeZone.secondsFromGMT(for: now), forKey: Self.offsetKey)
     guard let text = reminder.text(for: canGo) else { return nil }
+    defaults.removeObject(forKey: Self.shownDayKey)
     defaults.set(now, forKey: Self.shownKey)
     return (reminder.title(for: canGo), text)
   }

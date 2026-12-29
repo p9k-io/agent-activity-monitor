@@ -71,7 +71,7 @@ public struct CleanupReminder: Sendable {
   }
 
   /// The last time up to now at which one was due.
-  private func lastTime(
+  package func lastTime(
     for settings: ReminderSettings, until now: Date, in calendar: Calendar
   ) -> Date? {
     let hour = min(max(settings.hour, 0), 23)

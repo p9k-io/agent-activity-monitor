@@ -93,6 +93,64 @@ final class ReminderScheduleTests {
     #expect(due(next))
   }
 
+  @Test(arguments: ReminderSettings.Frequency.allCases, [1, 5])
+  func `moving the hour after midnight keeps the day on which the reminder was due`(
+    frequency: ReminderSettings.Frequency, count: Int32
+  ) throws {
+    let midnight = try #require(
+      calendar.date(from: DateComponents(year: 2030, month: 5, day: 13)))
+    let old = ReminderSettings(isOn: true, frequency: frequency, hour: 0)
+    let later = ReminderSettings(isOn: true, frequency: frequency, hour: 17)
+    try #require(schedule.isTime(old, canNotify: true, launch: Self.launch, now: midnight))
+    let message = schedule.remind(of: leftovers(count), now: midnight)
+    #expect((message != nil) == (count == 5))
+    schedule.didChoose(later, insteadOf: old, now: midnight + 300)
+
+    var west = calendar
+    west.timeZone = .gmt
+    let restarted = ReminderSchedule(in: defaults, calendar: west)
+    let monday = midnight + 18 * 3600
+    func due(_ date: Date) -> Bool {
+      restarted.isTime(later, canNotify: true, launch: Self.launch, now: date)
+    }
+    #expect(due(monday) == (count == 1))
+    #expect(due(monday + 8 * 3600) == (count == 1))
+    #expect(due(monday + (frequency == .daily ? 1 : 7) * 86400))
+  }
+
+  @Test func `a reminder made up after midnight leaves the new hour free that day`() {
+    choose(settings, insteadOf: ReminderSettings(), at: -60)
+    #expect(isTime(15.5 * 60))
+    _ = schedule.remind(of: leftovers(5), now: nine + 15.5 * 3600)
+    let later = ReminderSettings(isOn: true, hour: 17)
+    choose(later, insteadOf: settings, at: 16 * 60)
+    #expect(!isTime(32 * 60 - 1, for: later))
+    #expect(isTime(32 * 60, for: later))
+  }
+
+  @Test func `travelling east before changing the hour leaves the next day free`() {
+    var west = calendar
+    west.timeZone = .gmt
+    let first = ReminderSchedule(in: defaults, calendar: west)
+    let eleven = ReminderSettings(isOn: true, hour: 23)
+    let at = nine + 15 * 3600
+    #expect(first.isTime(eleven, canNotify: true, launch: Self.launch, now: at))
+    _ = first.remind(of: leftovers(5), now: at)
+    let off = ReminderSettings()
+    schedule.didChoose(off, insteadOf: eleven, now: at + 60)
+    #expect(!isTime(24 * 60, for: off))
+    schedule.didChoose(settings, insteadOf: off, now: at + 120)
+    #expect(isTime(24 * 60))
+  }
+
+  @Test func `an older schedule still remembers a move made after a reminder`() {
+    defaults.set(nine, forKey: "lastReminderShownAt")
+    defaults.set(nine + 300, forKey: "lastReminderAt")
+    let later = ReminderSettings(isOn: true, hour: 17)
+    #expect(!isTime(8 * 60, for: later))
+    #expect(isTime(32 * 60, for: later))
+  }
+
   /// Otherwise every look of that day would have to find out what can go.
   @Test func `when there is too little to say it does not ask again that day`() {
     #expect(schedule.remind(of: leftovers(1), now: nine + 60) == nil)
