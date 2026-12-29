@@ -18,8 +18,8 @@ struct OpenCodeSession {
   var lastActivityAt: Date?
   /// The conversation the window may have gone on to, or may have been opened with.
   var mayShow: OpenCodeDatabase.Conversation?
-  /// Whether the desktop application has the conversation open.
-  var isOpenInApp = false
+  /// Whether the desktop application has the conversation open. Nil when nobody can tell.
+  var isOpenInApp: Bool? = false
   /// What marks a process as one of this Session.
   var markers: [String: Set<String>] = [:]
   /// What engines run for it.
@@ -50,7 +50,7 @@ struct OpenCodeSession {
       return OpenCodeSession(
         windows: windows, conversation: conversation, title: known?.title,
         project: known?.project,
-        isOpenInApp: conversation.map { surroundings.openInApp?.contains($0) == true } ?? false,
+        isOpenInApp: surroundings.openInApp.map { conversation.map($0.contains) ?? false },
         markers: conversation.map { [OpenCodeAdapter.sessionMarker: [$0]] } ?? [:])
     }
   }

@@ -252,7 +252,7 @@ struct OpenCodeTabsTests {
     #expect(session.root == service.key)
     #expect(!session.ownsRoot)
     // That is what the desktop application has open.
-    #expect(!session.isOpenInApp)
+    #expect(session.isOpenInApp == false)
   }
 
   @Test func `one in a tab that has nothing to see is no Session`() throws {

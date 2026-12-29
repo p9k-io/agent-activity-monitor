@@ -39,7 +39,7 @@ extension OpenCodePass {
     session.title = conversation.title
     session.directory = conversation.directory
     session.tell(standing)
-    session.isOpenInApp = isOpenInApp(id) ?? false
+    session.isOpenInApp = isOpenInApp(id)
     session.branches = served
     session.engines = try engines(of: id)
     session.isAtWork = isAtWork

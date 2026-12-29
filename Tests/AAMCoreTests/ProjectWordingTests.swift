@@ -13,7 +13,7 @@ struct ProjectWordingTests {
   /// - Parameter hours: How long ago somebody did something in it. Nil when nobody can tell.
   static func session(
     _ state: SessionState = .idle, of harness: HarnessID = .openCode, active hours: Double? = 5,
-    ownsRoot: Bool = true, resume: String? = "opencode --session a", isOpenInApp: Bool = false,
+    ownsRoot: Bool = true, resume: String? = "opencode --session a", isOpenInApp: Bool? = false,
     mayShow: OtherConversation? = nil
   ) -> Session {
     Session(
@@ -58,6 +58,9 @@ struct ProjectWordingTests {
     #expect(
       Self.session(active: 1, ownsRoot: false, isOpenInApp: true).detail(at: nil, now: Self.now)
         == "OpenCode · last active 1h 0m ago · Open in the OpenCode app")
+    #expect(
+      Self.session(active: 1, ownsRoot: false, isOpenInApp: nil).detail(at: nil, now: Self.now)
+        == "OpenCode · last active 1h 0m ago · May be open in the OpenCode app")
   }
 
   @Test func `a window nobody can place tells what it may show and why nothing reopens it`() {

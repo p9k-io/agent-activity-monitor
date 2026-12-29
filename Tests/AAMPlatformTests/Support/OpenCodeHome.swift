@@ -145,6 +145,13 @@ extension OpenCodeHome {
     }
   }
 
+  /// Puts the application of version 2.6.0 in the place of the one before. It leaves the files of
+  /// that one as they are, and nobody else can read its own while it runs.
+  func updateApp() throws {
+    let folder = try scratch.directory("Library/Application Support/rune-opencode.stable")
+    try Data("nobody can read it".utf8).write(to: folder.appendingPathComponent("opencode.sqlite"))
+  }
+
   /// Writes the settings of the desktop application.
   func setWindows(_ settings: String) throws {
     try FileManager.default.createDirectory(at: desktopFolder, withIntermediateDirectories: true)

@@ -95,8 +95,9 @@ public struct Session: Sendable, Equatable, Identifiable {
   public let branches: [ProcessRecord.Key]
   /// The engines its work or its branches run in. There are several when nobody can tell which.
   public let engines: [ProcessRecord.Key]
-  /// Whether a desktop application of the Harness that runs has the conversation open.
-  public let isOpenInApp: Bool
+  /// Whether a desktop application of the Harness that runs has the conversation open. Nil when
+  /// nobody can tell.
+  public let isOpenInApp: Bool?
   /// Set when the Harness does not tell which conversation the window shows, and it may be
   /// another one by now. While that one is at work, the state is unknown.
   public let mayShow: OtherConversation?
@@ -115,7 +116,7 @@ public struct Session: Sendable, Equatable, Identifiable {
     otherWindows: [ProcessRecord.Key] = [],
     branches: [ProcessRecord.Key] = [],
     engines: [ProcessRecord.Key] = [],
-    isOpenInApp: Bool = false,
+    isOpenInApp: Bool? = false,
     mayShow: OtherConversation? = nil
   ) {
     self.id = id

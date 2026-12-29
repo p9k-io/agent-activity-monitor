@@ -7,6 +7,9 @@ import Foundation
 /// its processes tells which. It keeps a list of the tabs of each of its windows, in one table with
 /// what a person has written and not sent yet. So each list is asked for by its name, and nothing
 /// else ever is.
+///
+/// Since version 2.6.0 it is another program by the same name. That one has taken the tabs over a
+/// single time and keeps them in a file nobody else can read while it runs.
 final class OpenCodeDesktop: @unchecked Sendable {
   private struct Settings: Decodable {
     let windowIds: [String]
@@ -27,6 +30,9 @@ final class OpenCodeDesktop: @unchecked Sendable {
 
   private let settings: URL
   private let state: URL
+  /// What the application keeps since version 2.6.0. Once it is there, the list here is as old as
+  /// the update.
+  private let successor: URL
   /// Guards everything below. One look at a time, whoever calls.
   private let lock = NSLock()
   /// As last read, so that an unchanged file is not read on every look.
@@ -34,7 +40,9 @@ final class OpenCodeDesktop: @unchecked Sendable {
   private var connection: (database: Database, file: FileIdentity)?
 
   init(home: URL) {
-    let folder = home.appendingPathComponent("Library/Application Support/ai.opencode.desktop")
+    let support = home.appendingPathComponent("Library/Application Support")
+    successor = support.appendingPathComponent("rune-opencode.stable/opencode.sqlite")
+    let folder = support.appendingPathComponent("ai.opencode.desktop")
     settings = folder.appendingPathComponent("opencode.settings")
     state = folder.appendingPathComponent("drafts.sqlite")
   }
@@ -44,6 +52,7 @@ final class OpenCodeDesktop: @unchecked Sendable {
   func conversations() -> Set<String>? {
     lock.withLock {
       do {
+        if FileIdentity(path: successor.path) != nil { throw unexpected(state) }
         let windows = try listedWindows()
         guard !windows.isEmpty else { return [] }
         let lists = try windows.compactMap { try tabs(of: $0, in: connect()) }

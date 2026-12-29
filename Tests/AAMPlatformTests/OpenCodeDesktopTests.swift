@@ -161,6 +161,21 @@ struct OpenCodeDesktopTests {
     #expect(OpenCodeDesktop(home: home.url).conversations() == nil)
   }
 
+  /// What stands there is what was open on the day of the update.
+  @Test func `the list counts no more once a newer application has one of its own`() throws {
+    try home.openInApp("ses_a")
+    let desktop = OpenCodeDesktop(home: home.url)
+    #expect(desktop.conversations() == ["ses_a"])
+
+    try home.updateApp()
+
+    #expect(desktop.conversations() == nil)
+    #expect(OpenCodeDesktop(home: home.url).conversations() == nil)
+    // Nor does it say that nothing is open.
+    try home.setWindows(#"{"windowIds":[]}"#)
+    #expect(desktop.conversations() == nil)
+  }
+
   @Test func `nobody can tell either while somebody else holds the file`() throws {
     try home.openInApp("ses_a")
     try Database(url: home.desktopFile).execute("PRAGMA journal_mode = DELETE")
@@ -276,15 +291,18 @@ struct OpenCodeDesktopTests {
     ]
     func open(_ application: ProcessRecord...) -> [String] {
       scene.read(processes + application, at: Self.now).sessions
-        .filter(\.isOpenInApp).map(\.id.value)
+        .filter { $0.isOpenInApp == true }.map(\.id.value)
     }
 
     try home.openInApp("ses_a")
     #expect(open(Scene.app()) == ["ses_a"])
     #expect(open() == [])
-    // That nobody can tell does not make it open.
+    // That nobody can tell does not make it open, nor does it say that it is not.
     try home.setWindows("something else")
     #expect(open(Scene.app()) == [])
+    #expect(
+      scene.read(processes + [Scene.app()], at: Self.now).sessions.map(\.isOpenInApp)
+        == [nil, nil])
   }
 
   @Test func `while nobody can tell what is open, anything may be, from any folder`() throws {
@@ -293,12 +311,26 @@ struct OpenCodeDesktopTests {
 
     let reading = scene.read([service, Scene.app()] + left, at: Self.now)
     #expect(reading.sessions.map(\.id.value) == ["ses_a", "ses_b"])
-    #expect(reading.sessions.allSatisfy { !$0.isOpenInApp && !$0.ownsRoot })
+    #expect(reading.sessions.allSatisfy { $0.isOpenInApp == nil && !$0.ownsRoot })
 
     // One without anything to see stays none, and without the application nobody asks.
     #expect(
       scene.read([service, Scene.app(), left[0]], at: Self.now).sessions.map(\.id.value)
         == ["ses_a"])
+    #expect(scene.read([service] + left, at: Self.now).sessions == [])
+  }
+
+  /// The one that was in a tab then may have been closed since, and the other one opened.
+  @Test func `after an update of the application nobody can tell either`() throws {
+    let scene = try scene()
+    try home.openInApp("ses_a")
+    try home.updateApp()
+
+    let reading = scene.read([service, Scene.app()] + left, at: Self.now)
+    #expect(reading.sessions.map(\.id.value) == ["ses_a", "ses_b"])
+    #expect(reading.sessions.map(\.isOpenInApp) == [nil, nil])
+
+    // Nothing is open in an application that has quit.
     #expect(scene.read([service] + left, at: Self.now).sessions == [])
   }
 

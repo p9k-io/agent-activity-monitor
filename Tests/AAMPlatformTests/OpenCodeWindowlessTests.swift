@@ -195,7 +195,7 @@ struct OpenCodeWindowlessTests {
     #expect(session.branches.map(\.pid) == [30])
     #expect(session.otherWindows == [])
     #expect(session.mayShow == nil)
-    #expect(!session.isOpenInApp)
+    #expect(session.isOpenInApp == false)
   }
 
   @Test func `a program of the system it left is known by what is remembered`() throws {

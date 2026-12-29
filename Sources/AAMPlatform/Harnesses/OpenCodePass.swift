@@ -135,7 +135,7 @@ struct OpenCodePass {
         session.directory = shown[id]?.directory
         session.tell(try standing(of: id, in: windows))
         session.branches = branches.branches[id] ?? []
-        session.isOpenInApp = isOpenInApp(id) ?? false
+        session.isOpenInApp = isOpenInApp(id)
       }
       if let (other, standing) = try other(than: session, among: others) {
         session.mayShow = other
@@ -229,7 +229,7 @@ struct OpenCodePass {
       guard
         mayBeOlder
           || folders.contains(other.directory)
-            && (runs[other.id] != nil || other.changedAt.map({ $0 > before }) == true)
+            && (runs[other.id] != nil || other.changedAt.map({ $0 > before }) != false)
       else { continue }
       let standing = try standing(of: other.id, in: windows + neighbours(of: other))
       guard mayBeOlder || standing.workedAt > before,

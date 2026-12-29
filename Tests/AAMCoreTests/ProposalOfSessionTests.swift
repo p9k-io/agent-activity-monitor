@@ -354,7 +354,7 @@ struct ProposalOfSessionTests {
   // MARK: Nothing to propose
 
   @Test func `a Session without a window cannot be ended, and the reason is told`() {
-    func windowless(isOpenInApp: Bool) -> Session {
+    func windowless(isOpenInApp: Bool?) -> Session {
       let engine = VerdictRulesTests.opencode
       return Session(
         id: SessionID(harness: .openCode, value: "w"), root: engine.key,
@@ -371,6 +371,10 @@ struct ProposalOfSessionTests {
     #expect(
       windowless(isOpenInApp: true).cannotEndReason
         == "It is open in the OpenCode app, together with other conversations. Its processes can "
+        + "be ended one by one.")
+    #expect(
+      windowless(isOpenInApp: nil).cannotEndReason
+        == "It has no window of its own, and may be open in the OpenCode app. Its processes can "
         + "be ended one by one.")
     #expect(Self.session().sessions[0].cannotEndReason == nil)
   }

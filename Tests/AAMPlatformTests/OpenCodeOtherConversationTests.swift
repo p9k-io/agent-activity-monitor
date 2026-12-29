@@ -71,6 +71,24 @@ struct OpenCodeOtherConversationTests {
     #expect(scene.read([window]).sessions.first?.mayShow == other("ses_c"))
   }
 
+  /// Nobody can tell that it was before the one the window is known for either.
+  @Test(arguments: OpenCodeHome.otherTimes.keys.sorted())
+  func `one whose times nobody can read may be on the screen`(form: String) throws {
+    try home.add("ses_b", title: "Add a search", busy: 400, idle: 500)
+    let time = try #require(OpenCodeHome.otherTimes[form])
+    let times = ["time_updated", "time_busy", "time_idle"].map {
+      "\($0) = \(time.replacing("time_updated", with: $0))"
+    }
+    try home.change(
+      "UPDATE session_v2 SET \(times.joined(separator: ", ")) WHERE id = 'ses_b'")
+
+    let session = try #require(scene.read([window, Scene.service(20)]).sessions.first)
+
+    #expect(session.id.value == "ses_a")
+    #expect(session.mayShow == other("ses_b", "Add a search"))
+    #expect(session.state == .unknown)
+  }
+
   @Test func `nothing else can be on the screen`() throws {
     // Worked in before the other one, in another folder, for the other one, never worked in, and
     // on the screen of another window.

@@ -220,10 +220,13 @@ extension Session {
   /// Why nobody can end the Session as a whole. Nil when it has a window that can be closed.
   public var cannotEndReason: String? {
     guard !ownsRoot else { return nil }
+    let app = "the \(id.harness.label) app"
     let reason =
-      isOpenInApp
-      ? "It is open in the \(id.harness.label) app, together with other conversations."
-      : "It has no window to close."
+      switch isOpenInApp {
+      case true?: "It is open in \(app), together with other conversations."
+      case false?: "It has no window to close."
+      case nil: "It has no window of its own, and may be open in \(app)."
+      }
     return "\(reason) Its processes can be ended one by one."
   }
 
