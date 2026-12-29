@@ -39,6 +39,28 @@ extension Store {
     }
   }
 
+  /// Keep the totals from the last regular save: that is when the command line tool starts
+  /// measuring activity. Only a process first seen since then needs a whole new row.
+  func saveSettledMemory(of growing: [ProcessRecord.Key: Memory.Activity]) throws {
+    try locked { database in
+      var changes: [ProcessRecord.Key: Memory.Activity] = [:]
+      for (key, activity) in growing {
+        let saved = known?.activity[key]
+        guard saved?.settled != activity.settled else { continue }
+        var updated = saved ?? activity
+        updated.settled = activity.settled
+        changes[key] = updated
+      }
+      guard !changes.isEmpty else { return }
+      try database.transaction(.writing) {
+        for (key, activity) in changes { try write(activity, key, to: database) }
+      }
+      // A refused write is tried again at the next look that still sees growth.
+      if known == nil { known = .empty }
+      for (key, activity) in changes { known?.activity[key] = activity }
+    }
+  }
+
   /// Drops the processes that are only in the file because the command line tool saw them, and
   /// activity of a time when no totals were kept. Does nothing until something was saved or
   /// loaded here, for lack of anything to compare with.

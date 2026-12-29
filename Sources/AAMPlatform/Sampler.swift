@@ -250,6 +250,7 @@ public actor Sampler {
       observation: observation, memory: memory, usage: usage, thresholds: settings.thresholds)
     var (sample, needsYoungerLaunchState) = builder.sample(
       from: look, facts: facts, load: load, detail: detail)
+    saveGrowth(in: sample)
     sample.fullSpeed = slowdowns.fullSpeed
     needsYoungerLaunchState = needsYoungerLaunchState || slowdowns.needsYoungerLaunchState
     keepHistory(of: sample, programs: builder.programs)
@@ -268,6 +269,22 @@ public actor Sampler {
     if let last, let window = activityWatch.add(usage, from: last, to: snapshot) {
       memory.absorb(window, in: snapshot, ownUser: ownUser)
     }
+  }
+
+  /// A group names only its largest increase. `aam why` can ask about any of them before
+  /// the next regular save, even while no window is open.
+  private func saveGrowth(in sample: Sample) {
+    guard let store else { return }
+    var growing: [ProcessRecord.Key: Memory.Activity] = [:]
+    for group in sample.groups where group.growth != nil {
+      for key in group.processes {
+        guard let process = sample.observation.tree.process(key.pid), process.key == key,
+          memory.growth(of: process) != nil
+        else { continue }
+        growing[key] = memory.activity[key]
+      }
+    }
+    if !growing.isEmpty { try? store.saveSettledMemory(of: growing) }
   }
 
   /// Measures what the whole Mac did since its figures were read the last time.
