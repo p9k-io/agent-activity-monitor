@@ -223,6 +223,7 @@ private struct ReachLabel: View {
     "Anyone on the same network can connect to it, unless the firewall or a password stops them."
 
   @Environment(\.colorScheme) private var colorScheme
+  @Environment(\.backgroundProminence) private var prominence
   let reach: Reach
 
   var body: some View {
@@ -234,12 +235,17 @@ private struct ReachLabel: View {
         Text(verbatim: reach.label)
       }
       .lineLimit(1)
-      .foregroundStyle(Color.reachable(in: colorScheme))
+      .foregroundStyle(ink)
       .help(Self.help)
       .accessibilityElement()
       .accessibilityLabel(reach.label)
       .accessibilityHint(Self.help)
     }
+  }
+
+  /// On the line a person has chosen, orange can get lost in the accent colour of the system.
+  private var ink: Color {
+    prominence == .increased ? .white : .reachable(in: colorScheme)
   }
 }
 
