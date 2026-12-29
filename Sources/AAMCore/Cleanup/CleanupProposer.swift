@@ -105,9 +105,8 @@ public struct CleanupProposer: Sendable {
 extension Reading {
   /// Who asked for a Cleanup request, in a sentence.
   func origin(of request: CleanupRequest) -> String {
-    if let engine = request.engine {
-      return "Asked for inside the shared \(engine.label) service. "
-        + "Which Session asked cannot be told."
+    if let harness = request.engine {
+      return "Asked for inside \(harness.ownServer). Which Session asked cannot be told."
     }
     guard let requester = request.requester else { return "Asked for from outside any Session." }
     let sessions = inventory.projects.lazy.flatMap(\.sessions).map(\.session)

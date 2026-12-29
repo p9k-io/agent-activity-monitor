@@ -77,7 +77,6 @@ extension Session {
   /// next command would run at full speed again. Nil when the Session does its work itself.
   public var cannotSlowDownReason: String? {
     guard !engines.isEmpty || !ownsRoot else { return nil }
-    return "Its work runs in the shared \(id.harness.label) service. "
-      + "Slow down its processes one by one."
+    return "Its work runs in \(id.harness.ownServer). Slow down its processes one by one."
   }
 }

@@ -25,7 +25,7 @@ The application a Session's terminal lives in, such as cmux, iTerm or VS Code.
 _Avoid_: terminal, workspace
 
 **Engine**:
-A Harness's own server that works for many Sessions and belongs to none of them. The app calls it a service when the Harness starts it again, as in "OpenCode service", and a server when a person started it.
+A Harness's own server that works for many Sessions and belongs to none of them. The app calls it a service when the Harness starts it again, as in "OpenCode service", a server when a person started it, and "OpenCode's own server" where nobody can tell which of the two it is.
 _Avoid_: daemon, backend, host
 
 **Session without a window**:

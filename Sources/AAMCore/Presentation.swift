@@ -185,6 +185,10 @@ extension HarnessID {
     default: rawValue
     }
   }
+
+  /// Its Engine in a sentence, where nobody can tell whether the Harness has started it or a person:
+  /// "OpenCode's own server".
+  public var ownServer: String { "\(label)'s own server" }
 }
 
 extension Engine {

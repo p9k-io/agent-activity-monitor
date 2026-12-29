@@ -229,7 +229,7 @@ struct CommandLineTests: CommandLineSuite {
     let table = String(decoding: try run("requests").output, as: UTF8.self)
     let lines = table.split(separator: "\n").dropFirst()
     #expect(lines.map { $0.contains("claude-code:s1") } == [true, false, false])
-    #expect(lines.map { $0.contains("opencode service") } == [false, true, false])
+    #expect(lines.map { $0.contains("OpenCode's own server") } == [false, true, false])
   }
 
   // MARK: Reports

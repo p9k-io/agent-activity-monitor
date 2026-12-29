@@ -171,7 +171,7 @@ struct CleanupChoicesTests {
       choices.slowDown
         == Choice(
           "Slow Down",
-          obstacle: "Its work runs in the shared OpenCode service. "
+          obstacle: "Its work runs in OpenCode's own server. "
             + "Slow down its processes one by one."))
     #expect(!choices.isSeveralThings)
     #expect(choices == look(scene).choices(for: .session(session.id)))
@@ -183,7 +183,7 @@ struct CleanupChoicesTests {
     let choices = try Self.choices(SlowdownProposalTests.served)
 
     #expect(choices.end == Choice("End Session…"))
-    #expect(choices.slowDown?.obstacle?.hasPrefix("Its work runs in the shared") == true)
+    #expect(choices.slowDown?.obstacle?.hasPrefix("Its work runs in OpenCode's") == true)
   }
 
   @Test func `without its data the app slows nothing down, and still ends everything`() throws {

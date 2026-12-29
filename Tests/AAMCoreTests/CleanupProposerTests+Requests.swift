@@ -49,12 +49,12 @@ extension CleanupProposerTests {
         == "Asked for from outside any Session.")
   }
 
-  @Test func `a request filed in a shared service does not pretend to know the Session`() throws {
+  @Test func `a request filed in an engine does not pretend to know the Session`() throws {
     let request = request([bystander], in: .openCode)
 
     #expect(
       try answering(request, among: [bystander]).message
-        == "Asked for inside the shared OpenCode service. Which Session asked cannot be told.")
+        == "Asked for inside OpenCode's own server. Which Session asked cannot be told.")
   }
 
   @Test func `a request that would end a whole Session says so, with what the Session is doing`()

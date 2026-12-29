@@ -149,14 +149,14 @@ struct SlowdownProposalTests {
     #expect(slowdown.members == [Self.window.key])
   }
 
-  @Test func `a Session in the shared service is not slowed down as a whole, its tool is`() throws {
+  @Test func `a Session in an engine is not slowed down as a whole, its tool is`() throws {
     let scene = Self.served
     let session = try #require(scene.sessions.first)
 
     #expect(scene.look.proposer.slowdown(of: .session(session.id)) == nil)
     #expect(
       session.cannotSlowDownReason
-        == "Its work runs in the shared OpenCode service. Slow down its processes one by one.")
+        == "Its work runs in OpenCode's own server. Slow down its processes one by one.")
     #expect(
       try #require(proposed(for: Self.tool, in: scene)).members
         == [Self.tool.key, Self.toolWorker.key])
