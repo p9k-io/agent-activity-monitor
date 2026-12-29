@@ -229,6 +229,9 @@ struct ShellCode {
 
   /// Passes over the parenthesis that is next, and everything up to the one that closes it.
   private mutating func skipParentheses() {
+    depth += 1
+    defer { depth -= 1 }
+    if depth > Self.deepest { position = text.count }
     var open = 0
     while let scalar = next {
       if scalar == "(" { open += 1 }

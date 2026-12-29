@@ -230,6 +230,8 @@ struct StoreSavingTests {
     // it gets to it.
     let full: Int64 = 2
     #expect(try store.locked { try $0.rows("PRAGMA synchronous") { $0.integer(0) } } == [full])
+    // An ordinary `fsync` leaves it to macOS when it writes down how long the log has become.
+    #expect(try store.locked { try $0.rows("PRAGMA fullfsync") { $0.integer(0) } } == [1])
   }
 
   // MARK: More than one connection

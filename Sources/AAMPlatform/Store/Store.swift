@@ -75,6 +75,7 @@ public final class Store: @unchecked Sendable {
     try FileManager.default.createDirectory(
       at: url.deletingLastPathComponent(), withIntermediateDirectories: true,
       attributes: [.posixPermissions: 0o700])
+    Self.letOwnerWrite(to: url)
     database = try Database(url: url)
     reports = ReportConnection(url: url)
     try StoreSchema.check(database, upgrading: upgrading)
@@ -85,7 +86,24 @@ public final class Store: @unchecked Sendable {
     // The SQLite in macOS leaves it to the system when the log gets to the disk. The minutes
     // before a Mac freezes are the ones history is there for, so they do not wait.
     try database.execute("PRAGMA synchronous = FULL")
+    // Otherwise macOS says that it is there while it still has to note down that the log has grown,
+    // and without that note a restart loses the end of it. This costs about a millisecond.
+    try database.execute("PRAGMA fullfsync = ON")
     try StoreSchema.bringUpToDate(database, upgrading: upgrading)
+  }
+
+  /// Gives the owner of a file the right to write to it when that is missing, as it may be after a
+  /// backup was restored.
+  ///
+  /// SQLite gives what it makes beside a file the permissions the file has at that moment, and does
+  /// not change them later. Then the file cannot be written even when it has its own ones back.
+  private static func letOwnerWrite(to url: URL) {
+    for path in ["", "-wal", "-shm"].map({ url.path + $0 }) {
+      var file = stat()
+      guard stat(path, &file) == 0, file.st_mode & S_IFMT == S_IFREG, file.st_mode & S_IWUSR == 0
+      else { continue }
+      chmod(path, 0o600)
+    }
   }
 
   func locked<T>(_ body: (Database) throws -> T) rethrows -> T {

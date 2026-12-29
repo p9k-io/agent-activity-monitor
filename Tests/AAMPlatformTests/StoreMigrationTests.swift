@@ -409,6 +409,45 @@ struct StoreMigrationTests {
       try FileManager.default.contentsOfDirectory(atPath: scratch.url.path) == ["aam.sqlite"])
   }
 
+  /// It may have come out of a backup like that.
+  @Test func `a file its owner may only read is brought up to date all the same`() throws {
+    try makeFileOfFirstVersion()
+    try setPermissions(0o400, of: "")
+
+    let store = try Store(url: url, upgrading: true)
+
+    #expect(try number("PRAGMA user_version") == 2)
+    #expect(throws: Never.self) { try store.save(.empty) }
+  }
+
+  /// SQLite gives what it makes beside a file the permissions the file has at that moment. Whoever
+  /// cannot write to the file leaves it lying there.
+  @Test func `what was left beside a file that could only be read is no obstacle later`() throws {
+    try makeFileOfFirstVersion()
+    let beside = ["-wal", "-shm"]
+    for end in beside { try? FileManager.default.removeItem(atPath: url.path + end) }
+    try setPermissions(0o400, of: "")
+    _ = try Database(url: url).rows("SELECT key FROM meta") { $0.text(0) }
+    try setPermissions(0o600, of: "")
+    try #require(beside.allSatisfy { !FileManager.default.isWritableFile(atPath: url.path + $0) })
+
+    let store = try Store(url: url, upgrading: true)
+
+    #expect(try number("PRAGMA user_version") == 2)
+    #expect(throws: Never.self) { try store.save(.empty) }
+  }
+
+  func makeFileOfFirstVersion() throws {
+    let database = try Database(url: url)
+    try database.keepLog()
+    try database.execute(Self.firstSchema + Self.firstRows)
+  }
+
+  func setPermissions(_ permissions: Int, of end: String) throws {
+    try FileManager.default.setAttributes(
+      [.posixPermissions: permissions], ofItemAtPath: url.path + end)
+  }
+
   @Test func `what SQLite keeps beside the file can be read by its owner only as well`() throws {
     let store = try Store(url: url)
 

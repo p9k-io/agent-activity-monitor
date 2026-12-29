@@ -136,6 +136,7 @@ struct LaunchCommandTests {
     ),
     ("[[ -n $1 && /x/a == $1 || (/x/b < $1) ]] && /opt/bin/a", "a"),
     ("((1 < /x/a)); /opt/bin/a $((2 / 1)) && /opt/bin/b", "ab"),
+    ("echo $((1 + $((2 * $(/opt/bin/a /x/b) / 3)))); /opt/bin/b", "ab"),
     ("bash -c '/opt/bin/a; sh -c \"/opt/bin/b x\"'; eval \"/opt/bin/c x\"", "abc"),
     // What becomes a part of a word was run as well.
     (
@@ -224,6 +225,7 @@ struct LaunchCommandTests {
   /// Nobody writes such code, and it must not bring down whoever reads it.
   @Test(arguments: [
     "(", "$(", "\"$(", "`", "${", "x=(", "<<X\n", "env ", "eval ", "case x in ", "[[ ", "sh -c ",
+    "$((", "\"$((", "x=($((",
   ])
   func `code that never comes to an end is read all the same`(part: String) {
     #expect(Self.programs(inCode: String(repeating: part, count: 20_000)) == [])
