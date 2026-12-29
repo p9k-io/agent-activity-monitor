@@ -47,7 +47,7 @@ struct OpenCodeCommand {
   ]
 
   /// Nil when the system did not tell the arguments.
-  init?(_ arguments: [String]) {
+  init?(_ arguments: ArraySlice<String>) {
     guard !arguments.isEmpty else { return nil }
     var command: String?
     var values: [String: String] = [:]

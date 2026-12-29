@@ -79,6 +79,7 @@ struct OpenCodeChannelsTests {
       ("/Applications/OpenCode.app/Contents/MacOS/OpenCode Dev", .developers),
       // It could be any of them.
       (unknown, nil), ("/Applications/Coding.app/Contents/MacOS/opencode-desktop", nil),
+      ("/work/opencode/packages/desktop/target/dev-fast/opencode-desktop", nil),
     ] as [(String, Channel?)])
   func `it is known by its main program, and its channel by the names`(
     path: String, channel: Channel?
@@ -191,7 +192,7 @@ struct OpenCodeChannelsTests {
   @Test(arguments: [
     stable.program, "/Applications/OpenCode 2.app/Contents/MacOS/OpenCode",
     "/nix/store/abc-opencode-2.7.0/Applications/OpenCode.app/Contents/MacOS/opencode-desktop",
-    unknown,
+    unknown, "/work/opencode/packages/desktop/target/dev-fast/opencode-desktop",
   ])
   func `while nobody can tell what is open in it nothing is left behind`(program: String) throws {
     let scene = try scene()

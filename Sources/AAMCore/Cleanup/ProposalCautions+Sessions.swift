@@ -38,22 +38,29 @@ extension ProposalCautions {
 
   /// The engine a Session goes on in without its window. Nil for one whose window has a server of
   /// its own: what that does ends with it, whatever an engine runs for the Session.
-  private func service(of group: SessionInventory) -> Engine? {
+  private func service(of group: SessionInventory) -> String? {
     let hasOwnServer = group.processes.contains {
       look.isOwnServer($0.process, of: group.session)
     }
-    return hasOwnServer ? nil : engine(of: group.session)
+    return hasOwnServer ? nil : place(of: group.session)
   }
 
-  /// The engine that works for a Session, the one all windows share before any other.
-  private func engine(of session: Session) -> Engine? {
+  /// A conversation may be open in a terminal and an editor. Neither tells which server
+  /// leads the work, and the two can both run tools.
+  private func place(of session: Session) -> String? {
     let engines = look.reading.engines.map(\.engine).filter { session.engines.contains($0.root) }
-    return engines.first(where: \.comesBack) ?? engines.first
+    return engines.count > 1 ? session.id.harness.label : engines.first?.phrase
+  }
+
+  private func commonPlace(_ groups: [SessionInventory]) -> String? {
+    guard let first = groups.first else { return nil }
+    let places = Set(groups.compactMap { place(of: $0.session) })
+    return places.count == 1 ? places.first : first.id.harness.label
   }
 
   /// What goes on when only the windows of some Sessions close.
   private func onlyWindows(_ groups: [SessionInventory]) -> [Caution] {
-    guard let service = groups.first.flatMap(service) else { return [] }
+    guard let service = commonPlace(groups) else { return [] }
     guard groups.count > Self.named else {
       return groups.map { group in
         let session = group.session
@@ -63,7 +70,9 @@ extension ProposalCautions {
           : "Only the window of the Session \"\(session.displayTitle)\" closes."
         return Caution(
           key: "onlyWindow:\(session.id)",
-          text: text(window, of: [group], stays: "The conversation stays", in: service))
+          text: text(
+            window, of: [group], stays: "The conversation stays", in: place(of: session) ?? service)
+        )
       }
     }
     let windows =
@@ -74,15 +83,15 @@ extension ProposalCautions {
 
   /// - Parameter stays: How the sentence about those that do not work any more begins.
   private func text(
-    _ windows: String, of groups: [SessionInventory], stays: String, in service: Engine
+    _ windows: String, of groups: [SessionInventory], stays: String, in service: String
   ) -> String {
     var sentences = [windows]
     let isResting = groups.contains { $0.session.state != .working }
-    if isResting { sentences.append("\(stays) in \(service.phrase).") }
+    if isResting { sentences.append("\(stays) in \(service).") }
     let running = groups.flatMap(sessions.goingOn)
     if !running.isEmpty {
       sentences.append(
-        "Still running \(isResting ? "there" : "in \(service.phrase)"): \(names(of: running)).")
+        "Still running \(isResting ? "there" : "in \(service)"): \(names(of: running)).")
     }
     return sentences.joined(separator: " ")
   }
@@ -91,19 +100,19 @@ extension ProposalCautions {
   private func stillRunning(_ groups: [SessionInventory]) -> [Caution] {
     groups.compactMap { group in
       let running = sessions.goingOn(group)
-      guard let engine = engine(of: group.session), !running.isEmpty else { return nil }
+      guard let place = place(of: group.session), !running.isEmpty else { return nil }
       let whose =
         draft.namedSessions.contains(group.id)
         ? "" : " for the Session \"\(group.session.displayTitle)\""
       return Caution(
         key: "onlyWindow:\(group.id)",
-        text: "Still running in \(engine.phrase)\(whose): \(names(of: running)).")
+        text: "Still running in \(place)\(whose): \(names(of: running)).")
     }
   }
 
   /// What does not end when only the windows of some Sessions close.
   private func goingOnInService(_ groups: [SessionInventory]) -> [Caution] {
-    guard let service = groups.first.flatMap(service)?.phrase else { return [] }
+    guard let service = commonPlace(groups) else { return [] }
     let sessions = groups.map(\.session)
     let working = sessions.filter { $0.state == .working }
     let isNamed = working.count == 1 && draft.namedSessions.contains(working[0].id)

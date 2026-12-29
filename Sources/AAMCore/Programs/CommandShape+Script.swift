@@ -44,6 +44,11 @@ extension CommandShape {
   }
 
   var reading: Reading {
+    if let source = process.openCodeSource {
+      return Reading(
+        interpreter: "bun", script: Script(name: "opencode", keys: ["opencode"]),
+        arguments: source.dropFirst())
+    }
     var reading = Reading(arguments: process.arguments.dropFirst())
     guard let start = start() else { return reading }
     reading.arguments = start.arguments

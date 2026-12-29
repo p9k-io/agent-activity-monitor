@@ -14,19 +14,63 @@ struct OpenCodeInstallationTests {
     /// Nix has put a starter in its place.
     case nix = "/nix/store/abc-opencode-2.7.0/bin/.opencode-wrapped"
     case node = "/opt/lib/node_modules/@opencode/cli-node/bin/opencode2-node.exe"
+    case source = "/opt/bin/bun"
 
     var testDescription: String { rawValue }
 
     /// A window has what a person typed for its first word.
     func window(_ pid: Int32, _ words: String...) -> ProcessRecord {
-      .make(pid, path: rawValue, arguments: ["opencode"] + words, cwd: "/work/alpha")
+      if self == .source {
+        return .make(
+          pid, path: rawValue,
+          arguments: ["bun", "run", "--cwd", "packages/cli", "src/index.ts"] + words,
+          cwd: "/work/opencode")
+      }
+      return .make(pid, path: rawValue, arguments: ["opencode"] + words, cwd: "/work/alpha")
     }
 
     func service(_ pid: Int32, below window: Int32) -> ProcessRecord {
-      .make(
-        pid, parent: window, path: rawValue, arguments: [rawValue, "serve", "--service"],
+      let script = self == .source ? ["/work/opencode/packages/cli/src/index.ts"] : []
+      return .make(
+        pid, parent: window, path: rawValue,
+        arguments: [rawValue] + script + ["serve", "--service"],
         cwd: "/home/someone", terminal: false)
     }
+  }
+
+  @Test(arguments: ["/work/opencode", "/work/opencode/packages/cli"])
+  func `the source window can connect to an installed service`(directory: String) {
+    let window = ProcessRecord.make(
+      10, path: Installation.source.rawValue,
+      arguments: [
+        "bun", "run", "--cwd", "packages/cli", "src/index.ts", "-s", "ses_a",
+        "--server", "localhost:4096",
+      ], cwd: directory)
+    let session = scene.read([window, Scene.service(20)]).session("ses_a")
+    #expect(session?.root.pid == 10)
+    #expect(session?.engines.map(\.pid) == [20])
+  }
+
+  @Test(arguments: [
+    ["run", "--cwd", "packages/cli", "src/index.ts"],
+    ["/work/other/packages/cli/src/index.ts"], ["src/index.ts"],
+    ["other.ts", "/work/opencode/packages/cli/src/index.ts"],
+    ["--eval", "/work/opencode/packages/cli/src/index.ts"],
+  ])
+  func `other Bun scripts are neither windows nor servers`(words: [String]) {
+    let process = ProcessRecord.make(
+      10, path: "/opt/bin/bun", arguments: ["bun"] + words + ["serve", "--service"],
+      cwd: "/work/other")
+    #expect(!OpenCodeProcesses(.of(process)).isRunning)
+  }
+
+  @Test func `the source window has a server of its own over standard input`() {
+    let window = Installation.source.window(10, "-s", "ses_a", "--standalone")
+    let server = ProcessRecord.make(
+      20, parent: 10, path: "/opt/bin/bun",
+      arguments: ["bun", "/work/opencode/packages/cli/src/index.ts", "serve", "--stdio"])
+    let processes = OpenCodeProcesses(.of(window, server))
+    #expect(processes.windows.map(\.server?.pid) == [20])
   }
 
   static let claude = "00000000-0000-4000-8000-000000000001"

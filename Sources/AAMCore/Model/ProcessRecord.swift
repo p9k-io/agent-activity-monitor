@@ -215,12 +215,37 @@ public struct ProcessRecord: Sendable, Equatable, Identifiable {
   ]
 
   /// Whether it runs the program of OpenCode, by whichever of its names.
-  package var isOpenCode: Bool {
+  package var isOpenCode: Bool { openCodeArguments != nil }
+
+  /// The program and its arguments, without the interpreter that starts a development build.
+  package var openCodeArguments: ArraySlice<String>? {
+    if name == "bun", let source = openCodeSource { return source }
     // All of them begin alike. That tells nearly all processes apart, and this is asked about each
     // of them on every look.
     guard name.hasPrefix("opencode") || origin.startedAs?.hasPrefix("opencode") == true
-    else { return false }
-    return Self.openCodeNames.contains { isProgram(named: $0) }
+    else { return nil }
+    return Self.openCodeNames.contains { isProgram(named: $0) } ? arguments[...] : nil
+  }
+
+  /// A server starts with the absolute path. A window may start in the checkout, and Bun may
+  /// already have changed folders. The same script name in another project says nothing.
+  var openCodeSource: ArraySlice<String>? {
+    guard name == "bun", origin.startedAs == "bun" else { return nil }
+    var words = arguments.dropFirst()
+    if words.first == "run" { words = words.dropFirst() }
+    let changesFolder = words.starts(with: ["--cwd", "packages/cli"])
+    if changesFolder { words = words.dropFirst(2) }
+    guard let script = words.first else { return nil }
+    let entry = "/opencode/packages/cli/src/index.ts"
+    if script.hasPrefix("/") { return script.hasSuffix(entry) ? words : nil }
+    guard let directory = workingDirectory, directory.hasPrefix("/") else { return nil }
+    let file = script.hasPrefix("./") ? String(script.dropFirst(2)) : script
+    if file == "src/index.ts" {
+      return directory.hasSuffix("/opencode/packages/cli")
+        || changesFolder && directory.hasSuffix("/opencode") ? words : nil
+    }
+    return !changesFolder && file == "packages/cli/src/index.ts" && directory.hasSuffix("/opencode")
+      ? words : nil
   }
 
   /// The markers that say something about this process. What an engine was started with, everything

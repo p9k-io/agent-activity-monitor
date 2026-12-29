@@ -206,6 +206,20 @@ struct OpenCodeEditorTests {
 
   // MARK: What becomes of it
 
+  @Test func `closing the terminal leaves work in the editor running`() throws {
+    try home.add("ses_a", busy: 900, written: 990, claimed: 900)
+    let window = Scene.window(40, ["--session", "ses_a"])
+    let tool = Scene.tool(50, below: 20, for: "ses_a", at: 910)
+    let dialog = try proposal(
+      ending: window, among: Self.running + [window, Scene.service(30), tool])
+
+    #expect(dialog.targets.map(\.process.pid) == [40])
+    #expect(dialog.staysRunning.map(\.pid) == [50])
+    let words = dialog.cautions.map(\.text).joined()
+    #expect(words.contains("Still running in OpenCode:"))
+    #expect(words.contains("goes on working in OpenCode."))
+  }
+
   /// The editor was opened in a shell of Claude Code, and that Session ended hours ago.
   @Test func `neither it nor its server is Stale while it runs, however quiet`() throws {
     try home.scratch.file(

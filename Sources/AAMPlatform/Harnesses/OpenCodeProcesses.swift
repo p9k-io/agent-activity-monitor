@@ -66,7 +66,8 @@ struct OpenCodeProcesses {
     var applications: Set<OpenCodeApplication> = []
     for process in snapshot.processes where !process.isZombie {
       if let application = OpenCodeApplication(process) { applications.insert(application) }
-      guard process.isOpenCode, let command = OpenCodeCommand(process.arguments) else { continue }
+      guard let arguments = process.openCodeArguments, let command = OpenCodeCommand(arguments)
+      else { continue }
       switch command.role {
       case .window: windows.append((process, command))
       case .ownServer: servers.append(process)

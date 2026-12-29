@@ -24,6 +24,13 @@ struct OpenCodeApplication: Hashable {
   /// nothing about that: Finder calls it `OpenCode 2` for whoever keeps both.
   init?(_ process: ProcessRecord) {
     let (name, path) = (process.name, process.executablePath)
+    // Cargo runs the desktop program outside a bundle. Its build profile tells no channel.
+    if name == "opencode-desktop", path.hasPrefix("/"),
+      path.split(separator: "/").dropLast(2).last == "target"
+    {
+      channel = nil
+      return
+    }
     guard Self.programs.contains(name),
       let folder = path.range(of: Self.folder),
       !path[folder.upperBound...].contains("/")

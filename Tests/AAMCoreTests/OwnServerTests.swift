@@ -157,6 +157,14 @@ struct OwnServerTests {
     #expect(typing.verdict(of: 100)?.reason == "It is working right now.")
   }
 
+  @Test func `a server run from the OpenCode sources belongs to its window`() {
+    let server = ProcessRecord.make(
+      101, parent: 100, path: "/opt/bin/bun",
+      arguments: ["bun", "/work/opencode/packages/cli/src/index.ts", "serve", "--stdio"])
+    #expect(server.isOpenCode)
+    #expect(ProgramCatalog.standard.program(of: server).label == "OpenCode · server")
+  }
+
   @Test func `whoever ends the server and not the window is told that it works`() throws {
     let scene = Self.scene().with { $0.idle[101] = .busy(since: nil) }
 
