@@ -5,6 +5,7 @@ extension LookIndex {
   /// that it was asked to exit, and a terminal closes with everything in it.
   func engines(startedBy pids: Set<Int32>) -> [Engine] {
     guard !reading.engines.isEmpty else { return [] }
+    let pids = pids.union(terminals(connectedTo: pids).map(\.pid))
     let ending = pids.union(run(byMessengersIn: pids))
     return reading.engines.map(\.engine).filter { engine in
       let starters = tree.starters(of: engine.root.pid)

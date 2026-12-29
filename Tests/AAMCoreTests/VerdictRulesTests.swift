@@ -82,6 +82,11 @@ struct VerdictRulesTests {
   @Test(arguments: inSessions)
   func `what belongs to a Session goes by what that is doing`(row: Case) { check(row) }
 
+  @Test(arguments: ofITerm)
+  func `what runs in a terminal of iTerm2 runs in iTerm2, wherever its server hangs`(row: Case) {
+    check(row)
+  }
+
   @Test(arguments: others)
   func `everything else is up to a person, unless somebody uses it`(row: Case) { check(row) }
 

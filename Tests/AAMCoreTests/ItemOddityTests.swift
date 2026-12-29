@@ -292,14 +292,16 @@ struct ItemOddityTests {
     path: String, signer: CodeSigner?, isOdd: Bool
   ) {
     let item = Self.item(Self.posing)
-    let scene = Scene(
-      processes: [.make(200, path: path), .make(300, path: "/Library/Example/other")],
-      signatures: [
-        path: signer.map { ProgramOddityTests.signed($0) },
-        "/Library/Example/other": ProgramOddityTests.signed(.apple),
-      ].compactMapValues(\.self))
-    func kinds(_ running: [Int32: String]) -> [Oddity.Kind] {
-      Self.odd(
+    /// - Parameter own: Who signed the program in the file of the item.
+    func kinds(_ running: [Int32: String], own: CodeSigner = .localOnly) -> [Oddity.Kind] {
+      let scene = Scene(
+        processes: [.make(200, path: path), .make(300, path: "/Library/Example/other")],
+        signatures: [
+          path: signer.map { ProgramOddityTests.signed($0) },
+          "/Library/Example/other": ProgramOddityTests.signed(.apple),
+          Self.program: ProgramOddityTests.signed(own),
+        ].compactMapValues(\.self))
+      return Self.odd(
         LaunchState(
           readAt: Scene.now, person: .init(labelByPID: running, items: [Self.posing: item])),
         on: scene
@@ -307,9 +309,11 @@ struct ItemOddityTests {
     }
 
     #expect(kinds([200: Self.posing]) == (isOdd ? [.poses] : []))
-    // It does not run, and what others run says nothing about it.
-    #expect(kinds([:]) == [.poses])
-    #expect(kinds([200: "com.example.other"]) == [.poses])
+    // It does not run, and what others run says nothing about it. Its own program does.
+    for running: [Int32: String] in [[:], [200: "com.example.other"]] {
+      #expect(kinds(running) == [.poses])
+      #expect(kinds(running, own: .apple) == [])
+    }
   }
 
   // MARK: Items of macOS

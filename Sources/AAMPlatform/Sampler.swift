@@ -262,10 +262,9 @@ public actor Sampler {
         $0.forgetWhoHandedOnTheirPort(in: snapshot, sockets: sockets)
       }
     }
-    if detail.contains(.signatures), !builder.unread.isEmpty {
-      let unread = builder.unread.prefix(Self.filesPerLook)
-      start(.signatures) { await $0.readSignatures(of: unread) }
-    }
+    // Those of background items come first, because there is hardly ever any.
+    let unread = (oddities.unread + builder.unread).prefix(Self.filesPerLook)
+    if !unread.isEmpty { start(.signatures) { await $0.readSignatures(of: unread) } }
   }
 
   /// Asks launchd what it runs. When it gives no answer the last one stays. Without it, whatever

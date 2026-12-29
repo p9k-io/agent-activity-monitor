@@ -75,13 +75,21 @@ final class JudgedProcess {
       if session.resumeCommand != nil { sentences.append("Its Resume command reopens it.") }
       sentences.append(Session.lostWhenClosed)
     }
-    if sessionsBelow.count == 1 {
-      sentences.append(
-        "The Session \"\(sessionsBelow[0].displayTitle)\" runs in it and ends with it.")
-    } else if !sessionsBelow.isEmpty {
-      sentences.append("\(sessionsBelow.count) Sessions run in it and end with it.")
-    }
+    let isSure = Dictionary(grouping: sessionsBelow) { look.hasWindow($0, below: process) }
+    sentences += [
+      text(about: isSure[true] ?? [], "ends", many: "end"),
+      text(about: isSure[false] ?? [], "may end", many: "may end"),
+    ].compactMap(\.self)
     return sentences.isEmpty ? note?.lost : sentences.joined(separator: " ")
+  }
+
+  /// What becomes of other Sessions. Nil when there are none.
+  private func text(about sessions: [Session], _ one: String, many: String) -> String? {
+    switch sessions.count {
+    case 0: nil
+    case 1: "The Session \"\(sessions[0].displayTitle)\" runs in it and \(one) with it."
+    default: "\(sessions.count) Sessions run in it and \(many) with it."
+    }
   }
 
   /// What takes care of it better than ending it does. What launchd runs has to be switched off,

@@ -459,10 +459,18 @@ struct ProgramOddityTests {
 
 extension VerdictScene {
   /// What is odd on this Mac.
-  func odd(_ history: OddityHistory = OddityHistory()) -> [Oddity] {
+  ///
+  /// - Parameter unread: The files nobody has read yet. Any other one without a signature is not
+  ///   there.
+  func odd(
+    _ history: OddityHistory = OddityHistory(), unread: Set<String> = []
+  ) -> [Oddity] {
     OddityRules(projects: projects).judge(
       reading, launch: launch, index: AttributionIndex(memory: knownMemory), history: history,
-      now: Self.now
-    ) { signatures[$0.executablePath] }
+      now: Self.now, signature: { signatures[$0.executablePath] },
+      signatureOfFile: { path in
+        unread.contains(path)
+          ? nil : signatures[path] ?? CodeSignature(signer: .unreadable, identifier: nil)
+      })
   }
 }

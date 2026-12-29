@@ -170,6 +170,106 @@ struct ProposalAroundSessionsTests {
     #expect(dialog.keys.contains("mayEnd:opencode"))
   }
 
+  // MARK: In the server of an iTerm2
+
+  /// What a person is asked before they quit iTerm2.
+  func quitting(_ scene: Scene) throws -> CleanupProposal {
+    let dialog = try #require(scene.proposal(ending: 80))
+    #expect(dialog.applications.map(\.pid) == [80])
+    #expect(dialog.signalled.isEmpty)
+    return dialog
+  }
+
+  /// The server hangs below launchd and is no part of what ends. The terminals in it are those of the
+  /// iTerm2 that quits all the same.
+  @Test func `whoever quits iTerm2 is told of a Session in a server from before`() throws {
+    let dialog = try quitting(Rules.inITerm())
+
+    #expect(dialog.ending.map(\.process.pid) == [80])
+    #expect(
+      dialog.cautions == [
+        Caution(key: "mayEnd:claude-code:a", text: Self.mayEnd),
+        Caution(
+          key: "working:claude-code:a",
+          text: "The Session \"Checkout redesign\" is working right now."),
+      ])
+    #expect(dialog.resume.map(\.command) == ["claude --resume a"])
+    #expect(try quitting(Rules.inITerm(.waiting)).keys.contains("waiting:claude-code:a"))
+  }
+
+  @Test func `a Session in a server that iTerm2 has started itself ends for sure`() throws {
+    let dialog = try quitting(Rules.inITerm(below: 80))
+
+    #expect(dialog.ending.map(\.process.pid) == [80, 81, 85, 90, 100])
+    #expect(dialog.keys == ["inside:claude-code:a", "working:claude-code:a"])
+    #expect(dialog.resume.map(\.command) == ["claude --resume a"])
+  }
+
+  @Test func `of two servers only the Session in the one from before is in doubt`() throws {
+    let dialog = try quitting(Rules.inTwoServers(.idle))
+
+    #expect(dialog.ending.map(\.process.pid) == [80, 82, 83, 300])
+    #expect(dialog.keys == ["inside:codex:b", "mayEnd:claude-code:a"])
+    #expect(dialog.resume.map(\.command) == ["codex resume b", "claude --resume a"])
+  }
+
+  @Test func `one with another window somewhere else may only lose the one in iTerm2`() throws {
+    let other = ProcessRecord.make(300, path: "/opt/bin/claude")
+    let dialog = try quitting(
+      Rules.inITerm(.working, other).with { $0.sessions = [Self.session(windows: other)] })
+
+    #expect(dialog.text("mayEnd:claude-code:a") == Self.mayClose)
+    #expect(dialog.resume.isEmpty)
+  }
+
+  /// Somebody has typed `opencode serve` in one of the terminals, or has PM2 run it from there.
+  @Test(arguments: [90, 60, 81])
+  func `an engine that was started in there may end too`(starter: Int32) throws {
+    let pm2 = ProcessRecord.make(
+      60, parent: 90, path: Rules.node, arguments: Rules.pm2.arguments)
+    let dialog = try quitting(Rules.inITerm(.idle, pm2).serving(1, below: starter))
+
+    #expect(dialog.keys == ["mayEnd:claude-code:a", "mayEnd:opencode"])
+    #expect(
+      dialog.text("mayEnd:opencode")
+        == "The OpenCode server runs in it and may end too. The Session \"Conversation 0\" runs in "
+        + "that and is working.")
+  }
+
+  @Test func `whoever ends that server itself ends what runs in there, and iTerm2 goes on`() throws
+  {
+    let dialog = try #require(Rules.inITerm().proposal(ending: 81))
+
+    #expect(dialog.applications.isEmpty)
+    #expect(dialog.keys.contains("mayEnd:claude-code:a"))
+    #expect(dialog.resume.map(\.command) == ["claude --resume a"])
+  }
+
+  @Test(arguments: [
+    Rules.inITerm(below: 70, Rules.nightly), Rules.inITerm(of: 502),
+    Rules.inITerm(server: "/opt/bin/iTermServer-3.5.11"),
+    Rules.inITerm(server: Rules.folderOfITerm + "example"),
+  ])
+  func `what is in no terminal of this iTerm2 is not mentioned`(scene: Scene) throws {
+    let dialog = try quitting(scene.serving(below: 90))
+
+    #expect(dialog.ending.map(\.process.pid) == [80])
+    #expect(dialog.cautions.isEmpty)
+    #expect(dialog.resume.isEmpty)
+  }
+
+  @Test func `nor is it when something else than iTerm2 ends`() throws {
+    let other = ProcessRecord.make(70, path: "/Applications/Ghostty.app/Contents/MacOS/ghostty")
+    let dialog = try #require(
+      Rules.inITerm(.working, other).serving(below: 90).proposal(ending: 70))
+
+    #expect(dialog.applications.map(\.pid) == [70])
+    #expect(dialog.cautions.isEmpty)
+    #expect(dialog.resume.isEmpty)
+  }
+
+  // MARK: Windows that are closed
+
   @Test func `a window that has ended and was not collected yet is not in there any more`() throws {
     let closed = ProcessRecord.make(300, parent: 60, path: "/opt/bin/claude", zombie: true)
     let scene = Rules.secondWindow(closed, Self.npm)

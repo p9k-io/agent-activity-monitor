@@ -22,7 +22,7 @@ struct CleanupReminderTests {
   func isTime(
     _ settings: ReminderSettings, last: Date?, now: Date
   ) -> Bool {
-    reminder.isTime(settings, lastSentAt: last, now: now, calendar: Self.calendar)
+    reminder.due(settings, lastSentAt: last, now: now, calendar: Self.calendar) != nil
   }
 
   // MARK: What a person has chosen
@@ -84,6 +84,20 @@ struct CleanupReminderTests {
     #expect(isTime(settings, last: last, now: Self.at(13, 14)))
     #expect(!isTime(settings, last: Self.at(13, 14), now: Self.at(17, 9)))
     #expect(isTime(settings, last: Self.at(13, 14), now: Self.at(18, 9)))
+  }
+
+  /// Who has been told something already that day is to be asked about that day, not about today.
+  @Test func `one that comes late says when it was due`() {
+    func due(_ settings: ReminderSettings, last: Date?, now: Date) -> Date? {
+      reminder.due(settings, lastSentAt: last, now: now, calendar: Self.calendar)
+    }
+    let daily = ReminderSettings(isOn: true, hour: 17)
+    let everyMonday = ReminderSettings(isOn: true, frequency: .everyMonday)
+
+    #expect(due(daily, last: Self.at(5, 17), now: Self.at(6, 17, 1)) == Self.at(6, 17))
+    #expect(due(daily, last: Self.at(5, 17), now: Self.at(7, 7, 30)) == Self.at(6, 17))
+    #expect(due(daily, last: nil, now: Self.at(6, 23)) == Self.at(6, 17))
+    #expect(due(everyMonday, last: Self.at(4, 9), now: Self.at(13, 14)) == Self.at(11, 9))
   }
 
   /// Whoever opens their Mac on a Monday morning would get two of them within the hour otherwise:

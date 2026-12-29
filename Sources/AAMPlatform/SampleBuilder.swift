@@ -106,14 +106,17 @@ struct SampleBuilder {
     return known.signature
   }
 
+  /// The same of any other file, as far as it was read. Nil as well when it has changed since.
+  func signature(ofFile path: String) -> CodeSignature? { signatures?.known(path) }
+
   /// What is odd about the programs and the background items of a look.
   func oddities(
     in reading: Reading, launch: LaunchState?, index: AttributionIndex, history: OddityHistory,
-    signature: (ProcessRecord) -> CodeSignature?
+    signature: (ProcessRecord) -> CodeSignature?, signatureOfFile: (String) -> CodeSignature?
   ) -> [Oddity] {
     OddityRules(catalog: catalog, projects: observer.projects).judge(
       reading, launch: launch, index: index, history: history, now: reading.snapshot.takenAt,
-      signature: signature)
+      signature: signature, signatureOfFile: signatureOfFile)
   }
 
   /// - Parameter load: What the whole Mac did since the look before.

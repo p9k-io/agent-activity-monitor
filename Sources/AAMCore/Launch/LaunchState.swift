@@ -70,6 +70,8 @@ public struct LaunchItem: Sendable, Equatable, Identifiable {
   var isScheduled: Bool { everySeconds != nil || hasSchedule }
   /// The path of every file it runs, its own program first.
   package var programs: [String] { [program, script].compactMap(\.self) + otherPrograms }
+  /// Where each of them really lies.
+  package var places: [String] { programs.map { links[$0] ?? $0 } }
 
   public init(
     label: String, file: String, program: String?, script: String? = nil,

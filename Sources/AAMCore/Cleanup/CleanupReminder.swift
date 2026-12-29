@@ -50,22 +50,24 @@ public struct CleanupReminder: Sendable {
 
   public init() {}
 
-  /// Whether the next reminder is due. One that nobody could see because the Mac slept comes as
-  /// soon as it is awake, unless the next one is near.
+  /// When the reminder it is time for was due, or nil while it is not time for one. One that nobody
+  /// could see because the Mac slept comes as soon as it is awake, unless the next one is near.
   ///
   /// - Parameter lastSentAt: When the last one was due and seen to, also if there was too little to
   ///   tell then: otherwise every look of that day would be asked again. Whatever was due before a
   ///   person has chosen all this counts as seen to as well. Nil when nobody can tell. Then one that
   ///   was due today still comes, and nothing from before.
-  public func isTime(
+  public func due(
     _ settings: ReminderSettings, lastSentAt: Date?, now: Date, calendar: Calendar
-  ) -> Bool {
+  ) -> Date? {
     guard settings.isOn, let due = lastTime(for: settings, until: now, in: calendar),
       due == lastTime(for: settings, until: now + Self.soon, in: calendar)
-    else { return false }
+    else { return nil }
     // One from the future was sent before somebody has set the clock back.
-    guard let lastSentAt, lastSentAt <= now else { return calendar.isDate(due, inSameDayAs: now) }
-    return lastSentAt < due
+    guard let lastSentAt, lastSentAt <= now else {
+      return calendar.isDate(due, inSameDayAs: now) ? due : nil
+    }
+    return lastSentAt < due ? due : nil
   }
 
   /// The last time up to now at which one was due.

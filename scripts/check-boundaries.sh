@@ -4,11 +4,14 @@
 #   2. No source outside that module sends a signal to a process, asks another application to
 #      quit, or starts a tool that does.
 #   3. No source outside that module changes how fast a process runs.
-#   4. launchd, which can end and restart processes as well, is only asked what it runs.
-#   5. Nothing the command line tool is built from depends on that module.
+#   4. launchd, which can end and restart processes as well, is only asked what it runs. No source
+#      outside that module gives it a job or takes one away.
+#   5. cmux, which can close a terminal and end the Session in it, is only asked what its panels are
+#      called and told to show one.
+#   6. Nothing the command line tool is built from depends on that module.
 # And nothing leaves this Mac: only the module that looks for updates uses the network.
-#   6. No other source opens a connection, asks a server for a name or makes an address.
-#   7. Code from elsewhere could do it unseen. So the modules, packages and programs in use stand in
+#   7. No other source opens a connection, asks a server for a name or makes an address.
+#   8. Code from elsewhere could do it unseen. So the modules, packages and programs in use stand in
 #      the lists below, and whoever adds one has looked at what it does.
 # This reads text. It catches what somebody writes without thinking of it, not who hides it.
 set -eu
@@ -66,6 +69,32 @@ launchd=$(
   } || true
 )
 complain "launchctl may be run only in Sources/AAMPlatform/Launch, and only to list:" "$launchd"
+
+# macOS has functions for the rest of what launchctl does. They are deprecated, and they work. That
+# the app itself starts at login is another matter: `SMAppService.mainApp` changes nothing else.
+jobs=$(code 'SMJob(Remove|Submit|Bless)' | grep -v '^Sources/AAMCleanup/' || true)
+complain "Only Sources/AAMCleanup may give launchd a job or take one away from it:" "$jobs"
+
+# One file runs cmux, with three commands, each written on one line. Whatever else in there names
+# cmux, its tool or what runs that may give it another one, so each such line is known. Nobody else
+# knows where the tool lies.
+panels='^Sources/AAMPlatform/Hosts/CmuxHost\.swift:'
+line="$panels[0-9]+:[[:space:]]*"
+runners='cmux|(^|[^[:alnum:]_])(run|tool|ToolRunner|output)([^[:alnum:]_:]|$)'
+cmux=$(
+  {
+    code 'bin/cmux|CmuxHost\.tool' | grep -vE -e '^Sources/AAMCleanup/' -e "$panels"
+    code "$runners" | grep -E "$panels" | grep -vE \
+      -e "$line"'(private let cmux: Runner|self\.cmux = run|run: Self\.tool\(in: \[|"/[^"]*/bin/cmux",)$' \
+      -e "$line"'let names = cmux\(\["--json", "--id-format", "uuids", "tree", "--all"\]\)\.flatMap\(Self\.names\)$' \
+      -e "$line"'let selected = cmux\(\["select-workspace", "--workspace", workspace\]\) != nil$' \
+      -e "$line"'let focused = cmux\(\["focus-panel", "--panel", panel, "--workspace", workspace\]\) != nil$' \
+      -e "$line"'static func tool\(in places: \[String\]\) -> Runner \{$' \
+      -e "$line"'\(place, ToolRunner\(URL\(fileURLWithPath: place\), limit: \.seconds\(20\), environment: nil\)\)$' \
+      -e "$line"'return found\?\.1\.output\(adding: arguments\)\.map \{ Data\(\$0\.utf8\) \}$'
+  } || true
+)
+complain "cmux may be run only in Sources/AAMPlatform/Hosts/CmuxHost.swift, to list and to show:" "$cmux"
 
 # What opens a connection has a name, or it is a plain socket or a tool that does it. Who asks what a
 # computer is called asks a server too.

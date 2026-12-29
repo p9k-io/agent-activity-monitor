@@ -153,17 +153,23 @@ public struct Monitor: Sendable {
       facts.foreign = sockets?.foreignListeners(
         besides: snapshot.pids(of: ownUser, toldBy: facts.sockets))
     }
+    let asked = snapshot.processes.first { $0.pid == pid }
     if detail.contains(.signatures), let signatures {
       for path in snapshot.programs { facts.signatures[path] = signatures.read(path) }
-    } else if let process = snapshot.processes.first(where: { $0.pid == pid }) {
-      facts.signatures[process.executablePath] = signature(of: process)
+    } else if let asked {
+      facts.signatures[asked.executablePath] = signature(of: asked)
     }
     // After the processes, so that none of them is younger than the answer.
     facts.launch = launchItems?.state()
+    let itsFiles = asked.flatMap { facts.launch?.item(of: $0) }?.places ?? []
     facts.oddities = builder.oddities(
       in: after.observation, launch: facts.launch, index: AttributionIndex(memory: after.memory),
-      history: store?.oddityHistory() ?? OddityHistory()
-    ) { facts.signatures[$0.executablePath] }
+      history: store?.oddityHistory() ?? OddityHistory(),
+      signature: { facts.signatures[$0.executablePath] },
+      // About the item of another process nothing is said that somebody has to read a file for.
+      signatureOfFile: { path in
+        detail.contains(.signatures) || itsFiles.contains(path) ? signatures?.read(path) : nil
+      })
     facts.slowed =
       store?.slowed(in: after.observation, launch: facts.launch, ownUser: ownUser) ?? []
     return builder.sample(from: after, facts: facts, load: load, detail: detail).sample

@@ -7,7 +7,7 @@ import Testing
 /// Here it looks at a small repository in which somebody has written what must not be there. What
 /// the package depends on it is told by a `swift` that only prints it.
 struct BoundariesTests {
-  private let repository: TemporaryDirectory
+  let repository: TemporaryDirectory
 
   init() throws {
     repository = try TemporaryDirectory()
@@ -68,7 +68,7 @@ struct BoundariesTests {
   }
 
   /// What the script prints, and whether it is content.
-  private func check() throws -> (isContent: Bool, text: String) {
+  func check() throws -> (isContent: Bool, text: String) {
     let (process, output) = (Process(), Pipe())
     process.executableURL = URL(filePath: "/bin/sh")
     process.arguments = [repository.url.appending(path: "scripts/check-boundaries.sh").path]
@@ -85,7 +85,7 @@ struct BoundariesTests {
 
   /// Which of these pieces of code the script lets through in a file of this folder. It names every
   /// line it does not like.
-  private func letThrough(_ code: [String], in folder: String) throws -> [String] {
+  func letThrough(_ code: [String], in folder: String) throws -> [String] {
     let path = folder + "/Planted.swift"
     try repository.file(path, code.joined(separator: "\n") + "\n")
     let named = try check().text.split(separator: "\n").compactMap { line in
@@ -360,7 +360,6 @@ struct BoundariesTests {
     ]
     let known = [
       #"let tool = "/bin/ps""#, #"let tool = "/usr/bin/nettop""#,
-      #"let tool = "/opt/homebrew/bin/cmux""#,
       #"let application = "/OpenCode.app/Contents/MacOS/OpenCode""#,
       #"/// Not `launchctl print`, and no "/usr/bin/curl" either."#, #"let folder = "/usr/lib/""#,
       "let runner = ToolRunner(tool, limit: limit)",

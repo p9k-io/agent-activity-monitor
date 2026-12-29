@@ -203,19 +203,21 @@ final class LookIndex {
 
   func session(_ id: SessionID) -> Session? { sessions.first { $0.id == id } }
 
-  /// The Sessions with a window below a process. Most processes have none, so each is counted
+  private(set) lazy var iTermServers = Self.iTermServers(in: tree, catalog: names.catalog)
+
+  /// The Sessions with a window that runs in a process. Most processes have none, so each is counted
   /// from its windows upwards. A window that has ended already ends with nothing.
   private lazy var sessionsBelow: [Int32: [Session]] = {
     var below: [Int32: [Session]] = [:]
     for session in sessions {
       let windows = session.windows.filter { running($0)?.isZombie == false }
-      let above = windows.flatMap { tree.ancestors(of: $0.pid).map(\.pid) }
-      for pid in Set(above) { below[pid, default: []].append(session) }
+      let around = windows.flatMap { surroundings(of: $0.pid).map(\.pid) }
+      for pid in Set(around) { below[pid, default: []].append(session) }
     }
     return below
   }()
 
-  /// The other Sessions that end when a process does, because a window of theirs is below it.
+  /// The other Sessions that end when a process does, because a window of theirs runs in it.
   func sessions(below process: ProcessRecord) -> [Session] {
     let own = places[process.pid]?.session?.id
     return (sessionsBelow[process.pid] ?? []).filter { $0.id != own }

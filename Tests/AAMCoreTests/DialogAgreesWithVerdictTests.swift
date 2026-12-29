@@ -14,7 +14,7 @@ struct DialogAgreesWithVerdictTests {
     Rules.untouchable + Rules.keptAndStale + Rules.objections + Rules.returning + Rules.staying
     + Rules.holdingTerminals + Rules.supervising + Rules.rememberingResults
     + Rules.startingEngines + Rules.severalObjections
-    + Rules.startedAgain + Rules.engines + Rules.inSessions + Rules.others
+    + Rules.startedAgain + Rules.engines + Rules.inSessions + Rules.ofITerm + Rules.others
     + VerdictOfFindingsTests.whole
 
   static func cases(_ kind: Verdict.Kind) -> [Case] { cases.filter { $0.kind == kind } }

@@ -212,4 +212,99 @@ final class ReminderScheduleTests {
     #expect(!isTime(20, canNotify: false))
     #expect(isTime(30))
   }
+
+  // MARK: Another hour on a day on which one has come
+
+  /// When the next one comes on a Mac that never sleeps, in hours after 9 o'clock. It is asked every
+  /// quarter of an hour.
+  private func next(_ settings: ReminderSettings, after minutes: Double) -> Double? {
+    let first = (minutes / 15).rounded(.up) * 15
+    return stride(from: first, through: first + 8 * 24 * 60, by: 15)
+      .first { isTime($0, for: settings) }.map { $0 / 60 }
+  }
+
+  /// A person is reminded at nine and chooses each of these hours after that. The one of the last of
+  /// them was due on that day as well, so it is seen to, however late anybody looks.
+  @Test(
+    arguments: [
+      ([(10, 5)], 25), ([(17, 5)], 32), ([(23, 5)], 38), ([(8, 5)], 23),
+      // Twice on one day, also when the first of the two hours is over by then.
+      ([(12, 5), (17, 10)], 32), ([(12, 5), (17, 3 * 60 + 5)], 32), ([(17, 5), (12, 10)], 27),
+      ([(8, 5), (17, 10)], 32), ([(17, 5), (9, 10)], 24),
+      // The next day begins at midnight.
+      ([(0, 5)], 15), ([(0, 5), (17, 10)], 32),
+    ] as [([(hour: Int, minutes: Double)], Double)])
+  func `another hour holds from the next day on, and until then none comes`(
+    choices: [(hour: Int, minutes: Double)], expected: Double
+  ) {
+    _ = schedule.remind(of: leftovers(5), now: nine)
+
+    var chosen = settings
+    for choice in choices {
+      let new = ReminderSettings(isOn: true, hour: choice.hour)
+      choose(new, insteadOf: chosen, at: choice.minutes)
+      chosen = new
+    }
+
+    #expect(next(chosen, after: choices.last?.minutes ?? 0) == expected)
+  }
+
+  @Test func `one that has come at midnight counts for the day that begins then`() {
+    let midnight = ReminderSettings(isOn: true, hour: 0)
+    let five = ReminderSettings(isOn: true, hour: 17)
+    _ = schedule.remind(of: leftovers(5), now: nine - 9 * 3600)
+
+    choose(five, insteadOf: midnight, at: -60)
+
+    #expect(next(five, after: -60) == 32)
+  }
+
+  /// The next one that comes, in days and hours after the one of a Monday at nine. That is a day on
+  /// which both a daily one and one for every Monday are due.
+  @Test(
+    arguments: [
+      ([(.everyMonday, 17)], 7, 8), ([(.everyMonday, 17), (.daily, 17)], 1, 8),
+      ([(.everyMonday, 9), (.daily, 9)], 1, 0),
+      ([(.everyMonday, 17), (.daily, 17), (.everyMonday, 12)], 7, 3),
+    ] as [([(often: ReminderSettings.Frequency, hour: Int)], Double, Double)])
+  func `how often it comes can be changed on a Monday, and back again`(
+    choices: [(often: ReminderSettings.Frequency, hour: Int)], days: Double, hours: Double
+  ) {
+    let monday = 6 * 24 * 60.0
+    _ = schedule.remind(of: leftovers(5), now: nine + monday * 60)
+
+    var (chosen, minutes) = (settings, monday)
+    for choice in choices {
+      let new = ReminderSettings(isOn: true, frequency: choice.often, hour: choice.hour)
+      minutes += 5
+      choose(new, insteadOf: chosen, at: minutes)
+      chosen = new
+    }
+
+    #expect(next(chosen, after: minutes) == monday / 60 + days * 24 + hours)
+  }
+
+  /// The lid is closed at four, before the hour that was chosen that morning, and opened at half past
+  /// seven.
+  @Test func `a Mac that slept over the new hour does not make up for it in the morning`() {
+    let five = ReminderSettings(isOn: true, hour: 17)
+    _ = schedule.remind(of: leftovers(5), now: nine)
+    choose(five, insteadOf: settings, at: 5)
+
+    #expect(!isTime(22.5 * 60, for: five))
+    #expect(isTime(32 * 60, for: five))
+    // It slept for a day longer, and that day had one of its own.
+    #expect(isTime(46.5 * 60, for: five))
+  }
+
+  /// That day they have heard of nothing yet, so the later one is made up for like any other.
+  @Test func `one that had too little to say holds back no later one, not even after a sleep`() {
+    let five = ReminderSettings(isOn: true, hour: 17)
+    #expect(schedule.remind(of: leftovers(1), now: nine) == nil)
+
+    choose(five, insteadOf: settings, at: 5)
+
+    #expect(next(five, after: 5) == 8)
+    #expect(isTime(22.5 * 60, for: five))
+  }
 }

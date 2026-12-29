@@ -9,6 +9,9 @@ struct OddityMemory {
   var signaturesAreDue = Recurrence(every: .seconds(3600))
   /// The background items that were gone when it was time to forget some the last time.
   var missing: Set<LaunchItem.ID> = []
+  /// What the background items with a name of Apple run, as far as nobody had read it at the latest
+  /// look. It takes that to tell whether Apple has made them.
+  var unread: [String] = []
 }
 
 /// How the app finds what a person may want to look at. Nothing here changes any of it.
@@ -23,9 +26,15 @@ extension Sampler {
   func findOddities(in reading: Reading, index: AttributionIndex) -> [Oddity] {
     // When it cannot be read, what a person has said before still holds.
     if let dismissed = try? store?.dismissed() { oddities.history.dismissed = dismissed }
+    oddities.unread = []
     return builder.oddities(
       in: reading, launch: launch, index: index, history: oddities.history,
-      signature: builder.signature)
+      signature: builder.signature,
+      signatureOfFile: { path in
+        let known = builder.signature(ofFile: path)
+        if known == nil { oddities.unread.append(path) }
+        return known
+      })
   }
 
   /// Takes in what launchd has just said.

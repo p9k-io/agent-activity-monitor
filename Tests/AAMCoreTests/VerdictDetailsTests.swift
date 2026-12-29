@@ -38,6 +38,28 @@ struct VerdictDetailsTests {
       .make("b", root: .make(300, path: "/opt/bin/codex"), harness: .codex, title: "Rate limiter"))
   }
 
+  /// A person can have switched that off in iTerm2.
+  @Test func `what Sessions in a server from before run in says that they may end with it`() {
+    func lost(_ scene: Scene) -> String? { scene.verdict(of: 80)?.lost }
+
+    #expect(
+      lost(Rules.inITerm(.idle))
+        == "The Session \"Checkout redesign\" runs in it and may end with it.")
+    #expect(
+      lost(Rules.inTwoServers(.idle))
+        == "The Session \"Rate limiter\" runs in it and ends with it. "
+        + "The Session \"Checkout redesign\" runs in it and may end with it.")
+    #expect(
+      lost(Rules.inTwoServers(.idle, newerBelow: 1)) == "2 Sessions run in it and may end with it.")
+    // A window right below iTerm2 that has ended already ends with nothing.
+    let closed = ProcessRecord.make(300, parent: 80, path: "claude", zombie: true)
+    #expect(
+      lost(
+        Rules.inITerm(.idle, closed).with {
+          $0.sessions = [ProposalAroundSessionsTests.session(.idle, windows: closed)]
+        }) == "The Session \"Checkout redesign\" runs in it and may end with it.")
+  }
+
   @Test func `what Sessions run in says that they end with it`() {
     let one = "The Session \"Checkout redesign\" runs in it and ends with it."
     let two = "2 Sessions run in it and end with it."

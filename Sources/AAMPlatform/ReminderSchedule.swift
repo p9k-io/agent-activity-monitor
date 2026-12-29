@@ -31,16 +31,18 @@ public struct ReminderSchedule {
     _ settings: ReminderSettings, canNotify: Bool?, launch: LaunchState?, now: Date
   ) -> Bool {
     let last = date(Self.key)
-    return canNotify == true && launch != nil
-      && reminder.isTime(settings, lastSentAt: last, now: now, calendar: calendar)
-      && !hasMoved(since: last, now: now)
+    guard canNotify == true, launch != nil,
+      let due = reminder.due(settings, lastSentAt: last, now: now, calendar: calendar)
+    else { return false }
+    return !hasMoved(to: due, since: last)
   }
 
-  /// Whether a person was reminded today and has chosen another time after that. One a day is what
-  /// they have asked for.
-  private func hasMoved(since last: Date?, now: Date) -> Bool {
+  /// Whether a person was reminded on the day on which this one was due, and has chosen its time
+  /// after that. One a day is what they have asked for. The day of the look says nothing about that:
+  /// it may be the next one by then.
+  private func hasMoved(to due: Date, since last: Date?) -> Bool {
     guard let last, let shown = date(Self.shownKey) else { return false }
-    return shown < last && calendar.isDate(shown, inSameDayAs: now)
+    return shown < last && calendar.isDate(shown, inSameDayAs: due)
   }
 
   private func date(_ key: String) -> Date? { defaults.object(forKey: key) as? Date }

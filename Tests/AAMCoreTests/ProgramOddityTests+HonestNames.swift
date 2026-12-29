@@ -54,6 +54,35 @@ extension ProgramOddityTests {
       ).odd() == [])
   }
 
+  /// There are not so many names, and others call their applications like a part of macOS too. The
+  /// signature tells a person who that is.
+  @Test(arguments: [
+    ("/Applications/ControlCenter.app/Contents/MacOS/ControlCenter", "com.example.lights", true),
+    ("/Users/me/Applications/Example.app/Contents/Helpers/WindowServer", "server", true),
+    // It lies in no application.
+    ("/Users/me/Library/Example/ControlCenter", "com.example.lights", false),
+    ("/Applications/Example/ControlCenter", "com.example.lights", false),
+    // Nobody but Apple calls a program like that, or a tool of Apple does for a person.
+    ("/Applications/ControlCenter.app/Contents/MacOS/ControlCenter", "com.apple.lights", false),
+    (
+      "/Applications/ControlCenter.app/Contents/MacOS/ControlCenter",
+      "com.apple.automator.ControlCenter", false
+    ),
+  ])
+  func `an application that says who has made it may be called like a part of macOS`(
+    path: String, identifier: String, isHonest: Bool
+  ) {
+    let developer = CodeSigner.developer(name: "Example Inc.", team: "ABCDE12345")
+
+    #expect(
+      Self.running(developer, at: path, as: identifier).odd().map(\.kind)
+        == (isHonest ? [] : [.poses]))
+    // Nobody Apple knows says so.
+    for signer in [CodeSigner.localOnly, .unsigned, Self.broken] {
+      #expect(Self.running(signer, at: path, as: identifier).odd().map(\.kind).contains(.poses))
+    }
+  }
+
   static let webKit =
     "/Applications/Browser.app/Contents/Frameworks/WebKit.framework/Versions/A/XPCServices/"
 
@@ -65,8 +94,9 @@ extension ProgramOddityTests {
     ("/Users/me" + webKit, "com.apple.WebKit.Networking", "com.apple.WebKit.Networking", true),
     // It is no part of WebKit.
     (webKit, "com.apple.sync", "com.apple.sync", false),
-    (webKit, "com.apple.WebKit.GPU", "com.example.gpu", false),
     (webKit, "WebKit", "com.apple.WebKit", false),
+    // Nor is this one, but it says itself who has made it.
+    (webKit, "com.apple.WebKit.GPU", "com.example.gpu", true),
     // It lies anywhere else.
     (
       "/Applications/Browser.app/Contents/Helpers/", "com.apple.WebKit.GPU",

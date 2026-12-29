@@ -78,7 +78,7 @@ struct ConcernedSessions {
       let places = windows.compactMap { order[$0] }
       let loose = windows.count { window in
         order[window] == nil
-          && look.tree.hasAncestor(of: window.pid) { around.contains($0.key) }
+          && look.surroundings(of: window.pid).contains { around.contains($0.key) }
       }
       if let first = places.min(), places.count == windows.count {
         closing.append((first, group))

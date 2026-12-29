@@ -180,6 +180,25 @@ struct CleanupReportTests {
     #expect(try Self.reportAroundSession(after: []).resume.count == 1)
   }
 
+  /// The terminals are in a server from before. iTerm2 has quit, and what becomes of them is up to
+  /// what a person has chosen there.
+  @Test func `a Session iTerm2 has taken along is offered to be reopened`() throws {
+    let scene = ProposalAroundSessionsTests.Rules.inITerm()
+    let shown = try #require(scene.proposal(ending: 80))
+    let left = scene.processes.dropFirst()
+    var report = CleanupReport(
+      of: shown, shown: shown, confirming: scene.reading, facts: scene.facts,
+      ended: shown.ending.map(\.id), endedByForce: [], refused: [],
+      after: Snapshot(takenAt: Scene.now + 5, processes: Array(left)), usedBefore: nil)
+    #expect(report.applications.map(\.hasQuit) == [true])
+    #expect(report.resume.isEmpty)
+
+    report.follow(Snapshot(takenAt: Scene.now + 8, processes: [Scene.browser]))
+
+    #expect(report.resume.map(\.command) == ["claude --resume a"])
+    #expect(report.outcome == .init(ended: 1, endedByForce: 0, survived: 0, refused: 0))
+  }
+
   // MARK: Memory of the Mac
 
   @Test func `the memory in use is told once both figures are there`() throws {

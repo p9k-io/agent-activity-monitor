@@ -55,19 +55,23 @@ public struct OddityRules {
   /// - Parameters:
   ///   - index: Knows the Projects in which Sessions have worked.
   ///   - signature: Tells who signed the program of a process. Nil when nobody has read that yet.
+  ///   - signatureOfFile: Tells the same of a file that a background item runs, by its path. It is
+  ///     asked only when the answer matters.
   /// - Returns: What is odd about a program is there once for each process that runs it, always
   ///   with the same `Oddity.id`.
   public func judge(
     _ reading: Reading, launch: LaunchState?, index: AttributionIndex, history: OddityHistory,
-    now: Date, signature: (ProcessRecord) -> CodeSignature?
+    now: Date, signature: (ProcessRecord) -> CodeSignature?,
+    signatureOfFile: (String) -> CodeSignature?
   ) -> [Oddity] {
     let programs = oddPrograms(in: reading, launch: launch, index: index, signature: signature)
     let items =
       launch.map { launch in
         oddItems(in: launch, index: index, history: history, now: now) { item in
           reading.snapshot.processes.contains {
-            launch.item(of: $0)?.id == item.id && Self.isMadeByApple($0, signature($0))
-          }
+            launch.item(of: $0)?.id == item.id
+              && Self.isMadeByApple($0.executablePath, signature($0))
+          } || Self.isMadeByApple(item, signatureOfFile)
         }
       } ?? []
     return (programs + items).filter { !history.dismissed.contains($0.id) }.sorted {
@@ -101,7 +105,8 @@ public struct OddityRules {
       var kinds: [Oddity.Kind] = []
       if let flaw = Self.flaw(of: signature.signer, at: path), !isOwnWork() { kinds.append(flaw) }
       if Self.isLikeApple(signature.identifier)
-        || Self.namesOfApple.contains(process.name) && !isOwnWork(),
+        || Self.namesOfApple.contains(process.name) && !Self.saysWhoMadeIt(path, signature)
+          && !isOwnWork(),
         !Self.isBuiltFromSourcesOfApple(path, signature)
       {
         kinds.append(.poses)
@@ -156,9 +161,23 @@ public struct OddityRules {
   /// Whoever has made the browser answers for it: signed by nobody Apple knows, or anywhere else,
   /// the same name could be meant to deceive.
   private static func isWebKitOfBrowser(_ path: String, _ signature: CodeSignature) -> Bool {
+    signature.identifier?.hasPrefix("com.apple.WebKit.") == true
+      && path.containsBytes(of: "/WebKit.framework/") && isInApplicationOfDeveloper(path, signature)
+  }
+
+  /// Whether everything but the name of a program tells who has made it. Others call an application
+  /// like a part of macOS too, and Apple has checked who they are.
+  private static func saysWhoMadeIt(_ path: String, _ signature: CodeSignature) -> Bool {
+    signature.identifier?.hasPrefix("com.apple.") != true
+      && isInApplicationOfDeveloper(path, signature)
+  }
+
+  /// Whether it lies in an application, and somebody Apple knows has signed it.
+  private static func isInApplicationOfDeveloper(
+    _ path: String, _ signature: CodeSignature
+  ) -> Bool {
     guard case .developer = signature.signer else { return false }
-    return signature.identifier?.hasPrefix("com.apple.WebKit.") == true
-      && path.containsBytes(of: "/WebKit.framework/") && SystemPlaces.application(of: path) != nil
+    return SystemPlaces.application(of: path) != nil
   }
 
   /// The signature is that of the file, so what an interpreter runs does not matter.
@@ -178,20 +197,29 @@ public struct OddityRules {
 
   // MARK: Background items
 
-  /// Whether a process shows that Apple has made what it is there for. A program that comes with
-  /// macOS shows nothing: it does the work of anybody.
-  private static func isMadeByApple(_ process: ProcessRecord, _ signature: CodeSignature?) -> Bool {
-    let path = process.executablePath
+  /// Whether a program shows that Apple has made what it is there for. One that comes with macOS
+  /// shows nothing: it does the work of anybody.
+  private static func isMadeByApple(_ path: String, _ signature: CodeSignature?) -> Bool {
     guard !SystemPlaces.isPartOfMacOS(path) else { return false }
     // Nobody has read the signature of a program that was only just found. Until then nothing is
     // said, as about any program. Without a path nobody ever will.
     return signature.map { $0.signer == .apple } ?? path.hasPrefix("/")
   }
 
-  /// - Parameter runsForApple: Whether something that Apple has made runs for an item right now.
+  /// Whether the programs in the file of an item show that. Most items run only when somebody asks
+  /// for them, so it does not matter whether they do. Beside a program of somebody else, one of
+  /// Apple shows nothing.
+  private static func isMadeByApple(
+    _ item: LaunchItem, _ signatureOf: (String) -> CodeSignature?
+  ) -> Bool {
+    let telling = item.places.filter { !SystemPlaces.isPartOfMacOS($0) }
+    return !telling.isEmpty && telling.allSatisfy { isMadeByApple($0, signatureOf($0)) }
+  }
+
+  /// - Parameter isMadeByApple: Whether an item is there for something that Apple has made.
   private func oddItems(
     in launch: LaunchState, index: AttributionIndex, history: OddityHistory, now: Date,
-    runsForApple: (LaunchItem) -> Bool
+    isMadeByApple: (LaunchItem) -> Bool
   ) -> [Oddity] {
     let failures = launch.failures
     return launch.domains.flatMap { domain in
@@ -218,7 +246,7 @@ public struct OddityRules {
           }
           if item.fetchesOrDecodes { add(.fetchesOnStart, Oddity.fetchesOnStart) }
         }
-        if item.label.hasPrefix("com.apple."), domain.isInUse(item), !runsForApple(item) {
+        if item.label.hasPrefix("com.apple."), domain.isInUse(item), !isMadeByApple(item) {
           add(.poses, Oddity.posesAsItem)
         }
         if let seenAt = history.appeared[item.id], domain.isInUse(item),

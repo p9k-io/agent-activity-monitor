@@ -14,11 +14,11 @@ import Synchronization
 /// the looks, and until it has answered they go by the names that are known.
 public final class CmuxHost: HostAdapter {
   /// The values of the named environment variables of a process.
-  public typealias Environment = @Sendable (Int32, Set<String>) -> [String: String]
+  typealias Environment = @Sendable (Int32, Set<String>) -> [String: String]
   /// Runs cmux's command line tool and returns what it printed, or nil when it failed.
-  public typealias Runner = @Sendable ([String]) -> Data?
+  typealias Runner = @Sendable ([String]) -> Data?
   /// Has something done beside whoever hands it over.
-  public typealias Aside = @Sendable (@escaping @Sendable () -> Void) -> Void
+  typealias Aside = @Sendable (@escaping @Sendable () -> Void) -> Void
 
   private static let workspace = "CMUX_WORKSPACE_ID"
   private static let surface = "CMUX_SURFACE_ID"
@@ -39,24 +39,37 @@ public final class CmuxHost: HostAdapter {
   }
 
   private let environment: Environment
-  private let run: Runner
+  /// It would close a terminal as well, and the Session in it with that. So nobody else gets at it,
+  /// and `scripts/check-boundaries.sh` knows each command it is given.
+  private let cmux: Runner
   private let aside: Aside
   private let now: @Sendable () -> Date
   /// The names change rarely and asking for them starts a process.
   private let refreshEvery: TimeInterval
   private let state = Mutex(State())
 
+  /// The cmux of this Mac. Its tool learns from the environment which one to ask, when there are
+  /// several.
+  public convenience init() {
+    self.init(
+      environment: Self.environment,
+      run: Self.tool(in: [
+        "/Applications/cmux.app/Contents/Resources/bin/cmux",
+        "/opt/homebrew/bin/cmux",
+        "/usr/local/bin/cmux",
+      ]))
+  }
+
   /// - Parameter aside: Where cmux is asked. By default on a thread of its own: tasks and queues
   ///   share a few, and on a Mac with a lot to do none of them may be free for seconds.
-  public init(
-    environment: @escaping Environment = CmuxHost.environment,
-    run: @escaping Runner = CmuxHost.tool(),
+  init(
+    environment: @escaping Environment, run: @escaping Runner,
     aside: @escaping Aside = { Thread.detachNewThread($0) },
     now: @escaping @Sendable () -> Date = { Date() },
     refreshEvery: TimeInterval = 60
   ) {
     self.environment = environment
-    self.run = run
+    self.cmux = run
     self.aside = aside
     self.now = now
     self.refreshEvery = refreshEvery
@@ -109,7 +122,7 @@ public final class CmuxHost: HostAdapter {
     }
     guard mayAsk else { return }
     aside { [self] in
-      let names = run(["--json", "--id-format", "uuids", "tree", "--all"]).flatMap(Self.names)
+      let names = cmux(["--json", "--id-format", "uuids", "tree", "--all"]).flatMap(Self.names)
       state.withLock { state in
         // Without an answer those that were known hold.
         if let names { (state.workspaces, state.surfaces) = names }
@@ -121,8 +134,8 @@ public final class CmuxHost: HostAdapter {
   public func show(_ place: HostPlace) -> Bool {
     guard let workspace = place.reference["workspace"], let panel = place.reference["panel"]
     else { return false }
-    let selected = run(["select-workspace", "--workspace", workspace]) != nil
-    let focused = run(["focus-panel", "--panel", panel, "--workspace", workspace]) != nil
+    let selected = cmux(["select-workspace", "--workspace", workspace]) != nil
+    let focused = cmux(["focus-panel", "--panel", panel, "--workspace", workspace]) != nil
     return selected && focused
   }
 
@@ -167,16 +180,8 @@ public final class CmuxHost: HostAdapter {
     return ProcessArguments.parse(Array(buffer[..<size]), markerNames: names)?.markers ?? [:]
   }
 
-  /// Runs cmux's command line tool. It learns from the environment which cmux to ask, when there are
-  /// several.
-  public static func tool() -> Runner {
-    tool(in: [
-      "/Applications/cmux.app/Contents/Resources/bin/cmux",
-      "/opt/homebrew/bin/cmux",
-      "/usr/local/bin/cmux",
-    ])
-  }
-
+  /// Runs cmux's command line tool.
+  ///
   /// - Parameter places: Where it may lie. The first one that is there is run.
   static func tool(in places: [String]) -> Runner {
     // It gives up by itself after 15 seconds, and until then there may be an answer.
