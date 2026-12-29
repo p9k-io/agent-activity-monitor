@@ -225,6 +225,9 @@ struct AutomaticCleanupConditionsTests {
       "it runs the code of a notebook", .onlyInMemory,
       whatRuns(left("/opt/bin/python3", "python3", "-m", "ipykernel_launcher", "-f", "k.json"))),
     Case(
+      "it runs the code of one in another language", .onlyInMemory,
+      whatRuns(left("/opt/bin/deno", "deno", "jupyter", "--conn", "/work/kernel-1.json"))),
+    Case(
       "it runs a container", .kind(.container), whatRuns(left("/opt/bin/docker", "docker", "run"))),
     Case("it is a virtual machine", .kind(.virtualMachine), whatRuns(left("/opt/bin/vfkit"))),
     Case(

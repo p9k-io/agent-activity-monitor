@@ -27,6 +27,13 @@ extension VerdictRulesTests {
   static let rememberingResults: [Case] = [
     Case("what runs a notebook", .yourCall, notebook, in: .leftBehind(kernel(200))),
     Case(
+      "what runs one in another language", .yourCall, notebook,
+      in: .leftBehind(
+        .make(
+          200, path: "/opt/bin/R",
+          arguments: ["R", "-e", "IRkernel::main()", "--args", "/work/kernel-1.json"],
+          cwd: Scene.storefront, markers: ["ID": "gone"]))),
+    Case(
       "Jupyter with a notebook in it", .yourCall, notebook, of: 60,
       in: .leftBehind(jupyter(60), kernel(200, parent: 60))),
     Case(

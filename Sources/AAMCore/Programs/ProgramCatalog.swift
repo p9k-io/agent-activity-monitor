@@ -264,6 +264,12 @@ extension ProgramCatalog {
       } else {
         identify(shape, itself: reading)
       }
+    // Nobody can know what runs the notebooks of every language by its name.
+    if reading.interpreter != nil || identity.note == nil, shape.runsNotebook,
+      let notebook = scripts["ipykernel_launcher"]?.first
+    {
+      identity = Identity(notebook)
+    }
     identity.reading = reading
     return identity
   }
