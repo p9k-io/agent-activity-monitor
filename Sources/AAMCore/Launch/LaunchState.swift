@@ -32,6 +32,8 @@ public struct LaunchItem: Sendable, Equatable, Identifiable {
   public let isApple: Bool
   /// Whether it runs for the whole Mac, whoever is logged in.
   public let isSystemWide: Bool
+  /// Whether it also runs for somebody who is logged in without a desktop, for example over SSH.
+  public let runsWithoutDesktop: Bool
   /// Whether its command line fetches something from the internet or unpacks something.
   public let fetchesOrDecodes: Bool
   /// The property list as it was when it was read.
@@ -49,8 +51,8 @@ public struct LaunchItem: Sendable, Equatable, Identifiable {
   public init(
     label: String, file: String, program: String?, script: String? = nil,
     restart: Restart = .never, everySeconds: Int? = nil, hasSchedule: Bool = false,
-    isApple: Bool = false, isSystemWide: Bool = false, fetchesOrDecodes: Bool = false,
-    stamp: FileStamp? = nil, changedAt: Date? = nil
+    isApple: Bool = false, isSystemWide: Bool = false, runsWithoutDesktop: Bool = false,
+    fetchesOrDecodes: Bool = false, stamp: FileStamp? = nil, changedAt: Date? = nil
   ) {
     self.label = label
     self.file = file
@@ -61,6 +63,7 @@ public struct LaunchItem: Sendable, Equatable, Identifiable {
     self.hasSchedule = hasSchedule
     self.isApple = isApple
     self.isSystemWide = isSystemWide
+    self.runsWithoutDesktop = runsWithoutDesktop
     self.fetchesOrDecodes = fetchesOrDecodes
     self.stamp = stamp
     self.changedAt = changedAt
@@ -77,7 +80,10 @@ public struct LaunchItem: Sendable, Equatable, Identifiable {
     else { return nil }
     let rights = isSystemWide ? "sudo " : ""
     let domain = isSystemWide ? "system" : "gui/$(id -u)"
-    return "\(rights)launchctl bootout \(domain)/\(quoted); "
+    // Nobody can tell in which of the two places launchd runs such an item, and where it is not, the
+    // command only says so. What is switched off is one list for both.
+    let domains = runsWithoutDesktop && !isSystemWide ? [domain, "user/$(id -u)"] : [domain]
+    return domains.map { "\(rights)launchctl bootout \($0)/\(quoted); " }.joined()
       + "\(rights)launchctl disable \(domain)/\(quoted)"
   }
 }

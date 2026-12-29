@@ -100,6 +100,26 @@ struct LaunchdItemsTests {
     #expect(item.hasSchedule == hasSchedule)
   }
 
+  @Test(arguments: [
+    ("", false),
+    ("<string>Aqua</string>", false),
+    ("<string>Background</string>", true),
+    ("<array/>", false),
+    ("<array><string>Aqua</string><string>LoginWindow</string></array>", false),
+    // Homebrew writes this into every service.
+    (
+      "<array><string>Aqua</string><string>Background</string><string>LoginWindow</string>"
+        + "<string>StandardIO</string><string>System</string></array>", true
+    ),
+  ])
+  func `the file tells whether an item also runs without a desktop`(
+    types: String, runsWithoutDesktop: Bool
+  ) throws {
+    let fields = types.isEmpty ? "" : "<key>LimitLoadToSessionType</key>" + types
+
+    #expect(try item(fields).runsWithoutDesktop == runsWithoutDesktop)
+  }
+
   @Test func `the program and the script of an interpreter are kept, and no argument is`() throws {
     let item = try item(
       """

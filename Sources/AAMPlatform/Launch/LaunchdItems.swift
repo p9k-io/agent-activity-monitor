@@ -194,6 +194,7 @@ public final class LaunchdItems: LaunchItemSource {
       hasSchedule: Self.hasSchedule(fields["StartCalendarInterval"]),
       isApple: place.isApple,
       isSystemWide: place.isSystemWide,
+      runsWithoutDesktop: Self.runsWithoutDesktop(fields["LimitLoadToSessionType"]),
       fetchesOrDecodes: command.fetchesOrDecodes,
       stamp: stamp,
       changedAt: place.isApple ? nil : Self.changedAt(path))
@@ -219,6 +220,11 @@ public final class LaunchdItems: LaunchItemSource {
     // `OnDemand` is how the opposite was written before there was `KeepAlive`.
     let isKept = fields["KeepAlive"] as? Bool ?? (fields["OnDemand"] as? Bool).map { !$0 }
     return isKept == true ? .always : .never
+  }
+
+  /// One kind of login it is for, or a list of them. An item that names none needs a desktop.
+  private static func runsWithoutDesktop(_ logins: Any?) -> Bool {
+    (logins as? [String] ?? [logins as? String].compactMap(\.self)).contains("Background")
   }
 
   /// One time it starts at, or a list of them.

@@ -54,12 +54,12 @@ struct CopiedCommandTests {
     return String(decoding: text, as: UTF8.self).split(separator: "\n").map(String.init)
   }
 
-  func commands(isSystemWide: Bool) throws -> [String] {
+  func commands(isSystemWide: Bool, runsWithoutDesktop: Bool = false) throws -> [String] {
     try Self.labels.map { label in
       try #require(
         LaunchItem(
           label: label, file: "/folder/item.plist", program: "/opt/bin/sync",
-          isSystemWide: isSystemWide
+          isSystemWide: isSystemWide, runsWithoutDesktop: runsWithoutDesktop
         ).stopCommand)
     }
   }
@@ -84,6 +84,20 @@ struct CopiedCommandTests {
     let printed = try printed(by: shell, typing: commands(isSystemWide: false))
 
     #expect(printed == (Self.shellsLikeC.contains(shell) ? [] : expected(in: "gui/501")))
+  }
+
+  @Test(arguments: shells)
+  func `nor does a second place to look in change that`(shell: String) throws {
+    let commands = try commands(isSystemWide: false, runsWithoutDesktop: true)
+
+    let printed = try printed(by: shell, typing: commands)
+
+    let expected = Self.labels.flatMap { label in
+      [("bootout", "gui"), ("bootout", "user"), ("disable", "gui")].map {
+        "launchctl \($0) [\($1)/501/\(label)]"
+      }
+    }
+    #expect(printed == (Self.shellsLikeC.contains(shell) ? [] : expected))
   }
 
   @Test(arguments: shells)

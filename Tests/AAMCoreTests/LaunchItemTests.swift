@@ -3,11 +3,12 @@ import Testing
 
 struct LaunchItemTests {
   func item(
-    _ label: String, isApple: Bool = false, isSystemWide: Bool = false
+    _ label: String, isApple: Bool = false, isSystemWide: Bool = false,
+    runsWithoutDesktop: Bool = false
   ) -> LaunchItem {
     LaunchItem(
       label: label, file: "/folder/item.plist", program: "/opt/bin/sync", isApple: isApple,
-      isSystemWide: isSystemWide)
+      isSystemWide: isSystemWide, runsWithoutDesktop: runsWithoutDesktop)
   }
 
   @Test func `an item of a person is ended and kept from starting again`() {
@@ -15,6 +16,21 @@ struct LaunchItemTests {
       item("com.example.sync").stopCommand
         == "launchctl bootout gui/$(id -u)/'com.example.sync'; "
         + "launchctl disable gui/$(id -u)/'com.example.sync'")
+  }
+
+  /// What is switched off is switched off in both places at once, so that is said only once.
+  @Test func `one that also runs without a desktop is ended wherever it runs`() {
+    #expect(
+      item("com.example.sync", runsWithoutDesktop: true).stopCommand
+        == "launchctl bootout gui/$(id -u)/'com.example.sync'; "
+        + "launchctl bootout user/$(id -u)/'com.example.sync'; "
+        + "launchctl disable gui/$(id -u)/'com.example.sync'")
+  }
+
+  @Test func `for the whole Mac there is only one place`() {
+    #expect(
+      item("com.example.sync", isSystemWide: true, runsWithoutDesktop: true).stopCommand
+        == item("com.example.sync", isSystemWide: true).stopCommand)
   }
 
   @Test func `for an item of the whole Mac that takes the rights of the administrator`() {
