@@ -117,6 +117,21 @@ struct PortsReportTests {
       ])
   }
 
+  @Test func `a local server cannot account for wider reach under the same PID`() throws {
+    let wider = ForeignListener(pid: 101, name: "starter", port: 3000, reach: .network)
+    let all = report(foreign: [wider])
+    #expect(all.text.hasPrefix("1 port taken, 1 can be reached from the network."))
+    let one = report(port: 3000, foreign: [wider])
+    #expect(one.exitCode == 0)
+    #expect(one.text.split(separator: "\n").count == 3)
+    let rows = try #require(try json(one)["ports"]?.array)
+    #expect(rows.map { $0["reach"] } == [.string("thisMac"), .string("network")])
+    #expect(rows.first?["clients"] == .integer(1))
+    let network = try #require(rows.last)
+    #expect(network["program"] == .string("starter"))
+    #expect(network["belongsTo"] == nil && network["clients"] == nil)
+  }
+
   @Test func `one port is listed alone, and ends well`() throws {
     let report = report(port: 3000)
 

@@ -99,7 +99,7 @@ public actor Sampler {
   struct PendingPorts {
     private let initial: [Int32: ProcessRecord.Key]
     private var own: Set<Int32> = []
-    private var observed: Set<UInt16> = []
+    private var observed: [UInt16: Reach] = [:]
 
     init(_ snapshot: Snapshot, sockets: SocketTable?, user: UInt32) {
       initial = Dictionary(
@@ -113,7 +113,7 @@ public actor Sampler {
         own.insert(process.pid)
       }
       for listener in sockets?.listeners ?? [] {
-        observed.insert(listener.port)
+        observed[listener.port] = max(observed[listener.port] ?? .thisMac, listener.reach)
       }
     }
 
@@ -144,7 +144,11 @@ public actor Sampler {
         } ?? false
       let changed = initial[pid] != nil && initial[pid] != process?.key
       let uncertain = own.contains(pid) || listener.userAtReading == user || changed
-      result.isLastSeen = delayed && (observed.contains(listener.port) || (!repeated && uncertain))
+      // A local socket can cast doubt on the first reading, but it cannot explain
+      // repeated network reach. That settles the reach alone, never the opener.
+      let widest = observed[listener.port]
+      let covered = widest.map { $0 >= listener.reach } ?? false
+      result.isLastSeen = delayed && (covered || (!repeated && (uncertain || widest != nil)))
       return result
     }
   }
@@ -284,14 +288,17 @@ public actor Sampler {
     // A later look can disprove a holder or find a new one even in another section.
     // Neither proves that an earlier socket has closed.
     if var answer = foreign, !answer.isEmpty {
-      let ports = Set(facts.sockets?.listeners.map(\.port) ?? [])
+      let ports = Dictionary(
+        (facts.sockets?.listeners ?? []).map { ($0.port, $0.reach) }, uniquingKeysWith: max)
       for i in answer.indices where !answer[i].isLastSeen {
         switch answer[i].opener {
         case .found(let key) where observation.tree.process(key.pid)?.key != key:
           answer[i].opener = .missing
           answer[i].isLastSeen = true
-        case .missing where ports.contains(answer[i].port):
-          answer[i].isLastSeen = true
+        case .missing:
+          if let reach = ports[answer[i].port], reach >= answer[i].reach {
+            answer[i].isLastSeen = true
+          }
         default: break
         }
       }

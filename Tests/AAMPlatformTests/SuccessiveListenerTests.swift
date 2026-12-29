@@ -7,6 +7,61 @@ import Testing
 struct SuccessiveListenerTests {
   private let shown: SampleDetail = [.profiles, .sockets, .foreignPorts]
 
+  @Test(arguments: [Int32(200), 202])
+  func `a repeated wider reading confirms reach without identifying the holder`(pid: Int32)
+    async throws
+  {
+    let server = ProcessRecord.make(200, path: "/opt/bin/example")
+    let readings = Readings()
+    var reply = ForeignListener(pid: pid, name: "starter", port: 5432, reach: .network)
+    reply.opener = pid == server.pid ? .found(server.key) : .missing
+    reply.userAtReading = pid == server.pid ? 501 : nil
+    readings.answer.withLock { $0 = [reply] }
+    let local = Listener(pid: server.pid, port: 5432, reach: .thisMac)
+    readings.listeners.withLock { $0 = [local] }
+    let sampler = SamplerDetailTests().sampler(
+      [0.0, 3, 30, 33, 36, 39, 42, 45, 60, 63].map { ($0, [server]) }, sockets: readings)
+    func look() async -> PortList {
+      let sample = await sampler.tick(shown)
+      await sampler.settle()
+      return PortList(facts: sample.facts, profiles: sample.profiles)
+    }
+    func rows(_ list: PortList, by column: PortOrder.Column) -> [PortRow] {
+      PortListing(
+        of: list, searching: ":5432", sortedBy: PortOrder(by: column), ownUser: 501, now: epoch
+      ).rows
+    }
+    _ = await look()
+    let first = rows(await look(), by: .port)
+    let network = try #require(first.first { $0.reach == .network })
+    let own = try #require(first.first { $0.reach == .thisMac })
+    #expect(network.id != own.id)
+    #expect(network.belongsToText == "Last seen")
+    #expect(network.process == nil && network.ending == .notOffered)
+    _ = await look()
+    for _ in 0..<2 {
+      let list = await look()
+      #expect(list.headline == "1 port taken, 1 can be reached from the network.")
+      #expect(list.state(of: 5432) == .taken(list.taken))
+      let sorted = rows(list, by: .reach)
+      #expect(sorted.map(\.id) == [network.id, own.id])
+      let selected = try #require(sorted.first { $0.id == network.id })
+      #expect(selected.process == nil && selected.ending == .notOffered)
+      #expect(selected.belongsTo == nil && selected.clients == nil)
+      #expect(sorted.first { $0.id == own.id }?.process == server.key)
+    }
+    readings.listeners.withLock { $0 = [Listener(pid: 200, port: 5432, reach: .network)] }
+    let covered = rows(await look(), by: .port)
+    #expect(covered.map(\.id) == [own.id])
+    readings.listeners.withLock { $0 = [local] }
+    #expect(await !look().isReachable)
+    readings.listeners.withLock { $0 = [] }
+    #expect(await look().state(of: 5432) == .unknown)
+    readings.answer.withLock { $0 = [] }
+    #expect(await look().state(of: 5432) == .unknown)
+    #expect(await look().state(of: 5432) == .free)
+  }
+
   @Test func `a later holder cannot make the cached answer current again after closing`()
     async throws
   {

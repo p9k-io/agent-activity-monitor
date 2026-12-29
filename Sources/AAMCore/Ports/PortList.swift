@@ -12,6 +12,7 @@ public struct TakenPort: Sendable, Equatable {
   public let clients: Int?
   /// Another reading must settle whether this port is still taken.
   let isLastSeen: Bool
+  let isForeign: Bool
 }
 
 /// Which TCP ports are taken, as far as one look could tell.
@@ -61,7 +62,8 @@ public struct PortList: Sendable, Equatable {
       }
       return TakenPort(
         port: port, reach: reach, pid: pid, program: holder?.program.label ?? name,
-        holder: holder, clients: verified ? clients : nil, isLastSeen: foreign?.isLastSeen ?? false)
+        holder: holder, clients: verified ? clients : nil, isLastSeen: foreign?.isLastSeen ?? false,
+        isForeign: foreign != nil)
     }
 
     let own = (facts.sockets?.listeners ?? []).map {
@@ -69,15 +71,20 @@ public struct PortList: Sendable, Equatable {
         $0.port, $0.reach, of: $0.pid, called: "process \($0.pid)",
         clients: facts.sockets?.clients(of: $0))
     }
-    let remaining = (facts.foreign ?? facts.lastSeenListeners)
-      .stillHeld(besides: facts.sockets?.listeners ?? []) { holders[$0] != nil }
+    var remaining = facts.foreign ?? facts.lastSeenListeners
     var listed: [Int32: Set<UInt16>] = [:]
     if !remaining.isEmpty {
       for row in own { listed[row.pid, default: []].insert(row.port) }
+      // The PID can now belong to a local server. Let reach decide whether its
+      // socket accounts for the reading, without giving it another socket.
+      for i in remaining.indices where listed[remaining[i].pid]?.contains(remaining[i].port) == true
+      {
+        remaining[i].opener = .missing
+      }
     }
     let others =
       remaining
-      .filter { listed[$0.pid]?.contains($0.port) != true }
+      .stillHeld(besides: facts.sockets?.listeners ?? []) { holders[$0] != nil }
       .map { port($0.port, $0.reach, of: $0.pid, called: $0.name, clients: nil, foreign: $0) }
     taken = (own + others).sorted { ($0.port, $0.pid) < ($1.port, $1.pid) }
     foreign =

@@ -209,7 +209,8 @@ private struct PortHolder: View {
       .truncationMode(row.part == nil ? .middle : .tail)
       .help(row.fullName)
       .accessibilityLabel(row.fullName)
-      .accessibilityIdentifier("ports.row.\(row.id.port).\(row.id.pid)")
+      .accessibilityIdentifier(
+        "ports.row.\(row.id.port).\(row.id.pid)" + (row.id.isForeign ? ".foreign" : ""))
   }
 
   private var part: Text {

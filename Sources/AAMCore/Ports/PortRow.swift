@@ -6,6 +6,9 @@ public struct PortRow: Sendable, Equatable, Identifiable {
   public struct ID: Sendable, Hashable {
     public let port: UInt16
     public let pid: Int32
+    /// An inherited socket can still name the PID of a different local server.
+    public let isForeign: Bool
+    fileprivate let process: ProcessRecord.Key?
   }
 
   /// Whether a person can end whoever holds the port.
@@ -40,7 +43,7 @@ public struct PortRow: Sendable, Equatable, Identifiable {
   /// - Parameter ownUser: The account of the person.
   init(_ port: TakenPort, ownUser: UInt32, now: Date) {
     let holder = port.holder
-    id = ID(port: port.port, pid: port.pid)
+    id = ID(port: port.port, pid: port.pid, isForeign: port.isForeign, process: holder?.id)
     name = holder?.program.name ?? port.program
     part = holder?.program.part
     belongsTo = holder?.belonging.label
