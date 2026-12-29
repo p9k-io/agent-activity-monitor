@@ -147,14 +147,10 @@ final class LookIndex {
   /// In these a Session is known not to work.
   private static let restingStates: Set<SessionState> = [.idle, .waiting, .background]
 
-  /// Whether a process is the server that a window of a Session has for itself. The two talk over
-  /// what the server reads and writes. One that others can come to may work for anybody.
+  /// Whether a process is the server that a window of a Session has for itself.
   func isOwnServer(_ process: ProcessRecord, of session: Session) -> Bool {
-    guard places[process.pid]?.attributed.evidence == .tree,
-      process.arguments.contains("--stdio")
-    else { return false }
-    let program = names.program(of: process)
-    return program.name == session.id.harness.label && program.part == "server"
+    places[process.pid]?.attributed.evidence == .tree
+      && names.catalog.isOwnServer(process, of: session.id.harness)
   }
 
   /// What some processes that would end have started and somebody else runs. It goes on without

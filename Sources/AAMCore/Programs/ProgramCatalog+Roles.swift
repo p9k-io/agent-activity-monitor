@@ -51,6 +51,15 @@ extension ProgramCatalog {
     }
   }
 
+  /// Whether something below a window of a Harness is the server that window has for itself. The
+  /// two talk over what the server reads and writes. One that others can come to may work for
+  /// anybody.
+  func isOwnServer(_ process: ProcessRecord, of harness: HarnessID) -> Bool {
+    guard process.arguments.contains("--stdio") else { return false }
+    let program = program(of: process)
+    return program.name == harness.label && program.part == "server"
+  }
+
   /// Whether it only hands on what it was told to run, and ends with it.
   func isMessenger(_ process: ProcessRecord) -> Bool {
     facts(about: process).interpreter.map(Self.messengers.contains) == true

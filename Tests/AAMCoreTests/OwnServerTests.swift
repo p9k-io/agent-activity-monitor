@@ -96,6 +96,29 @@ struct OwnServerTests {
     #expect(scene.verdict(of: 100)?.reason == reason)
   }
 
+  /// The one that several windows share is called the same and is a Harness as well.
+  @Test func `it is a part of the Harness like its window`() throws {
+    let scene = Self.scene()
+
+    #expect(scene.profile(of: 100)?.kind == .harness)
+    #expect(scene.profile(of: 101)?.kind == .harness)
+    #expect(scene.profile(of: 102)?.kind == .other)
+    #expect(try #require(scene.proposal(ending: 101)).ending.first?.kind == .harness)
+  }
+
+  @Test func `one that others can come to and one below another Harness are not`() {
+    let arguments = ["opencode", "serve"]
+    let forOthers = Self.scene(
+      .idle, active: 30,
+      .make(110, parent: 100, path: "/opt/bin/opencode", arguments: arguments + ["--port", "4096"]))
+    let elsewhere = Scene.session(
+      .idle, active: 30,
+      .make(200, parent: 100, path: "/opt/bin/opencode", arguments: arguments + ["--stdio"]))
+
+    #expect(forOthers.profile(of: 110)?.kind == .other)
+    #expect(elsewhere.profile(of: 200)?.kind == .other)
+  }
+
   /// It has started that one itself, and somebody may use it.
   @Test func `a server of OpenCode that another Harness has started counts`() {
     let server = ProcessRecord.make(

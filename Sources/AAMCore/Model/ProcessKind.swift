@@ -1,6 +1,6 @@
 /// What a process is there for, as far as its name and arguments tell.
 public enum ProcessKind: String, Sendable, Codable, CaseIterable {
-  /// The root process of a Session.
+  /// A window of a Session, or the server its Harness runs for one window or for several.
   case harness
   case mcpServer
   /// A development server or a watcher: something that keeps running and waits.

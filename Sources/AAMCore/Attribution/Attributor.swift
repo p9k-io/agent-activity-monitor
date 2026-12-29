@@ -427,8 +427,10 @@ private struct Sorter {
   }
 
   private mutating func own(_ process: ProcessRecord, by session: SessionID, evidence: Evidence) {
+    let isOwnServer = evidence == .tree && catalog.isOwnServer(process, of: session.harness)
     owned[session, default: []].append(
-      AttributedProcess(process: process, evidence: evidence, kind: kind(of: process)))
+      AttributedProcess(
+        process: process, evidence: evidence, kind: isOwnServer ? .harness : kind(of: process)))
     ownerByPID[process.pid] = (session, evidence)
   }
 
