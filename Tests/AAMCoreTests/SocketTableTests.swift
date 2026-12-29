@@ -225,6 +225,28 @@ struct SocketTableClientsTests {
     #expect(table(phone, phone, tablet).clients(of: [server]) == Peers(outsideThisMac: 3))
   }
 
+  /// Such as a proxy that runs as root and keeps some connections to the server behind it open. The
+  /// other end of each of them cannot be read.
+  @Test func `a program of another user that connects more than once is one client`() {
+    let page = Listener(pid: server, port: 3000, reach: .thisMac)
+    func table(_ addresses: [UInt8]...) -> SocketTable {
+      SocketTable(
+        listeners: [page],
+        connections: addresses.enumerated().map { place, address in
+          Connection(
+            pid: server, localPort: 3000, remotePort: UInt16(50_001 + place), peerIsThisMac: true,
+            peerAddress: address)
+        } + [Connection(pid: script, localPort: 60_001, remotePort: 3000, peerIsThisMac: true)]
+          + [Connection(pid: server, localPort: 3000, remotePort: 60_001, peerIsThisMac: true)])
+    }
+    let home: [UInt8] = [127, 0, 0, 1]
+
+    // The script can be read, so it is somebody else.
+    #expect(table(home, home, home, home).clients(of: page) == 2)
+    #expect(table(home, [], []).clients(of: page) == 4)
+    #expect(table(home, home).clients(of: [server]) == Peers(pids: [script], unknown: 2))
+  }
+
   @Test func `a port that a process has open more than once is one port`() {
     let table = SocketTable(
       listeners: [

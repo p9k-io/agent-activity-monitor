@@ -186,7 +186,7 @@ public struct SocketTable: Sendable, Equatable {
   }
 
   /// How many connected to this port. Whoever did so more than once counts once: a process, or an
-  /// address outside this Mac.
+  /// address where nobody can tell which process it is.
   public func clients(of listener: Listener) -> Int {
     contacts.clients(of: listener)
   }
@@ -238,12 +238,13 @@ private struct Contacts: Sendable, Equatable {
     return peers
   }
 
-  /// How many came to this port. Whoever is outside this Mac is known by their address. Where that
-  /// is missing, each connection stands for somebody else.
+  /// How many came to this port. Whoever is not among the processes that were read is known by the
+  /// address: somebody outside this Mac, or a program that another user runs on it. Where the
+  /// address is missing, each connection stands for somebody else.
   func clients(of listener: Listener) -> Int {
     let offer = Offer.port(listener.port)
     let addresses = (places[listener.pid] ?? []).map { contacts[$0] }
-      .filter { $0.offer == offer && $0.isOutsideThisMac && !$0.address.isEmpty }
+      .filter { $0.offer == offer && $0.pids.isEmpty && !$0.address.isEmpty }
       .map(\.address)
     let all = peers(of: [listener.pid]) { $0 == offer }.count
     return all - addresses.count + Set(addresses).count
