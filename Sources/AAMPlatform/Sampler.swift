@@ -194,6 +194,7 @@ public actor Sampler {
       foreignIsAnswered = false
       foreignIsDue = Recurrence(every: .seconds(30))
     }
+    forgetWhoHandedOnTheirPort(in: snapshot, sockets: facts.sockets)
     facts.foreign = foreign
     facts.isReadingForeign = detail.contains(.foreignPorts) && !foreignIsAnswered
     facts.launch = launch
@@ -244,8 +245,12 @@ public actor Sampler {
       start(.launchItems) { await $0.readLaunchItems() }
     }
     if detail.contains(.foreignPorts), foreignIsDue.now(at: snapshot.awake) {
-      let own = snapshot.pids(of: ownUser, toldBy: sample.facts.sockets)
-      start(.foreignPorts) { await $0.readForeignPorts(besides: own) }
+      let sockets = sample.facts.sockets
+      let own = snapshot.pids(of: ownUser, toldBy: sockets)
+      start(.foreignPorts) {
+        await $0.readForeignPorts(besides: own)
+        $0.forgetWhoHandedOnTheirPort(in: snapshot, sockets: sockets)
+      }
     }
     if detail.contains(.signatures), !builder.unread.isEmpty {
       let unread = builder.unread.prefix(Self.filesPerLook)
@@ -265,6 +270,14 @@ public actor Sampler {
     defer { foreignIsAnswered = true }
     guard let sockets else { return }
     foreign = await Self.aside { sockets.foreignListeners(besides: own) }
+  }
+
+  /// For good, and not only while somebody else holds the port: when that one has ended too, the
+  /// port is free, and the ports of others are asked for only now and then.
+  private func forgetWhoHandedOnTheirPort(in snapshot: Snapshot, sockets: SocketTable?) {
+    guard let foreign, !foreign.isEmpty, let sockets else { return }
+    let running = Set(snapshot.processes.map(\.pid))
+    self.foreign = foreign.stillHeld(besides: sockets.listeners, isFound: running.contains)
   }
 
   /// Whoever knows the signatures remembers them for the next look.

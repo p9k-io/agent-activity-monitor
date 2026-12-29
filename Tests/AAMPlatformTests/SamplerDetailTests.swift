@@ -251,6 +251,43 @@ struct SamplerDetailTests {
     #expect(sockets.foreignQuestions == [[100]])
   }
 
+  /// As with `ssh -f -N -L 5432:…`: 200 has opened the port, handed it to 201 and ended. macOS goes
+  /// on naming 200 for as long as somebody holds the port.
+  private struct HandedOn: SocketSource {
+    func table(of pids: [Int32]) -> SocketTable {
+      SocketTable(
+        listeners: pids.contains(201) ? [Listener(pid: 201, port: 5432, reach: .thisMac)] : [])
+    }
+
+    func foreignListeners(besides pids: Set<Int32>) -> [ForeignListener]? {
+      [ForeignListener(pid: 200, name: "ssh", port: 5432, reach: .thisMac)]
+    }
+  }
+
+  /// The ports of others are asked for at the first of these looks only.
+  @Test(arguments: [
+    // It ends before the next look, some looks later, or it has only been there since the second.
+    [true, false, false], [true, true, false], [false, true, false],
+  ])
+  func `a port that was handed on is free as soon as whoever held it has ended`(isThere: [Bool])
+    async
+  {
+    let tunnel = ProcessRecord.make(201, path: "/usr/bin/ssh")
+    let looks = isThere.enumerated().map { number, isThere in
+      (after: TimeInterval(number) * 3, processes: isThere ? Self.mac + [tunnel] : Self.mac)
+    }
+    let sampler = sampler(looks, sockets: HandedOn())
+
+    var holders: [[Int32]] = []
+    for _ in looks {
+      let sample = await sampler.tick([.profiles, .sockets, .foreignPorts])
+      holders.append(PortList(facts: sample.facts, profiles: sample.profiles).taken.map(\.pid))
+      await sampler.settle()
+    }
+
+    #expect(holders == isThere.map { $0 ? [201] : [] })
+  }
+
   /// A person waits for an answer that is still to come, and not for one that nobody can give.
   @Test(arguments: [DeclaredSockets(foreign: nil), nil])
   func `ports of others nobody could find out are not taken for free ones`(

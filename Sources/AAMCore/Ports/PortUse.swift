@@ -59,6 +59,24 @@ public struct ForeignListener: Sendable, Equatable {
   }
 }
 
+extension [ForeignListener] {
+  /// Without whoever has handed their port to a process of the user and is gone.
+  ///
+  /// macOS goes on naming whoever has opened a port, also after they have handed it to another
+  /// process and ended. So somebody a look did not find is no second holder of a port of the user's,
+  /// unless they are heard further.
+  ///
+  /// - Parameters:
+  ///   - own: The ports the look found the processes of the user with.
+  ///   - isFound: Whether it found the process with that identifier.
+  public func stillHeld(besides own: [Listener], isFound: (Int32) -> Bool) -> Self {
+    filter { listener in
+      isFound(listener.pid)
+        || !own.contains { $0.port == listener.port && $0.reach >= listener.reach }
+    }
+  }
+}
+
 /// A TCP port in use: who holds it, and how many are connected to it.
 public struct PortUse: Sendable, Equatable {
   public let process: ProcessRecord
