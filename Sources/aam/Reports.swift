@@ -58,7 +58,9 @@ struct ProcessRow: Encodable {
   let program: String
   let executablePath: String
   let evidence: String?
-  let memoryBytes: UInt64
+  /// Left out when nobody can tell, as with a process of another user while `ps` gives no answer.
+  let memoryBytes: UInt64?
+  /// Zero then, as it always was.
   let residentBytes: UInt64
   let isZombie: Bool
   let startedAt: Date
@@ -75,7 +77,7 @@ struct ProcessRow: Encodable {
     program = ProgramCatalog.standard.program(of: process).label
     executablePath = process.executablePath
     self.evidence = evidence?.rawValue
-    memoryBytes = process.memoryBytes
+    memoryBytes = process.isMeasured ? process.memoryBytes : nil
     residentBytes = process.residentBytes
     isZombie = process.isZombie
     startedAt = process.startedAt

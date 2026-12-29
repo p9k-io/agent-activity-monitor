@@ -11,6 +11,15 @@ struct ProcessRecordTests {
     #expect(ProcessRecord.make(1, rss: 900).memoryBytes == 900)
   }
 
+  /// What others use only `ps` can tell, and it may give no answer.
+  @Test func `whatever runs has used something, or nobody has measured it`() {
+    #expect(!ProcessRecord.make(1, user: 0).isMeasured)
+    #expect(ProcessRecord.make(1, rss: 900, user: 0).isMeasured)
+    #expect(ProcessRecord.make(1, cpu: .milliseconds(1), user: 0).isMeasured)
+    // It has given everything back.
+    #expect(ProcessRecord.make(1, zombie: true).isMeasured)
+  }
+
   @Test func `what nobody told about a process is not claimed about it`() {
     let process = ProcessRecord(
       pid: 1, parentPID: 1, groupID: 1, userID: 0, startedAt: epoch, executablePath: "/opt/bin/x",

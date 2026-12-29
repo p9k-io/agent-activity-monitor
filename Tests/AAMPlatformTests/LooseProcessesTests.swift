@@ -8,10 +8,10 @@ import Testing
 /// What `aam ps` tells about processes that belong to a Project and to none of its Sessions. They
 /// are made up.
 struct LooseProcessesTests {
-  static let window = ProcessRecord.make(100, path: "/opt/bin/claude")
+  static let window = ProcessRecord.make(100, path: "/opt/bin/claude", rss: 9 << 20)
   static let left = ProcessRecord.make(200, path: "/opt/bin/example-left", footprint: 3 << 20)
   static let server = ProcessRecord.make(201, path: "/opt/bin/example-server", rss: 5 << 20)
-  static let lost = ProcessRecord.make(202, path: "/opt/bin/example-lost")
+  static let lost = ProcessRecord.make(202, path: "/opt/bin/example-lost", rss: 1 << 20)
 
   static func report() throws -> ProcessesReport {
     let observed = Observer(
@@ -88,7 +88,7 @@ struct LooseProcessesTests {
         == [
           ["200", "remembered", "example-left (left behind)", Format.memory(3 << 20)],
           ["201", "inferred", "example-server", Format.memory(5 << 20)],
-          ["202", "tagged", "example-lost (Session unknown)", Format.memory(0)],
+          ["202", "tagged", "example-lost (Session unknown)", Format.memory(1 << 20)],
         ])
   }
 }

@@ -179,6 +179,10 @@ public struct ProcessRecord: Sendable, Equatable, Identifiable {
   /// The memory the process holds, as well as it is known.
   public var memoryBytes: UInt64 { footprintBytes ?? residentBytes }
 
+  /// Whether anybody could tell what it uses. Whatever runs holds some memory and has used some CPU
+  /// time, and a zombie is known to hold nothing.
+  public var isMeasured: Bool { isZombie || memoryBytes > 0 || cpuTime > .zero }
+
   /// The last component of the executable path. Some packages of npm add `.exe` to it on every
   /// system, and that says nothing.
   public var name: String { origin.name }

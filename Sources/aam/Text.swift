@@ -45,8 +45,9 @@ func failure(_ reason: String) -> ExitCode {
   return ExitCode(1)
 }
 
-func memory(_ bytes: UInt64) -> String {
-  Format.memory(bytes)
+/// Memory, or a dash when it is not known.
+func memory(_ bytes: UInt64?) -> String {
+  bytes.map(Format.memory) ?? "-"
 }
 
 /// How long ago `date` was, or a dash when it is not known.

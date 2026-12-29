@@ -77,12 +77,13 @@ struct ProfileRow: Encodable {
   let summary: String?
   let belongsTo: OwnerRow
   let startedBy: [String]
-  /// In percent of one core, with what its finished children used.
-  let cpuPercent: Double
+  /// In percent of one core, with what its finished children used. Left out, like the next three,
+  /// when nobody can tell, as with a process of another user while `ps` gives no answer.
+  let cpuPercent: Double?
   /// The part of it that its finished children used.
-  let finishedChildrenCpuPercent: Double
-  let memoryBytes: UInt64
-  let residentBytes: UInt64
+  let finishedChildrenCpuPercent: Double?
+  let memoryBytes: UInt64?
+  let residentBytes: UInt64?
   /// What it held once it had settled. Only for a process that has grown a lot since.
   let memoryGrewFromBytes: UInt64?
   let memoryGrewSince: Date?
@@ -127,10 +128,11 @@ struct ProfileRow: Encodable {
     summary = profile.summary
     belongsTo = OwnerRow(profile.belonging)
     startedBy = profile.startedBy
-    cpuPercent = tenths(profile.usage.cpuPercent)
-    finishedChildrenCpuPercent = tenths(profile.usage.collectedPercent)
-    memoryBytes = process.memoryBytes
-    residentBytes = process.residentBytes
+    let isMeasured = process.isMeasured
+    cpuPercent = isMeasured ? tenths(profile.usage.cpuPercent) : nil
+    finishedChildrenCpuPercent = isMeasured ? tenths(profile.usage.collectedPercent) : nil
+    memoryBytes = isMeasured ? process.memoryBytes : nil
+    residentBytes = isMeasured ? process.residentBytes : nil
     memoryGrewFromBytes = profile.growth?.from
     memoryGrewSince = profile.growth?.since
     readPerSecond = process.disk.map { _ in whole(profile.usage.readPerSecond) }
