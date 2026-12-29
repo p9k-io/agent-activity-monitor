@@ -48,6 +48,7 @@ A native macOS app, a command line tool (`aam`) and an MCP server that show whic
 - **No look waits for somebody who may hang.** Start other programs with `ToolRunner`, which gives up on them after a while. What may take seconds is done beside the looks, and the last answer holds until then.
 - Check a change to the app by looking at it: run it, capture the window, compare what it shows with `aam … --json`.
 - **Cells of a `Table` get what they show handed to them** and never read `AppModel` from the environment. SwiftUI draws the cells of a line once more after the line has gone, without the environment, and the app crashes.
+- **Work out what a menu offers when it opens** and hand it on as values. SwiftUI keeps every menu that was ever open and asks it again with every look.
 - Write the failing test first. Tests finish within 5 seconds each.
 - In an `async` test, do not call `Process.waitUntilExit` after an `await`: it runs the run loop of the thread it is called on, which may not be the one the process reports to, and then it never returns. Wait for the termination handler instead, as `RunningHelper.exit()` does.
 - UI text, identifiers, comments and documentation are in English.

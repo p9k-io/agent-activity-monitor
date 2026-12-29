@@ -154,7 +154,7 @@ struct JudgedFindings {
     [
       stillWorks, mayEndEngine, hasClient, needsPerson, holdsOpenSession, mayShowAnother,
       isOlderCopy, runsContainer, runsMachine, mayRunMachine, holdsTerminals, runsInTerminal,
-      holdsPrograms, remembersResults, keepsAwake, holdsApp, endsMore, runsForOthers,
+      holdsPrograms, remembersResults, keepsAwake, hasToStay, endsMore, runsForOthers,
     ]
   }
 
@@ -310,9 +310,16 @@ struct JudgedFindings {
       ? .but("it keeps this Mac awake") : nil
   }
 
-  private func holdsApp(_ entry: Entry) -> Objection? {
-    entry.finding.processes.contains { look.planner.holdsApp($0.pid) }
-      ? .but("Agent Activity Monitor runs in it") : nil
+  /// A finding goes as a whole, so it stays when a part of it must not be ended.
+  private func hasToStay(_ entry: Entry) -> Objection? {
+    let staying = entry.finding.processes.compactMap { look.tree.process($0.pid) }
+      .filter { !look.planner.mayEnd($0) }
+    if staying.contains(where: { look.planner.holdsApp($0.pid) }) {
+      return .but("Agent Activity Monitor runs in it")
+    }
+    return staying.first.map {
+      .but("\(look.names.program(of: $0).name) runs in it and has to stay")
+    }
   }
 
   /// What was not found to be Stale, or has to stay, must not end with what was.

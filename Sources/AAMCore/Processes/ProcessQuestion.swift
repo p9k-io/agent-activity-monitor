@@ -53,19 +53,15 @@ public struct ProcessQuestion: Sendable, Equatable {
 
   /// Whether each of these is one a person has asked for.
   ///
-  /// - Parameters:
-  ///   - ownUser: The account of the person.
-  ///   - offered: What the section Cleanup offers.
-  func matches(
-    in profiles: [ProcessProfile], ownUser: UInt32, offered: Set<ProcessRecord.Key>
-  ) -> [Bool] {
+  /// - Parameter ownUser: The account of the person.
+  func matches(in profiles: [ProcessProfile], ownUser: UInt32) -> [Bool] {
     let search = ProcessSearch(search)
     return profiles.map { profile in
       let isIncluded =
         switch filter {
         case .all: true
         case .mine: profile.process.userID == ownUser
-        case .canGo: offered.contains(profile.id)
+        case .canGo: profile.verdict.kind == .canGo
         case .slowed: profile.isSlowed
         }
       return isIncluded && search.finds(profile)
@@ -138,18 +134,17 @@ public struct ProcessQuestion: Sendable, Equatable {
   ///
   /// - Parameters:
   ///   - profiles: Every process of the look.
-  ///   - findings: What the section Cleanup offers.
   ///   - ownUser: The account of the person.
   public mutating func reveal(
     _ process: ProcessRecord.Key, among profiles: [ProcessProfile], in tree: ProcessTree,
-    offering findings: [StaleFinding], ownUser: UInt32
+    ownUser: UInt32
   ) {
     search = ""
     guard profiles.contains(where: { $0.id == process }) else { return }
     openAbove(process, in: tree)
     // What has a line and what has none is decided in one place, so that one is asked.
     let listing = ProcessListing(
-      of: profiles, in: tree, offering: findings, for: self, ownUser: ownUser, now: .distantPast)
+      of: profiles, in: tree, for: self, ownUser: ownUser, now: .distantPast)
     if listing.place(of: process) == nil { filter = .all }
   }
 

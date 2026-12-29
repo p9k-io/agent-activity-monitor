@@ -7,7 +7,7 @@ struct PortSearch {
   private let words: [String]
 
   init(_ text: String) {
-    words = Self.folded(text).split(whereSeparator: \.isWhitespace).map(String.init)
+    words = ProcessSearch.folded(text).split(whereSeparator: \.isWhitespace).map(String.init)
   }
 
   /// Whether nothing is looked for.
@@ -28,17 +28,11 @@ struct PortSearch {
     let texts = [
       holder?.program.name ?? taken.program, holder?.program.part, holder?.belonging.label,
       holder?.belonging.project?.name,
-    ].compactMap { $0.map(Self.folded) }
+    ].compactMap { $0.map(ProcessSearch.folded) }
     return words.allSatisfy { word in
       // Only the colon may be there yet.
       number.hasPrefix(word) || word == ":\(number)" || word == ":"
         || texts.contains { $0.contains(word) }
     }
-  }
-
-  /// The same text for whoever leaves out the accents or types without a capital letter.
-  private static func folded(_ text: String) -> String {
-    text.folding(
-      options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
   }
 }

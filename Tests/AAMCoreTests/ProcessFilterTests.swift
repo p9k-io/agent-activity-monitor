@@ -88,8 +88,7 @@ struct ProcessFilterTests {
     #expect(Self.login.listing { $0.filter = .slowed }.countText == "No processes")
   }
 
-  /// Four parts of the app count what can go, and a person compares them. A Verdict tells about one
-  /// process: when something else in its finding has to stay, the finding is not offered.
+  /// Four parts of the app count what can go, and a person compares them.
   @Test func `Can go has exactly the processes the section Cleanup offers, and their memory`() {
     var offers = 0
     for seed in UInt64(1)...60 {
@@ -101,6 +100,8 @@ struct ProcessFilterTests {
       let (profiler, tree) = (scene.profiler, scene.reading.tree)
       let (profiles, findings) = (profiler.profiles(), profiler.canGo)
       let offered = Set(findings.flatMap(\.processes))
+      #expect(
+        Set(profiles.filter { $0.verdict.kind == .canGo }.map(\.id)) == offered, "seed \(seed)")
       if !offered.isEmpty { offers += 1 }
 
       for layout in ProcessLayout.allCases {
@@ -108,7 +109,7 @@ struct ProcessFilterTests {
         question.layout = layout
         question.filter = .canGo
         let listing = ProcessListing(
-          of: profiles, in: tree, offering: findings, for: question, ownUser: 501, now: Scene.now)
+          of: profiles, in: tree, for: question, ownUser: 501, now: Scene.now)
 
         #expect(Set(listing.rows.filter(\.isMatch).map(\.process)) == offered, "seed \(seed)")
         #expect(listing.count == offered.count, "seed \(seed)")

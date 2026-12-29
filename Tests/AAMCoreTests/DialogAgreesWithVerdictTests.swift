@@ -86,6 +86,7 @@ struct DialogAgreesWithVerdictTests {
     ("nobody can tell whether that still works", "foreign:"),
     ("a background item", "comesBack"),
     ("starts it again", "comesBack"),
+    ("runs in it and has to stay", "stays:"),
     ("runs in it", "inside:"),
     ("run in it", "inside:"),
     ("has watched", "unwatched:"),

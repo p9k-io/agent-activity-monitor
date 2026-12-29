@@ -80,14 +80,6 @@ struct PortRowTests {
     #expect(try !Self.row(5433, scene).isSlowed)
   }
 
-  @Test func `a time that may be longer says why, and so does one that is missing`() throws {
-    #expect(try Self.row(8080).idleHelp == "It was already idle when the app started watching.")
-    #expect(try Self.row(631).idleHelp == "Nobody has watched it.")
-    #expect(try Self.row(5433).idleHelp == "Nobody has watched it.")
-    #expect(try Self.row(4096).idleHelp == nil)
-    #expect(try Self.row(5173).idleHelp == nil)
-  }
-
   /// The app draws a line again only when it says something else.
   @Test func `a line is the same after three seconds in which nothing has happened`() {
     #expect(Self.rows(now: Scene.now.addingTimeInterval(3)) == Self.rows())

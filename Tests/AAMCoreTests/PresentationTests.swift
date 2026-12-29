@@ -80,6 +80,15 @@ struct PresentationTests {
     #expect(idleTime.shortText(now: now) == short)
   }
 
+  @Test func `a time that may be longer says why, and so does one that is missing`() {
+    #expect(
+      IdleTime.idle(since: epoch, exactly: false).help
+        == "It was already idle when the app started watching.")
+    #expect(IdleTime.notWatched.help == "Nobody has watched it.")
+    #expect(IdleTime.idle(since: epoch, exactly: true).help == nil)
+    #expect(IdleTime.busy(since: nil).help == nil)
+  }
+
   @Test(arguments: [
     (CleanupRequest.Outcome(ended: 5, endedByForce: 0, survived: 0, refused: 0), "5 exited."),
     (

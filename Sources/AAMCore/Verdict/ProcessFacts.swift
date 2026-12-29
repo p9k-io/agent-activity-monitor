@@ -112,14 +112,8 @@ extension ProcessProfile {
     return "\(day) \(time), \(Format.span(from: process.startedAt, to: now)) ago"
   }
 
-  /// Whether anybody could tell what it takes. Whatever runs holds some memory and has used some
-  /// CPU time.
-  var isMeasured: Bool {
-    process.isZombie || process.memoryBytes > 0 || process.cpuTime > .zero
-  }
-
   private func cpuText(_ locale: Locale) -> String {
-    guard isMeasured else { return ProcessFact.notTold }
+    guard process.isMeasured else { return ProcessFact.notTold }
     let own = Format.cpu(usage.ownPercent, locale: locale)
     let children = Format.cpu(usage.collectedPercent, locale: locale)
     return children == Format.cpu(0, locale: locale)
@@ -127,7 +121,7 @@ extension ProcessProfile {
   }
 
   private func memoryText(in tree: ProcessTree, now: Date) -> String {
-    guard isMeasured else { return ProcessFact.notTold }
+    guard process.isMeasured else { return ProcessFact.notTold }
     let held = process.memoryBytes
     var text = Format.memory(held)
     if process.footprintBytes == nil {

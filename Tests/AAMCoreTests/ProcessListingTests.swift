@@ -149,7 +149,7 @@ struct ProcessListingTests {
     question.open(chain.map(\.key))
 
     let listing = ProcessListing(
-      of: chain.map { ProcessProfile($0) }, in: ProcessTree(chain), offering: [], for: question,
+      of: chain.map { ProcessProfile($0) }, in: ProcessTree(chain), for: question,
       ownUser: 501, now: Scene.now)
 
     #expect(listing.rows.count == 5000)

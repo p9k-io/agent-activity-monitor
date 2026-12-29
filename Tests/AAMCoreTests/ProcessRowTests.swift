@@ -22,7 +22,7 @@ struct ProcessRowTests {
       [ProcessProfile(parent, usage: usage, idle: idle, ports: ports)]
       + (below.map { [ProcessProfile(child, usage: other, idle: $0, ports: [1])] } ?? [])
     let listing = ProcessListing(
-      of: profiles, in: ProcessTree(profiles.map(\.process)), offering: [], for: ProcessQuestion(),
+      of: profiles, in: ProcessTree(profiles.map(\.process)), for: ProcessQuestion(),
       ownUser: 501, now: Scene.now)
     return try #require(listing.row(200))
   }
@@ -48,15 +48,6 @@ struct ProcessRowTests {
     own: IdleTime, below: IdleTime, text: String
   ) throws {
     #expect(try Self.row(idle: own, below: below).idleText == text)
-  }
-
-  @Test func `a time that may be longer says why`() throws {
-    #expect(
-      try Self.row(idle: Self.atLeast).idleHelp
-        == "It was already idle when the app started watching.")
-    #expect(try Self.row(idle: .notWatched).idleHelp == "Nobody has watched it.")
-    #expect(try Self.row(idle: Self.late).idleHelp == nil)
-    #expect(try Self.row(idle: .busy(since: nil)).idleHelp == nil)
   }
 
   // MARK: Amounts
@@ -99,7 +90,7 @@ struct ProcessRowTests {
   @Test func `a zombie holds nothing, and that is known`() throws {
     let zombie = ProcessRecord.make(200, path: "example", zombie: true)
     let listing = ProcessListing(
-      of: [ProcessProfile(zombie)], in: ProcessTree([zombie]), offering: [],
+      of: [ProcessProfile(zombie)], in: ProcessTree([zombie]),
       for: ProcessQuestion(), ownUser: 501, now: Scene.now)
 
     #expect(listing.row(200)?.memoryText == "0 MB")

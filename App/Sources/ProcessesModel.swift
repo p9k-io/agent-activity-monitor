@@ -86,8 +86,7 @@ final class ProcessesModel {
     guard let sought else { return }
     self.sought = nil
     question.reveal(
-      sought, among: look.sample.profiles, in: look.sample.observation.tree,
-      offering: look.sample.canGo ?? [], ownUser: getuid())
+      sought, among: look.sample.profiles, in: look.sample.observation.tree, ownUser: getuid())
   }
 
   /// Call when a menu opens, whichever it is. What a person chooses in it is about what they saw
@@ -157,8 +156,8 @@ final class ProcessesModel {
     of sample: Sample, for question: ProcessQuestion
   ) async -> ProcessListing {
     ProcessListing(
-      of: sample.profiles, in: sample.observation.tree, offering: sample.canGo ?? [],
-      for: question, ownUser: getuid(), now: sample.takenAt)
+      of: sample.profiles, in: sample.observation.tree, for: question, ownUser: getuid(),
+      now: sample.takenAt)
   }
 
   @concurrent

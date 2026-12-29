@@ -158,7 +158,7 @@ struct ProcessQuestionTests {
     change(&question)
     let profiler = scene.profiler
     question.reveal(
-      scene.key(pid), among: profiler.profiles(), in: scene.reading.tree, offering: profiler.canGo,
+      scene.key(pid), among: profiler.profiles(), in: scene.reading.tree,
       ownUser: 501)
     return (question, scene.listing(for: question))
   }
@@ -241,7 +241,7 @@ struct ProcessQuestionTests {
 
     question.reveal(
       ProcessRecord.make(999).key, among: profiler.profiles(), in: scene.reading.tree,
-      offering: [], ownUser: 501)
+      ownUser: 501)
 
     #expect(question == ProcessQuestion())
   }

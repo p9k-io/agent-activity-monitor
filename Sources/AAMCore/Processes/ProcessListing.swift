@@ -21,15 +21,12 @@ public struct ProcessListing: Sendable {
   /// - Parameters:
   ///   - profiles: Every process of the look.
   ///   - tree: Knows what has started what.
-  ///   - findings: What the section Cleanup offers. The Verdict of a process does not tell: when
-  ///     something else in its finding has to stay, the finding is not offered.
   ///   - ownUser: The account of the person.
   public init(
-    of profiles: [ProcessProfile], in tree: ProcessTree, offering findings: [StaleFinding],
-    for question: ProcessQuestion, ownUser: UInt32, now: Date
+    of profiles: [ProcessProfile], in tree: ProcessTree, for question: ProcessQuestion,
+    ownUser: UInt32, now: Date
   ) {
-    let matches = question.matches(
-      in: profiles, ownUser: ownUser, offered: Set(findings.lazy.flatMap(\.processes)))
+    let matches = question.matches(in: profiles, ownUser: ownUser)
     let lines = Lines(profiles: profiles, matches: matches, question: question, now: now)
     var rows =
       switch question.layout {

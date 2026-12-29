@@ -55,7 +55,7 @@ struct ProcessOrderTests {
     question.layout = .list
     question.order = order
     return ProcessListing(
-      of: profiles, in: ProcessTree(profiles.map(\.process)), offering: [], for: question,
+      of: profiles, in: ProcessTree(profiles.map(\.process)), for: question,
       ownUser: 501, now: Scene.now
     ).pids
   }
@@ -102,7 +102,7 @@ struct ProcessOrderTests {
         var question = ProcessQuestion()
         question.order = ProcessOrder(by: column)
         return ProcessListing(
-          of: profiles, in: ProcessTree(profiles.map(\.process)), offering: [], for: question,
+          of: profiles, in: ProcessTree(profiles.map(\.process)), for: question,
           ownUser: 501, now: Scene.now
         ).pids
       }

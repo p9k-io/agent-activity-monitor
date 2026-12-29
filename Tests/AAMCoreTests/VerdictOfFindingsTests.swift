@@ -374,7 +374,12 @@ struct VerdictOfFindingsTests {
         == "No work for 3h 2m, but loginwindow is connected to it.")
     let server = try #require(scene.findings.first { $0.kind == .idleDevServer })
     let dialog = try #require(scene.proposal(for: .findings([FindingReference(server)])))
-    #expect(dialog.cautions.map(\.text) == ["loginwindow is connected to it."])
+    // One that hangs below the server was found with it.
+    let isPart = server.processes.contains(client.key)
+    #expect(isPart == (parent == 200))
+    #expect(
+      dialog.cautions.map(\.text) == ["loginwindow is connected to it."]
+        + (isPart ? ["loginwindow runs in it and has to stay, so that part is left alone."] : []))
   }
 
   @Test func `what works for others does not need them, so it is no reason to keep them`() {

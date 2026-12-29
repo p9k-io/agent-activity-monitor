@@ -53,7 +53,7 @@ struct PortTable: View {
       .width(74)
       .alignment(.trailing)
       TableColumn(title(.idle), sortUsing: PortOrder(by: .idle)) { row in
-        cell(of: row, .trailing) { PortText(text: row.idleText, help: row.idleHelp) }
+        cell(of: row, .trailing) { PortText(text: row.idleText, help: row.idle.help) }
       }
       .width(68)
       .alignment(.trailing)

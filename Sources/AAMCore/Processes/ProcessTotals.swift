@@ -13,7 +13,7 @@ struct ProcessTotals {
     usage = profile.usage
     memoryBytes = profile.process.memoryBytes
     idle = profile.idle
-    isMeasured = profile.isMeasured
+    isMeasured = profile.process.isMeasured
     tellsDisk = profile.process.disk != nil
   }
 

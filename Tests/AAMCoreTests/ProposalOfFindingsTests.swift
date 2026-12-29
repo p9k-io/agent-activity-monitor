@@ -379,6 +379,36 @@ struct ProposalOfFindingsTests {
       ])
   }
 
+  @Test func `so does what must not be ended whoever has started it`() throws {
+    let scene = Scene.leftBehind(
+      Rules.left, .make(201, parent: 200, path: Rules.loginwindow, markers: Rules.ofGone))
+
+    let proposal = try proposal(scene)
+
+    #expect(proposal.signalled == [200])
+    #expect(proposal.refused.map(\.process) == [scene.processes[1].key])
+    #expect(
+      proposal.cautions == [
+        Caution(
+          key: "stays:loginwindow",
+          text: "loginwindow runs in it and has to stay, so that part is left alone.")
+      ])
+  }
+
+  /// Whoever points at one process of a finding is told of what runs in that one, and of nothing
+  /// that runs beside it.
+  @Test func `what must not be ended is told of to whoever takes along what it runs in`() throws {
+    let scene = Scene.leftBehind(
+      Rules.left, .make(201, parent: 200, path: Rules.loginwindow, markers: Rules.ofGone),
+      .make(
+        210, path: Rules.node, arguments: ["node", "jobs/import.mjs"], cwd: Scene.storefront,
+        markers: Rules.ofGone))
+
+    #expect(scene.findings.map { $0.processes.map(\.pid) } == [[200, 201, 210]])
+    #expect(try #require(scene.proposal(ending: 200)).keys == ["stays:loginwindow"])
+    #expect(try #require(scene.proposal(ending: 210)).keys.isEmpty)
+  }
+
   @Test func `an Idle session stays as a whole when the app runs in its window`() throws {
     let scene = ProposalOfSessionTests.withApp(
       below: 100, .session(.idle, active: 30, Rules.importJob))

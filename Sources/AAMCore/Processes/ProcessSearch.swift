@@ -48,7 +48,7 @@ struct ProcessSearch {
   }
 
   /// The same text for whoever leaves out the accents or types without a capital letter.
-  private static func folded(_ text: String) -> String {
+  static func folded(_ text: String) -> String {
     text.folding(
       options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
   }

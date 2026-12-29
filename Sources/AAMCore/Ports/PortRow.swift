@@ -66,13 +66,4 @@ public struct PortRow: Sendable, Equatable, Identifiable {
 extension PortRow {
   /// The name with the part of the program, for whoever cannot see all of it.
   public var fullName: String { [name, part].compactMap(\.self).joined(separator: " ") }
-
-  /// Why the time is not exact, or why there is none.
-  public var idleHelp: String? {
-    switch idle {
-    case .notWatched: "Nobody has watched it."
-    case .idle(_, exactly: false): "It was already idle when the app started watching."
-    case .busy, .idle(_, exactly: true): nil
-    }
-  }
 }

@@ -125,7 +125,7 @@ struct ProcessInspectionTests {
       var question = ProcessQuestion()
       question.look(for: search)
       let listing = ProcessListing(
-        of: [profile], in: ProcessTree([process]), offering: [], for: question, ownUser: 501,
+        of: [profile], in: ProcessTree([process]), for: question, ownUser: 501,
         now: Scene.now)
       #expect(listing.count == 1)
     }

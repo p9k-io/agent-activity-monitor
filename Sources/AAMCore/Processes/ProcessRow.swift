@@ -90,15 +90,6 @@ extension ProcessRow {
       .diskText(locale)
   }
 
-  /// Why the time is not exact, or why there is none.
-  public var idleHelp: String? {
-    switch idle {
-    case .notWatched: "Nobody has watched it."
-    case .idle(_, exactly: false): "It was already idle when the app started watching."
-    case .busy, .idle(_, exactly: true): nil
-    }
-  }
-
   public var portsText: String { ports.map { String($0) }.joined(separator: ", ") }
 
   /// What only those who see the table can tell from the place, the triangle and the colour of a

@@ -84,7 +84,7 @@ struct ProcessTable: View {
       .alignment(.trailing)
       .customizationID(id(.disk))
       TableColumn(title(.idle), sortUsing: ProcessOrder(by: .idle)) { row in
-        ProcessCell(row: row, text: row.idleText, help: row.idleHelp)
+        ProcessCell(row: row, text: row.idleText, help: row.idle.help)
       }
       .width(68)
       .alignment(.trailing)

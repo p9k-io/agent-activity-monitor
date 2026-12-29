@@ -15,7 +15,7 @@ extension VerdictScene {
   func listing(for question: ProcessQuestion) -> ProcessListing {
     let profiler = profiler
     return ProcessListing(
-      of: profiler.profiles(), in: reading.tree, offering: profiler.canGo, for: question,
+      of: profiler.profiles(), in: reading.tree, for: question,
       ownUser: 501, now: Self.now)
   }
 

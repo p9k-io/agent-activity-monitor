@@ -145,6 +145,15 @@ extension IdleTime {
     case .idle(let since, exactly: false): "≥ \(Format.span(from: since, to: now))"
     }
   }
+
+  /// Why the time is not exact, or why there is none.
+  public var help: String? {
+    switch self {
+    case .notWatched: "Nobody has watched it."
+    case .idle(_, exactly: false): "It was already idle when the app started watching."
+    case .busy, .idle(_, exactly: true): nil
+    }
+  }
 }
 
 extension CleanupPlan.Reason {

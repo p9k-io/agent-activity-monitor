@@ -26,65 +26,34 @@ public struct ProcessOrder: SortComparator, Sendable {
   }
 
   public func compare(_ lhs: ProcessRow, _ rhs: ProcessRow) -> ComparisonResult {
-    let byColumn =
-      switch column {
-      case .name: compare(lhs.name, rhs.name, thenBy: lhs.detail ?? "", rhs.detail ?? "")
-      case .verdict: compare(lhs.verdict.kind.rank, rhs.verdict.kind.rank)
-      case .cpu: compare(lhs.cpuPercent, rhs.cpuPercent)
-      case .memory: compare(lhs.memoryBytes, rhs.memoryBytes)
-      case .disk: compare(lhs.diskPerSecond, rhs.diskPerSecond)
-      case .idle: compare(lhs.idle.length, rhs.idle.length)
-      case .ports: compare(lhs.ports.first, rhs.ports.first)
-      case .belongsTo: compare(lhs.belongsTo, rhs.belongsTo)
-      case .pid: compare(lhs.process.pid, rhs.process.pid)
-      }
-    return byColumn == .orderedSame
-      ? Self.compare(lhs.process.pid, rhs.process.pid) : byColumn
+    let results = [
+      byColumn(lhs, rhs), SortOrder.forward.compare(lhs.process.pid, rhs.process.pid),
+    ]
+    return results.first { $0 != .orderedSame } ?? .orderedSame
   }
 
-  private func compare<Value: Comparable>(_ lhs: Value, _ rhs: Value) -> ComparisonResult {
-    order == .forward ? Self.compare(lhs, rhs) : Self.compare(rhs, lhs)
-  }
-
-  /// What nobody knows, or what is not there, comes last whichever way it goes: it is not what a
-  /// person looks for.
-  private func compare<Value: Comparable>(_ lhs: Value?, _ rhs: Value?) -> ComparisonResult {
-    guard let lhs, let rhs else {
-      return lhs != nil ? .orderedAscending : rhs != nil ? .orderedDescending : .orderedSame
+  private func byColumn(_ lhs: ProcessRow, _ rhs: ProcessRow) -> ComparisonResult {
+    switch column {
+    case .name: byName(lhs, rhs)
+    case .verdict: order.compare(lhs.verdict.kind.rank, rhs.verdict.kind.rank)
+    case .cpu: order.compare(lhs.cpuPercent, rhs.cpuPercent)
+    case .memory: order.compare(lhs.memoryBytes, rhs.memoryBytes)
+    case .disk: order.compare(lhs.diskPerSecond, rhs.diskPerSecond)
+    case .idle: order.compare(lhs.idle.length, rhs.idle.length)
+    case .ports: order.compare(lhs.ports.first, rhs.ports.first)
+    case .belongsTo: order.compare(names: lhs.belongsTo, rhs.belongsTo)
+    case .pid: order.compare(lhs.process.pid, rhs.process.pid)
     }
-    return compare(lhs, rhs)
   }
 
-  /// Names the way the Finder sorts them.
-  private func compare(_ lhs: String, _ rhs: String) -> ComparisonResult {
-    order == .forward ? lhs.localizedStandardCompare(rhs) : rhs.localizedStandardCompare(lhs)
-  }
-
-  private func compare(
-    _ lhs: String, _ rhs: String, thenBy left: String, _ right: String
-  ) -> ComparisonResult {
-    let first = compare(lhs, rhs)
-    return first == .orderedSame ? compare(left, right) : first
-  }
-
-  private static func compare<Value: Comparable>(_ lhs: Value, _ rhs: Value) -> ComparisonResult {
-    lhs < rhs ? .orderedAscending : rhs < lhs ? .orderedDescending : .orderedSame
+  private func byName(_ lhs: ProcessRow, _ rhs: ProcessRow) -> ComparisonResult {
+    let byName = order.compare(names: lhs.name, rhs.name)
+    return byName == .orderedSame
+      ? order.compare(names: lhs.detail ?? "", rhs.detail ?? "") : byName
   }
 }
 
 extension Verdict.Kind {
   /// From what can go to what has to stay.
   fileprivate var rank: Int { Self.allCases.firstIndex(of: self) ?? 0 }
-}
-
-extension IdleTime {
-  /// Larger for whoever has done nothing for longer. The moment it began does not change, so two
-  /// idle processes never trade places as they would when their minutes were compared.
-  fileprivate var length: Double? {
-    switch self {
-    case .notWatched: nil
-    case .busy: -.infinity
-    case .idle(let since, _): -since.timeIntervalSinceReferenceDate
-    }
-  }
 }

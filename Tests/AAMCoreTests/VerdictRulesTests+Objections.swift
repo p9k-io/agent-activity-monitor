@@ -201,6 +201,10 @@ extension VerdictRulesTests {
       "Its Session ended 5h 2m ago, but Agent Activity Monitor runs in it.", of: 202,
       in: withApp),
     Case(
+      "a leftover with something in it that must not be ended", .yourCall,
+      "Its Session ended 5h 2m ago, but loginwindow runs in it and has to stay.",
+      in: .leftBehind(left, .make(201, parent: 200, path: loginwindow, markers: ofGone))),
+    Case(
       "a script that was left behind and waits for what it runs as root", .yourCall,
       "Its Session ended 5h 2m ago, but restic runs in it as root, and nobody can tell whether "
         + "that still works.",

@@ -31,7 +31,7 @@ struct ProposalCautions {
     let cautions =
       draft.parts.compactMap(noLongerStale) + disturbed + ofStartedEngines + kept + pages
       + machines + containerCommands + terminals + inTerminals + programs + notebooks
-      + applications + awake + appInside + alsoEnding + stubborn + returning + unknown
+      + applications + awake + leftAlone + alsoEnding + stubborn + returning + unknown
     // Two processes of one name can give the same.
     var given: Set<Caution> = []
     return cautions.filter { given.insert($0).inserted }
@@ -332,10 +332,8 @@ struct ProposalCautions {
   /// What is not Stale and ends with what is. A Session that ends and an application have said so
   /// themselves.
   private var alsoEnding: [Caution] {
-    // Whoever points at one process of a finding means whatever was found with it.
-    let found = judged.findings(with: claimed.filter { $0.cause == .choice }.flatMap(\.tops))
     let told = Set(
-      draft.asked + found.flatMap(\.processes) + draft.plan.applications
+      draft.asked + foundTogether + draft.plan.applications
         + draft.plan.leftToApplications.map(\.key))
     let closing = Set(sessions.closing.map(\.id))
     return claimed.flatMap(\.members).filter { process in
@@ -347,12 +345,31 @@ struct ProposalCautions {
     }
   }
 
-  private var appInside: [Caution] {
-    !claimed.isEmpty && draft.asked.contains { look.planner.holdsApp($0.pid) }
-      ? [
-        Caution(
+  /// Whoever points at one process of a finding means whatever was found with it.
+  private var foundTogether: [ProcessRecord.Key] {
+    judged.findings(with: claimed.filter { $0.cause == .choice }.flatMap(\.tops))
+      .flatMap(\.processes)
+  }
+
+  /// What must not be ended, although it was found with the rest.
+  private var leftAlone: [Caution] {
+    guard !claimed.isEmpty else { return [] }
+    // Of what a person has not asked for only what runs in it concerns them.
+    let inside = Set(
+      claimed.flatMap(\.tops).flatMap { look.tree.descendants(of: $0.pid) }.map(\.key))
+    let staying = (draft.asked + foundTogether.filter(inside.contains))
+      .compactMap(look.running)
+      .filter { !pids.contains($0.pid) && look.planner.protection(of: $0) != nil }
+    return staying.map { process in
+      if look.planner.holdsApp(process.pid) {
+        return Caution(
           key: "app", text: "Agent Activity Monitor runs in it, so that part is left alone.")
-      ] : []
+      }
+      let name = look.names.program(of: process).name
+      return Caution(
+        key: "stays:\(name)",
+        text: "\(name) runs in it and has to stay, so that part is left alone.")
+    }
   }
 
   private var awake: [Caution] {
