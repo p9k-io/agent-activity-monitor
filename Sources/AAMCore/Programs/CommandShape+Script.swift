@@ -18,6 +18,7 @@ extension CommandShape {
     /// `uv run python3.14 train.py`.
     var interpreter: String?
     var script: Script?
+    var stoppedAtArgumentFile = false
     /// The arguments of the program itself.
     fileprivate var arguments: ArraySlice<String>
     /// What stands before it: the options of whatever runs it.
@@ -65,6 +66,11 @@ extension CommandShape {
       var search = Search(
         for: self, in: reading.arguments, ofTitle: start.isTitle, by: grammar, of: family)
       let script = search.script()
+      if search.stoppedAtArgumentFile {
+        reading.stoppedAtArgumentFile = true
+        reading.arguments = []
+        return reading
+      }
       reading.arguments = search.arguments
       guard var script else { break }
       let next = script.keys.lazy.map(CommandGrammar.family).first { CommandGrammar.of($0) != nil }

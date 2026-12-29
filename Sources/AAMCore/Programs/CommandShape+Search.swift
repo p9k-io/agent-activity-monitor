@@ -8,6 +8,7 @@ extension CommandShape {
     private(set) var arguments: ArraySlice<String>
     /// Only a command takes another command line. A module or class can have the same name.
     private(set) var runsCommand = false
+    private(set) var stoppedAtArgumentFile = false
 
     private let shape: CommandShape
     private let grammar: CommandGrammar
@@ -40,10 +41,20 @@ extension CommandShape {
     /// Takes the script and everything before it off the arguments.
     mutating func script() -> Script? {
       if said.first == "zsh", !isTitle { return zshScript() }
-      while let word = arguments.popFirst() {
+      while let word = nextWord() {
         if case .end(let script) = step(over: word) { return script }
       }
       return nil
+    }
+
+    /// Even in place of a single option value, an argument file can supply the program too.
+    private mutating func nextWord() -> String? {
+      guard let word = arguments.popFirst() else { return nil }
+      if grammar.readsArgumentFiles, word.hasPrefix("@") {
+        stoppedAtArgumentFile = true
+        return nil
+      }
+      return word
     }
 
     private mutating func step(over word: String) -> Step {
@@ -53,7 +64,7 @@ extension CommandShape {
           guard grammar.fileAfterDoubleDash else { return .end(nil) }
           return .end(fileOperand())
         }
-        guard let operand = arguments.popFirst(), !operand.isEmpty, !grammar.isOption(operand),
+        guard let operand = nextWord(), !operand.isEmpty, !grammar.isOption(operand),
           !grammar.readsArgumentFiles
         else { return .end(nil) }
         return .end(script(calledBy: operand))
@@ -72,10 +83,6 @@ extension CommandShape {
       {
         return step(overVerb: word, before: next)
       }
-      if grammar.readsArgumentFiles, word.hasPrefix("@") {
-        // The program may be named in there.
-        return .end(nil)
-      }
       return expected == .nothing ? .goOn : .end(script(calledBy: word))
     }
 
@@ -89,14 +96,14 @@ extension CommandShape {
       case .alone: return .goOn
       case .value:
         // No option is the value of another one. Something here is not as the grammar has it.
-        guard let value = arguments.popFirst(), value == "-" || !value.hasPrefix("-") else {
+        guard let value = nextWord(), value == "-" || !value.hasPrefix("-") else {
           return .end(nil)
         }
         return .goOn
       case .file(let name):
-        return .end((name ?? arguments.popFirst()).flatMap(shape.file))
+        return .end((name ?? nextWord()).flatMap(shape.file))
       case .module(let name):
-        return .end((name ?? arguments.popFirst()).flatMap(CommandShape.module))
+        return .end((name ?? nextWord()).flatMap(CommandShape.module))
       case .code: return .end(nil)
       case .unknown:
         // The next operand could be the value or the script. Its parameters cannot tell us
@@ -148,7 +155,7 @@ extension CommandShape {
 
     /// Once options end, even a switch or verb can be the file. A second marker is ambiguous.
     private mutating func fileOperand() -> Script? {
-      guard let file = arguments.popFirst(), !file.isEmpty else { return nil }
+      guard let file = nextWord(), !file.isEmpty else { return nil }
       if file.hasPrefix("-") || file.hasPrefix("+") {
         guard !["-", "+", "--", "+-"].contains(file), !file.contains("=") else { return nil }
         return shape.file(file, afterOptions: true)
@@ -164,7 +171,7 @@ extension CommandShape {
         (expected, hasVerb) = (next, true)
         return .goOn
       }
-      guard let name = arguments.popFirst(), !name.isEmpty, !name.hasPrefix("-") else {
+      guard let name = nextWord(), !name.isEmpty, !name.hasPrefix("-") else {
         return .end(nil)
       }
       return .goOn

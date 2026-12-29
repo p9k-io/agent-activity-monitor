@@ -56,6 +56,40 @@ struct ParameterTests {
   }
 
   @Test(arguments: [
+    [], ["-cp"], ["-classpath"], ["--class-path"], ["-p"], ["--module-path"], ["--source"],
+    ["-ea", "-cp", "lib", "--add-modules"], ["-jar"], ["-m"], ["--module"],
+  ])
+  func `an argument file can supply more than the operand being read`(options: [String]) {
+    let prefix = ["java"] + options + ["@args"]
+    check(prefix, label: "Java", recorded: "Java")
+    for tail in [
+      ["org.elasticsearch.launcher.CliToolLauncher"], ["-jar", "DynamoDBLocal.jar"],
+      ["org.gradle.process.internal.worker.GradleWorkerMain"],
+      ["--watch"], ["--type=renderer"], ["lsp-proxy"],
+    ] {
+      let process = ProcessRecord.make(1, path: "/bin/java", arguments: prefix + tail)
+      let result = ProgramCatalog.standard.program(of: process)
+      #expect(result.label == "Java")
+      #expect(result.recordedName == "Java")
+      #expect(ProcessClassifier.standard.kind(of: process) == .other)
+    }
+  }
+
+  @Test(arguments: [
+    (["java", "-cp", "lib", "org.example.Batch"], "Batch", "Java"),
+    (["java", "--class-path=@lib", "org.example.Batch"], "Batch", "Java"),
+    (["java", "org.gradle.process.internal.worker.GradleWorkerMain"], "Gradle · worker", "Gradle"),
+    (["java", "-jar", "ledger.jar"], "ledger.jar", "Java"),
+    (["java", "-m", "com.example.app/com.example.app.InvoiceJob"], "InvoiceJob", "Java"),
+    (["node", "--require", "@scope/lib", "job.js"], "job.js", "node"),
+  ])
+  func `a positional argument beginning with an at sign leaves the program intact`(
+    prefix: [String], label: String, recorded: String
+  ) {
+    check(prefix + ["@data"], label: label, recorded: recorded)
+  }
+
+  @Test(arguments: [
     (["tsx", "watch", "watch"], "watch"), (["deno", "run", "run"], "run"),
     (["uv", "run", "run"], "run"), (["npm", "run", "exec"], "npm run exec"),
     (["pnpm", "run", "run"], "pnpm run"), (["bun", "run", "x"], "bun run x"),

@@ -111,9 +111,14 @@ struct CommandShape {
       || !rule.argumentsRequireProgram.isDisjoint(with: programs)
       || hosts(rule.argumentsRequireProgram)
     guard allowed else { return false }
-    return trailing.contains { argument in
+    let matchesArgument = trailing.contains { argument in
       rule.arguments.contains(argument) || rule.argumentPrefixes.contains(where: argument.hasPrefix)
     }
+    // A switch after an argument file may belong to a program named inside the file.
+    guard matchesArgument, trailing.contains(where: { $0.hasPrefix("@") }) else {
+      return matchesArgument
+    }
+    return !reading.stoppedAtArgumentFile
   }
 
   /// Whether a name alone would make something one of a kind. It can be written as programs are,
