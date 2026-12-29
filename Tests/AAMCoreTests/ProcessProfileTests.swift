@@ -171,6 +171,73 @@ struct ProcessProfileTests {
 
   // MARK: What uses a virtual machine
 
+  @Test(arguments: [
+    ["--debug", "shell", "web"], ["shell", "--workdir=/work", "web"],
+    ["shell", "--", "web"], ["shell", "--workdir", "other", "--", "web"],
+    ["--log-level", "info", "shell", "--tty=false", "web"],
+    ["shell", "--shell", "/bin/sh", "web"], ["shell", "--debug", "web"],
+    ["--tty=false", "shell", "--preserve-env", "--workdir", "/work", "--", "web"],
+    ["--log-format=json", "shell", "--start", "web"],
+    ["-y", "shell", "--sync-exclude", "one", "--sync-exclude=two", "--", "web"],
+  ])
+  func `Lima options leave the shell client with the one matching machine`(words: [String]) {
+    let client = ProcessRecord.make(
+      300, parent: 100, path: "/opt/bin/limactl", arguments: ["limactl"] + words + ["make"])
+    var scene = Scene.session(.working, BelongingTests.machine, client)
+    scene.inducedLoad = [
+      ProposalOfMachineTests.load(200, "Lima", command: "LIMA_HOME='/work/a' limactl stop 'web'")
+    ]
+    #expect(scene.profile(of: 200)?.commands.map(\.belonging) == [BelongingTests.checkout])
+    scene.inducedLoad.append(
+      ProposalOfMachineTests.load(201, "Lima", command: "LIMA_HOME='/work/b' limactl stop 'web'"))
+    #expect(scene.profile(of: 200)?.commands == [])
+  }
+
+  @Test(arguments: [
+    ["shell", "--workdir", "web", "other"], ["shell", "--workdir", "web"],
+    ["--log-level", "shell", "web"], ["shell", "--unknown", "web"],
+    ["shell", "--shell=web", "other", "web"], ["shell", "--", "other", "web"],
+    ["shell", "--help", "web"], ["shell", "--workdir", "--", "other", "web"],
+    ["shell", "-h", "web"], ["--log-format", "shell", "web"],
+    ["shell", "other", "--preserve-env", "web"],
+  ])
+  func `a Lima option value or guest command never identifies a client`(words: [String]) {
+    let client = ProcessRecord.make(
+      300, parent: 100, path: "/opt/bin/limactl", arguments: ["limactl"] + words)
+    var scene = Scene.session(.working, BelongingTests.machine, client)
+    scene.inducedLoad = [ProposalOfMachineTests.load(200, "Lima", command: "limactl stop 'web'")]
+    #expect(scene.profile(of: 200)?.commands == [])
+  }
+
+  @Test(arguments: [
+    "--preserve-env", "--reconnect", "--start", "--debug", "--tty", "-y", "--yes",
+  ])
+  func `Lima switches leave the next word as the instance`(flag: String) {
+    for option in [flag, flag + "=false"] {
+      #expect(limaTargetsWeb(["shell", option, "web", "other"]))
+      #expect(!limaTargetsWeb(["shell", option, "other", "web"]))
+    }
+  }
+
+  @Test(arguments: [
+    "--allow-env", "--block-env", "--shell", "--sync", "--sync-exclude", "--workdir",
+    "--log-format", "--log-level",
+  ])
+  func `Lima consumes exactly one option value before the instance`(flag: String) {
+    #expect(limaTargetsWeb(["shell", flag, "other", "web"]))
+    #expect(limaTargetsWeb(["shell", flag + "=other", "web"]))
+    #expect(!limaTargetsWeb(["shell", flag, "web", "other"]))
+    #expect(!limaTargetsWeb(["shell", flag, "web"]))
+  }
+
+  private func limaTargetsWeb(_ words: [String]) -> Bool {
+    let client = ProcessRecord.make(
+      300, parent: 100, path: "/opt/bin/limactl", arguments: ["limactl"] + words)
+    var scene = Scene.session(.working, BelongingTests.machine, client)
+    scene.inducedLoad = [ProposalOfMachineTests.load(200, "Lima", command: "limactl stop 'web'")]
+    return scene.profile(of: 200)?.commands.map(\.belonging) == [BelongingTests.checkout]
+  }
+
   @Test func `only the Lima shell targeting this machine counts as a client`() throws {
     func client(_ pid: Int32, _ words: String...) -> ProcessRecord {
       .make(pid, parent: 100, path: "/opt/bin/limactl", arguments: ["limactl"] + words)

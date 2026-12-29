@@ -118,9 +118,8 @@ public struct ProcessProfiler {
 
   /// A shell names the machine, but its home is not known. Two matching homes rule it out.
   private func isShell(_ process: ProcessRecord, of load: InducedLoad) -> Bool {
-    let words = process.arguments.dropFirst()
     guard load.kind == .virtualMachine(tool: VirtualMachineTool.lima.name),
-      load.stopCommand != nil, words.first == "shell", let name = words.dropFirst().first
+      load.stopCommand != nil, let name = Self.limaShellInstance(in: process.arguments.dropFirst())
     else { return false }
     func matches(_ candidate: InducedLoad) -> Bool {
       guard candidate.kind == load.kind else { return false }
@@ -133,6 +132,35 @@ public struct ProcessProfiler {
       return stop == command || stop.hasSuffix(" " + command)
     }
     return matches(load) && !look.facts.inducedLoad.contains { $0.id != load.id && matches($0) }
+  }
+
+  /// Read only up to the instance. Everything after it can be a guest command, and an
+  /// unfamiliar option before it might take the very word that looks like an instance.
+  private static func limaShellInstance(in arguments: ArraySlice<String>) -> String? {
+    var words = arguments
+    var shell = false
+    while let word = words.popFirst() {
+      if word == "--" { return shell ? words.first : nil }
+      if !word.hasPrefix("-") {
+        if shell { return word }
+        guard word == "shell" else { return nil }
+        shell = true
+        continue
+      }
+      let flag = word.prefix { $0 != "=" }
+      switch flag {
+      case "--preserve-env", "--reconnect", "--start", "--debug", "--tty", "-y", "--yes":
+        if flag.endIndex != word.endIndex {
+          let value = word[flag.endIndex...].dropFirst().lowercased()
+          guard ["true", "false", "1", "0", "t", "f"].contains(value) else { return nil }
+        }
+      case "--allow-env", "--block-env", "--shell", "--sync", "--sync-exclude", "--workdir",
+        "--log-format", "--log-level":
+        if flag.endIndex == word.endIndex, words.popFirst() == nil { return nil }
+      default: return nil
+      }
+    }
+    return nil
   }
 
   /// Whether a command can have to do with the containers of a tool. `docker` and others speak to

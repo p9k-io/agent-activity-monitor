@@ -91,6 +91,42 @@ struct TopReportTests {
 
   // MARK: JSON
 
+  @Test(arguments: [["+o", "NO_SHIN_STDIN"], ["+xoNoStdin"], ["+s", "--shin-stdin"]])
+  func `reports shared with MCP keep shell parameters private`(options: [String]) throws {
+    let looks = [-0.1, 0, 2].map { seconds in
+      Snapshot(
+        takenAt: epoch.addingTimeInterval(seconds),
+        processes: [
+          .make(100, path: "/opt/bin/claude", startedAfter: -100),
+          .make(
+            200, parent: 100, path: "/bin/zsh", arguments: ["zsh"] + options + ["private.sh"],
+            cpu: seconds > 0 ? .seconds(1) : .zero, startedAfter: -90),
+        ])
+    }
+    func source() -> Monitor {
+      Monitor(
+        observer: Observer(source: ScriptedSource(looks), adapters: [ClaudeLike()]),
+        machine: ScriptedMachine([0, 2, 2].map { Self.counters(after: $0, Self.memory(held: 0)) }),
+        launchItems: ScriptedLaunchItems([LaunchState(readAt: epoch)]),
+        sockets: DeclaredSockets(SocketTable()), stillness: DeclaredStillness(keepAwake: []),
+        signatures: DeclaredSignatures(), machineRights: DeclaredMachineRights(), store: nil,
+        ownUser: 501)
+    }
+    let observation = source().look().observation
+    let processes = ProcessesReport(observation, includeUnattributed: true)
+    let mine = MineReport(
+      takenAt: epoch, group: try #require(observation.inventory.session(owning: 200)),
+      catalog: .learned(observation.snapshot.processes))
+    let why = try #require(WhyReport(pid: 200, in: source(), over: 0))
+    let top = try #require(TopReport(in: source(), by: .cpu, over: 0))
+    for text in try [
+      processes.text, jsonText(processes), mine.text(now: epoch), jsonText(mine), why.text,
+      jsonText(why), top.text(limit: 10), jsonText(top),
+    ] {
+      #expect(!text.contains("private.sh"))
+    }
+  }
+
   @Test func `the whole Mac, the groups and what nobody accounts for have their keys`() throws {
     let whole = try json(report(by: .cpu, Self.memory(held: 8 * Self.gigabyte, freed: 3000)))
 

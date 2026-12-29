@@ -41,6 +41,7 @@ extension CommandShape {
 
     /// Takes the script and everything before it off the arguments.
     mutating func script() -> Script? {
+      if said.first == "zsh", !isTitle { return zshScript() }
       while let word = arguments.popFirst() {
         if case .end(let script) = step(over: word) { return script }
       }
@@ -69,7 +70,6 @@ extension CommandShape {
     }
 
     private mutating func step(overOption word: String) -> Step {
-      if said.first == "zsh", readsStandardInput(word) { return .end(nil) }
       switch grammar.role(of: word) {
       case .alone: return .goOn
       case .value:
@@ -90,18 +90,47 @@ extension CommandShape {
       }
     }
 
-    /// zsh ignores case, underscores and hyphens in option names.
-    private func readsStandardInput(_ word: String) -> Bool {
-      let option: Substring
-      if word.hasPrefix("--") {
-        option = word.dropFirst(2)
-      } else if let o = word.firstIndex(of: "o") {
-        let value = word[word.index(after: o)...]
-        option = value.isEmpty ? (arguments.first ?? "")[...] : value
-      } else {
-        return false
+    /// Only the last setting counts. With standard input on, even a word that looks like a
+    /// script is a positional parameter. Never read past the end of options looking for `+s`.
+    private mutating func zshScript() -> Script? {
+      var stdin = false
+      while let word = arguments.first, grammar.isOption(word) {
+        arguments = arguments.dropFirst()
+        if word == "--emulate" {
+          guard let mode = arguments.popFirst(), ["sh", "ksh", "zsh", "csh"].contains(mode)
+          else { return nil }
+          continue
+        }
+        let enable = word.hasPrefix("-")
+        let body = word.dropFirst()
+        if body.isEmpty || body == "-" { break }
+        // Long options start with `--` or `+-`. An `o` in a short cluster takes the
+        // rest of that word as its name, or the next word if nothing follows it.
+        let long = body.first == "-"
+        let flags = long ? body.prefix(0) : body.prefix { $0 != "o" }
+        if flags.contains("c") || flags.contains("+") { return nil }
+        if flags.contains("s") { stdin = enable }
+        if flags.last == "-" { break }
+        if flags.contains("-") { return nil }
+        if flags.endIndex != body.endIndex {
+          var option = body[flags.endIndex...].dropFirst()
+          if option.isEmpty {
+            guard let value = arguments.popFirst(), !grammar.isOption(value) else { return nil }
+            option = value[...]
+          }
+          let name = option.lowercased().filter { $0 != "_" && $0 != "-" }
+          switch name {
+          case "shinstdin", "stdin": stdin = enable
+          case "noshinstdin", "nostdin": stdin = !enable
+          default:
+            if name.count < 2 || name.contains("stdin") { return nil }
+          }
+        }
+        if flags.contains("b") { break }
       }
-      return option.lowercased().filter { $0 != "_" && $0 != "-" } == "shinstdin"
+      guard !stdin, let file = arguments.popFirst(), !file.isEmpty, !grammar.isOption(file)
+      else { return nil }
+      return script(calledBy: file)
     }
 
     private mutating func step(overVerb word: String, before next: CommandGrammar.Expected) -> Step

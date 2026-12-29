@@ -16,7 +16,12 @@ struct CommandShapeTests {
 
   // MARK: Scripts
 
-  @Test(arguments: [["--shinstdin"], ["--SHIN_STDIN"], ["-o", "Shin_Stdin"], ["-oSHINSTDIN"]])
+  @Test(arguments: [
+    ["--shinstdin"], ["--SHIN_STDIN"], ["-o", "Shin_Stdin"], ["-oSHINSTDIN"],
+    ["+o", "NO_SHIN_STDIN"], ["+xoNo_ShinStdin"], ["+-no-shin-stdin"],
+    ["--stdin"], ["+o", "no_stdin"], ["+s", "-xs"], ["--no-stdin", "-xo", "stdin"],
+    ["-s", "--", "+s"], ["-s", "-b", "+s"], ["-s", "-x-", "+s"], ["-sc", "+s"],
+  ])
   func `zsh reading standard input keeps positional parameters private`(options: [String]) throws {
     let shell = ProcessRecord.make(
       200, path: "/bin/zsh", arguments: ["zsh", "-f"] + options + ["private.sh"])
@@ -26,6 +31,17 @@ struct CommandShapeTests {
     #expect(profile.program.recordedName == "zsh")
     let dialog = try #require(scene.proposal(ending: 200))
     #expect(!dialog.title.contains("private.sh"))
+  }
+
+  @Test(arguments: [
+    ["+o", "SHIN_STDIN"], ["+oShinStdin"], ["--no-shin-stdin"], ["+-shin-stdin"],
+    ["-s", "+s"], ["-xs", "+xo", "stdin"], ["-soNO_SHIN_STDIN"],
+    ["--stdin", "--no-stdin"], ["+o", "NO_STDIN", "-o", "no_shin_stdin", "--"],
+  ])
+  func `zsh names the script when the last setting turns off standard input`(options: [String]) {
+    let shell = program("/bin/zsh", ["zsh", "-f"] + options + ["batch.zsh", "private.sh"])
+    #expect(shell.name == "batch.zsh")
+    #expect(shell.recordedName == "zsh")
   }
 
   @Test func `the Kotlin preloader names the compiler only in the main class position`() {
