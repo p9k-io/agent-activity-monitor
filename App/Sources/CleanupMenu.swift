@@ -1,4 +1,5 @@
 import AAMCore
+import AAMPlatform
 import SwiftUI
 
 /// The button at the end of a row with everything a person can do about it. What is not possible is
@@ -48,19 +49,42 @@ struct CleanupMenu: View {
   }
 }
 
-/// Counts how often a person has opened a menu of the app.
-///
-/// SwiftUI keeps the items of a menu that was open once for as long as its row is there. If they went
-/// by every look, a few such menus would cost more than the look itself. So they go by this.
+/// Knows when a person opens a menu of the app, and when it has closed.
 @Observable
 final class MenuOpenings {
+  /// How often one was opened.
+  ///
+  /// SwiftUI keeps the items of a menu that was open once for as long as its row is there. If they
+  /// went by every look, a few such menus would cost more than the look itself. So they go by this.
   private(set) var count = 0
+  /// Whether what is on show has to stay as it is.
+  var holdsRows: Bool { menu.holds(at: .now) }
+  /// Called when it may change again.
+  @ObservationIgnored var whenOver: () -> Void = {}
+
+  @ObservationIgnored private var menu = OpenMenu()
 
   init() {
-    NotificationCenter.default.addObserver(
-      forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil
-    ) { [weak self] _ in
-      MainActor.assumeIsolated { self?.count += 1 }
+    observe(NSMenu.didBeginTrackingNotification) { menus in
+      menus.menu.opened(at: .now)
+      menus.count += 1
+    }
+    observe(NSMenu.didEndTrackingNotification) { menus in
+      menus.menu.closed(at: .now)
+      Task {
+        try? await Task.sleep(for: OpenMenu.settling)
+        // Another one can be open by now.
+        if !menus.holdsRows { menus.whenOver() }
+      }
+    }
+  }
+
+  private func observe(
+    _ name: Notification.Name, _ action: @escaping @MainActor (MenuOpenings) -> Void
+  ) {
+    NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) {
+      [weak self] _ in
+      MainActor.assumeIsolated { if let self { action(self) } }
     }
   }
 }

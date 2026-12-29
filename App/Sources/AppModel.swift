@@ -72,7 +72,7 @@ final class AppModel {
   let overview = OverviewModel()
   /// What a person has chosen in the section Processes.
   let processes: ProcessesModel
-  /// Tells the items of a menu when to go by the latest look.
+  /// Tells the items of a menu when to go by the latest look, and the rows when to stay.
   let menuOpenings = MenuOpenings()
   /// Looks for a newer version of the app. Left out of debug builds.
   let updater: Updater
@@ -85,6 +85,8 @@ final class AppModel {
   private var isWindowNew = false
   /// How many panels are open. Debug builds can have a second one.
   private var openPanels = 0
+  /// Whether the last look is not on show because a menu was open.
+  private var isHeldBack = false
   /// The look that goes on, or the last one there was.
   private var latest: Task<Sample, Never>?
   /// The settings on their way to the Sampler, or the last ones that were.
@@ -101,7 +103,7 @@ final class AppModel {
 
   init(of mac: WatchedMac) {
     self.mac = mac
-    processes = ProcessesModel(of: mac)
+    processes = ProcessesModel(of: mac, menus: menuOpenings)
     settings = AppSettings.load(from: mac.defaults)
     reminders = ReminderSchedule(in: mac.defaults)
     #if DEBUG
@@ -110,6 +112,9 @@ final class AppModel {
       updater = Updater(enabled: true)
     #endif
     finishWhenQuitting()
+    menuOpenings.whenOver = { [weak self] in
+      if self?.isHeldBack == true { self?.lookSoon() }
+    }
     // On its own, because no look should have to wait for the answer.
     Task { await checkNotifications() }
     checkNotificationsWhenActive()
@@ -340,11 +345,13 @@ final class AppModel {
       sample: sample, proposer: CleanupProposer(of: sample, requests: requests),
       thermalState: mac.thermalState())
     newest = look
-    if watchers.windowFollows {
+    // No row may change its place below an open menu. The next look follows when it has closed.
+    isHeldBack = menuOpenings.holdsRows
+    if watchers.windowFollows, !isHeldBack {
       shown = look
       if sample.isComplete { isWindowNew = false }
     }
-    if openPanels > 0 { inPanel = look }
+    if openPanels > 0, !isHeldBack { inPanel = look }
     let status = MenuBarStatus(machine: sample.machine, overload: sample.overload)
     if status != menuBarStatus { menuBarStatus = status }
     if sample.cleanup.pause != judgedPause { judgedPause = sample.cleanup.pause }

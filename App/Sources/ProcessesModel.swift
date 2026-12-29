@@ -48,6 +48,7 @@ final class ProcessesModel {
 
   /// The Mac they run on.
   private let mac: WatchedMac
+  private let menus: MenuOpenings
   private var look: Look?
   /// How often another section has sent a person here.
   private var visit = 0
@@ -55,7 +56,6 @@ final class ProcessesModel {
   @ObservationIgnored private var sought: ProcessRecord.Key?
   /// The process that is to come into view as soon as it has a line.
   @ObservationIgnored private var target: ProcessRecord.Key?
-  @ObservationIgnored private var isMenuOpen = false
   /// The look that waits until the rows may change.
   @ObservationIgnored private var waiting: Look?
   /// Lets them change again after a while.
@@ -69,7 +69,11 @@ final class ProcessesModel {
     InspectionRequest(process: selection, takenAt: look?.sample.takenAt)
   }
 
-  init(of mac: WatchedMac) { self.mac = mac }
+  /// - Parameter menus: Whether a menu is open. There are no other looks as long as one is.
+  init(of mac: WatchedMac, menus: MenuOpenings) {
+    self.mac = mac
+    self.menus = menus
+  }
 
   // MARK: Looks
 
@@ -77,7 +81,7 @@ final class ProcessesModel {
   /// line: another process would stand there all of a sudden.
   func follow(_ look: Look?) {
     guard let look else { return }
-    if isMenuOpen || release != nil {
+    if release != nil {
       waiting = look
     } else {
       take(look)
@@ -93,30 +97,14 @@ final class ProcessesModel {
       sought, among: look.sample.profiles, in: look.sample.observation.tree, ownUser: getuid())
   }
 
-  /// Call when a menu opens, whichever it is. What a person chooses in it is about what they saw
-  /// when they opened it.
-  func menuOpened() {
-    isMenuOpen = true
-    release?.cancel()
-  }
-
-  /// Call when it closes. What was chosen in it is carried out a moment later.
-  func menuClosed() {
-    isMenuOpen = false
-    hold(for: 0.3)
-  }
-
-  /// Call when a mouse button goes down, because a second click may follow and is about the same
-  /// line.
-  func clicked() { hold(for: NSEvent.doubleClickInterval) }
-
-  /// Leaves the rows as they are for a while, and for as long as a mouse button is down.
-  private func hold(for seconds: TimeInterval) {
-    guard !isMenuOpen else { return }
+  /// Call when a mouse button goes down. The rows stay as they are for a while, because a second
+  /// click may follow and is about the same line. They also stay for as long as the button is down,
+  /// and as long as the menu is open that it may have opened.
+  func clicked() {
     release?.cancel()
     release = Task {
-      try? await Task.sleep(for: .seconds(seconds))
-      while NSEvent.pressedMouseButtons != 0, !Task.isCancelled {
+      try? await Task.sleep(for: .seconds(NSEvent.doubleClickInterval))
+      while NSEvent.pressedMouseButtons != 0 || menus.holdsRows, !Task.isCancelled {
         try? await Task.sleep(for: .milliseconds(100))
       }
       guard !Task.isCancelled else { return }

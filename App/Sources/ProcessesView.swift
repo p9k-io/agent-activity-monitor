@@ -10,11 +10,6 @@ struct ProcessesView: View {
   /// again has kept its place in the list.
   @State private var hasAppeared = false
 
-  private static let menuOpens = NotificationCenter.default.publisher(
-    for: NSMenu.didBeginTrackingNotification)
-  private static let menuCloses = NotificationCenter.default.publisher(
-    for: NSMenu.didEndTrackingNotification)
-
   var body: some View {
     @Bindable var processes = model.processes
     VStack(spacing: 0) {
@@ -42,10 +37,7 @@ struct ProcessesView: View {
       if !hasAppeared { processes.appeared() }
       hasAppeared = true
     }
-    .onReceive(Self.menuOpens) { _ in processes.menuOpened() }
-    .onReceive(Self.menuCloses) { _ in processes.menuClosed() }
     .modifier(MouseWatch { processes.clicked() })
-    .onDisappear { processes.menuClosed() }
   }
 }
 
