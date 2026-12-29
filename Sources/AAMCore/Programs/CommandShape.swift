@@ -115,10 +115,15 @@ struct CommandShape {
       rule.arguments.contains(argument) || rule.argumentPrefixes.contains(where: argument.hasPrefix)
     }
     // A switch after an argument file may belong to a program named inside the file.
-    guard matchesArgument, trailing.contains(where: { $0.hasPrefix("@") }) else {
+    guard matchesArgument, trailing.contains(where: Self.hasArgumentFileMarker) else {
       return matchesArgument
     }
     return !reading.stoppedAtArgumentFile
+  }
+
+  /// Java reads the first byte even when the next mark joins the at sign in one character.
+  static func hasArgumentFileMarker(_ word: String) -> Bool {
+    word.utf8.first == UInt8(ascii: "@")
   }
 
   /// Whether a name alone would make something one of a kind. It can be written as programs are,

@@ -75,6 +75,26 @@ struct ParameterTests {
     }
   }
 
+  @Test(arguments: ["@args", "@\u{301}args", "@\u{FE0F}args"])
+  func `Java reads an argument file even when a mark joins the at sign`(file: String) {
+    for option in ["-cp", "-jar", "-m", "--module", "-d", "--describe-module"] {
+      let words = ["java", option, file, "HiddenValue.js", "--watch"]
+      let process = ProcessRecord.make(1, path: "/bin/java", arguments: words)
+      let result = ProgramCatalog.standard.program(of: process)
+      #expect(result.label == "Java")
+      #expect(result.recordedName == "Java")
+      #expect(ProcessClassifier.standard.kind(of: process) == .other)
+    }
+  }
+
+  @Test(arguments: ["lib", "lib@args", "@\u{301}args", "@\u{FE0F}args"])
+  func `an explicit Java class keeps its arguments`(argument: String) {
+    let words = ["java", "-cp", "lib@args", "org.example.Batch", argument, "--watch"]
+    let process = ProcessRecord.make(1, path: "/bin/java", arguments: words)
+    #expect(ProgramCatalog.standard.program(of: process).label == "Batch")
+    #expect(ProcessClassifier.standard.kind(of: process) == .devServer)
+  }
+
   @Test(arguments: [
     (["java", "-cp", "lib", "org.example.Batch"], "Batch", "Java"),
     (["java", "--class-path=@lib", "org.example.Batch"], "Batch", "Java"),

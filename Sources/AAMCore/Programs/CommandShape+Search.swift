@@ -50,7 +50,7 @@ extension CommandShape {
     /// Even in place of a single option value, an argument file can supply the program too.
     private mutating func nextWord() -> String? {
       guard let word = arguments.popFirst() else { return nil }
-      if grammar.readsArgumentFiles, word.hasPrefix("@") {
+      if grammar.readsArgumentFiles, CommandShape.hasArgumentFileMarker(word) {
         stoppedAtArgumentFile = true
         return nil
       }
@@ -104,7 +104,10 @@ extension CommandShape {
         return .end((name ?? nextWord()).flatMap(shape.file))
       case .module(let name):
         return .end((name ?? nextWord()).flatMap(CommandShape.module))
-      case .code: return .end(nil)
+      case .code:
+        // Java can take the name of the module to describe from an argument file.
+        if grammar.readsArgumentFiles, grammar.codeOptions.contains(word) { _ = nextWord() }
+        return .end(nil)
       case .unknown:
         // The next operand could be the value or the script. Its parameters cannot tell us
         // which. Only an immediate end of options leaves no operand in doubt.
