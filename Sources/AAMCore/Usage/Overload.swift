@@ -82,6 +82,14 @@ public struct OverloadDetector: Sendable {
 
   public init() {}
 
+  /// Between measurements a look can show the last overload only until the gap is too long.
+  package func current(at time: Date) -> Overload? {
+    guard let last = looks.last,
+      time.timeIntervalSince(last.load.takenAt) <= Self.longestGap.seconds
+    else { return nil }
+    return current
+  }
+
   /// While a new run is still finding its first overload, follow one already known to the
   /// previous run. A calm first measurement rules it out. After that the same minute of CPU
   /// and normal memory as in the running detector ends it, even if the cause has changed.

@@ -72,6 +72,8 @@ public actor Sampler {
   var slowdowns = SlowdownWatch()
   var history = HistoryRecorder()
   var programHistory = ProgramHistory()
+  /// Kept with the minute until the store accepts it, even if the next look has no counters.
+  var pendingObservation: SeenOverload?
   private var ticks = 0
   /// The look before.
   private(set) var last: Snapshot?

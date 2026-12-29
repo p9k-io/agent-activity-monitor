@@ -69,9 +69,24 @@ public struct LoadAlerts: Sendable {
   ///   returned later, and keeps no other one quiet. Nil when nobody knows yet: then nothing is
   ///   decided.
   public mutating func due(
-    _ overload: Overload?, now: Date, reading: MachineLoad? = nil, isOn: Bool? = true
+    _ overload: Overload?, now: Date, reading: MachineLoad?, isOn: Bool? = true
   ) -> Overload? {
+    // A missing measurement can time out a restart, but proves neither load nor calm.
+    guard reading != nil else {
+      if interrupted != nil { recognize(nil, now: now, reading: nil) }
+      return nil
+    }
     recognize(overload, now: now, reading: reading)
+    return decide(overload, now: now, isOn: isOn)
+  }
+
+  /// For callers that already know the outcome of a look. Here nil means an observed absence.
+  public mutating func due(_ overload: Overload?, now: Date, isOn: Bool? = true) -> Overload? {
+    recognize(overload, now: now, reading: nil)
+    return decide(overload, now: now, isOn: isOn)
+  }
+
+  private mutating func decide(_ overload: Overload?, now: Date, isOn: Bool?) -> Overload? {
     guard let isOn, let overload, overload.beganAt != overloads.known else { return nil }
     guard isOn else {
       overloads.known = overload.beganAt

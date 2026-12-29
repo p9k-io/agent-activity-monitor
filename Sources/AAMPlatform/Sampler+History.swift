@@ -22,31 +22,34 @@ extension Sampler {
       sample.machine, programs: programs, overload: sample.overload, at: snapshot.takenAt,
       awake: snapshot.awake)
 
-    let isUrgent =
-      sample.overload != nil || (sample.machine?.memory.pressure ?? .normal) != .normal
-    let isWaiting = programHistory.hasFinishedMinute && historyRefusals < Self.mostRefusals
+    let observed = sample.machine.flatMap { load in
+      sample.overload.map { SeenOverload(beganAt: $0.beganAt, seenAt: load.takenAt) }
+    }
+    let isUrgent = observed != nil || (sample.machine?.memory.pressure ?? .normal) != .normal
+    let isWaiting =
+      (programHistory.hasFinishedMinute || pendingObservation != nil)
+      && historyRefusals < Self.mostRefusals
     let isDue = historyIsDue.now(at: snapshot.awake, every: isWaiting ? .zero : nil)
     if isDue || isUrgent {
-      saveHistory(
-        ofSessions: isDue, includingRunningMinute: isUrgent,
-        overload: sample.overload.map { SeenOverload(beganAt: $0.beganAt, seenAt: sample.takenAt) })
+      if let observed { pendingObservation = observed }
+      saveHistory(ofSessions: isDue, includingRunningMinute: isUrgent || pendingObservation != nil)
     }
   }
 
   /// Writes the minutes that are over. What cannot be written is due again at the next look.
-  ///
-  /// - Parameter overload: The one that lasts.
-  func saveHistory(
-    ofSessions: Bool, includingRunningMinute: Bool, overload: SeenOverload? = nil
-  ) {
+  func saveHistory(ofSessions: Bool, includingRunningMinute: Bool) {
     // Taken out first: without a store it would otherwise pile up for as long as the app runs.
     let buckets = ofSessions ? history.drain() : []
     let minutes = programHistory.drain()
     // This one stays where it is and comes again, so it need not be put back.
     let running = includingRunningMinute ? programHistory.drain(includingRunning: true) : []
-    guard let store else { return }
+    guard let store else {
+      pendingObservation = nil
+      return
+    }
     do {
-      try store.record(buckets, load: minutes + running, overload: overload)
+      try store.record(buckets, load: minutes + running, overload: pendingObservation)
+      pendingObservation = nil
       historyRefusals = 0
     } catch {
       // Then nothing of it is there, and nothing counts twice when all of it is written again.

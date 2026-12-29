@@ -160,7 +160,8 @@ struct SampleBuilder {
     var sample = Sample(
       observation: reading, usage: usage, memory: look.memory, groups: groups,
       culprits: tracker.track(ranker.culprits(among: groups), at: now), findings: stale.findings,
-      facts: facts, catalog: catalog, machine: load, recent: recent, overload: overloads.current)
+      facts: facts, catalog: catalog, machine: load, recent: recent,
+      overload: overloads.current(at: load?.takenAt ?? now))
     if detail.contains(.profiles) {
       let profiler = profiler(of: sample)
       sample.profiles = profiler.profiles()
