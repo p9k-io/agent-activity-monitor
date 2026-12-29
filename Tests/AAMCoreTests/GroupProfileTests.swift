@@ -134,6 +134,17 @@ struct GroupProfileTests {
     #expect(try Self.profile(scene).owner == "Its Sessions have ended")
   }
 
+  /// The Session of one of them has ended. That of the other cannot be told and may go on.
+  @Test func `a group is no leftover while one of its processes may be none`() throws {
+    let scene = Scene.leftBehind(
+      .make(200, path: "/opt/bin/example", markers: Scene.markerOfGone),
+      .make(201, path: "/opt/bin/example", cwd: Scene.storefront, markers: ["ID": "unread"])
+    ).with { $0.unknownMarkers = ["ID": ["unread"]] }
+
+    #expect(scene.findings.flatMap(\.processes).map(\.pid) == [200])
+    #expect(try Self.profile(scene).text == "Project storefront · 2 processes")
+  }
+
   /// The first look has the groups and knows no more yet.
   @Test func `of a look that has asked for nothing the group itself is told`() {
     let session = SessionID(harness: .codex, value: "a")
@@ -167,8 +178,8 @@ struct GroupProfileTests {
   }
 
   static let tests = Scene.session(
-    .working, example(200, parent: 100, "vitest"), example(201, parent: 200, "vitest"),
-    example(202, parent: 100, "esbuild"))
+    .working, example(200, parent: 100, "vitest", megabytes: 900),
+    example(201, parent: 200, "vitest"), example(202, parent: 100, "esbuild"))
 
   @Test func `a group says how many processes it has, and which program is most of it`() throws {
     let scene = Self.busy(Self.tests, [100: 5, 200: 40, 201: 60, 202: 90])
@@ -188,10 +199,13 @@ struct GroupProfileTests {
     let browser = Self.busy(
       Scene(processes: [Scene.browser, ProposalOfGroupTests.helper]), [70: 50])
     let alone = Self.busy(Scene(processes: [Self.example()]), [200: 50])
+    let simulator = Self.busy(CleanupChoicesTests.simulator("X"), [200: 50])
 
     #expect(try Self.profile(harness, by: .cpu).fact == "4 processes")
     #expect(try Self.profile(browser, of: 70, by: .cpu).fact == "2 processes")
     #expect(try Self.profile(alone, by: .cpu).fact == "1 process")
+    // Its name is not there. But a single process is all of it anyway.
+    #expect(try Self.profile(simulator, by: .cpu).text == "Part of Simulator · 1 process")
   }
 
   @Test func `work without a break is told from an hour on, when it is most of the load`() throws {
@@ -207,7 +221,10 @@ struct GroupProfileTests {
     #expect(try fact(hours: 1) == "working without a break for 1h 0m")
     #expect(try fact(hours: 0.9) == "4 processes, most of it vitest")
     #expect(try fact(hours: 5, [100: 5, 200: 40, 202: 90]) == "4 processes, most of it esbuild")
-    #expect(try fact(hours: 5, by: .memory) == "4 processes")
+    // The one that works without a break is the heaviest here, and less than half of it.
+    #expect(
+      try fact(hours: 5, [100: 5, 200: 40, 201: 30, 202: 30]) == "4 processes, most of it vitest")
+    #expect(try fact(hours: 5, by: .memory) == "4 processes, most of it vitest")
   }
 
   @Test func `memory that has grown is told with both sizes and since when`() {
@@ -251,14 +268,27 @@ struct GroupProfileTests {
     #expect(profile.text == "Idle for 3h 2m · the next build starts it again")
   }
 
-  /// The Session that has left it behind is all that is known of the Project.
+  /// A dev server in the folder of a Project. That it is one is known from a Session that has worked
+  /// there.
+  static func server(_ pid: Int32 = 200) -> ProcessRecord {
+    .make(
+      pid, path: "/opt/bin/node", arguments: ["node", "node_modules/.bin/vite"],
+      cwd: Scene.storefront)
+  }
+
   @Test func `a server that rests says for how long`() throws {
-    let scene = Scene.leftBehind(
-      .make(
-        200, path: "/opt/bin/node", arguments: ["node", "node_modules/.bin/vite"],
-        cwd: Scene.storefront))
+    let scene = Scene.leftBehind(Self.server())
 
     #expect(try Self.profile(scene).text == "Project storefront · no work for 3h 2m")
+  }
+
+  @Test func `a group does not rest while one of its processes works`() throws {
+    let scene = Scene.leftBehind(Self.server(200), Self.server(201)).with {
+      $0.idle[201] = .busy(since: Scene.ago(minutes: 5))
+    }
+
+    #expect(scene.findings.flatMap(\.processes).map(\.pid) == [200])
+    #expect(try Self.profile(scene).text == "Project storefront · 2 processes")
   }
 
   @Test func `a program of macOS that works says when that is normal`() throws {
@@ -283,7 +313,9 @@ struct GroupProfileTests {
   }
 
   @Test func `a virtual machine says which commands use it, at most two of them`() throws {
-    let scene = ProcessProfileTests.commands(using: "Docker Desktop")
+    // That it works without a break says less than who makes it work.
+    let scene = Self.busy(ProcessProfileTests.commands(using: "Docker Desktop"), [200: 90])
+      .with { $0.idle[200] = .busy(since: Scene.ago(hours: 3)) }
     let two = scene.with { $0.processes.removeAll { [310, 320].contains($0.pid) } }
 
     #expect(

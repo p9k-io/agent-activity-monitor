@@ -12,7 +12,9 @@ struct OverviewWordingTests {
   // MARK: Tiles
 
   @Test func `each tile has how much is used and what that is of`() {
-    let load = Words.load(used: 48 * Self.gigabyte, read: 20e6, written: 164e6)
+    // What programs hold is more than what is used, and no tile is about that.
+    let load = Words.load(
+      used: 48 * Self.gigabyte, held: 60 * Self.gigabyte, read: 20e6, written: 164e6)
     func text(_ resource: Resource) -> [String] {
       [
         load.valueText(of: resource, locale: Self.english),
@@ -27,7 +29,8 @@ struct OverviewWordingTests {
 
   /// A bar tells how much of all there is of it. Of the disk nobody knows that.
   @Test func `how full the Mac is`() {
-    let load = Words.load(cpu: 25, used: 32 * Self.gigabyte, read: 20e6)
+    let load = Words.load(
+      cpu: 25, used: 32 * Self.gigabyte, held: 64 * Self.gigabyte, read: 20e6)
 
     #expect(load.fullness(of: .cpu) == 0.25)
     #expect(load.fullness(of: .memory) == 0.25)

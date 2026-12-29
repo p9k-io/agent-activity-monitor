@@ -96,7 +96,7 @@ public struct LoadList: Sendable, Equatable {
   /// How large a part of the Mac an amount is, from 0 to 1. Of the disk nobody knows how much it
   /// can take, so there it is a part of what moves.
   public func share(of amount: Double) -> Double {
-    whole > 0 ? min(1, max(0, amount / whole)) : 0
+    whole > 0 ? amount / whole : 0
   }
 
   /// What a row shows of how much a group or a process takes.

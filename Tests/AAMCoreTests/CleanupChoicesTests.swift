@@ -72,6 +72,28 @@ struct CleanupChoicesTests {
     #expect(colima.end == Choice("End…"))
   }
 
+  /// Some applications run theirs as root. Nobody but the application can do anything with it.
+  @Test func `the machine is there to see as well when it belongs to another user`() throws {
+    let scene = ProposalOfMachineTests.docker.with {
+      $0.processes = $0.processes.map { $0.pid == 200 ? $0.with(user: 0) : $0 }
+    }
+
+    let choices = try Self.choices(scene)
+
+    #expect(choices.shown?.pid == 200)
+  }
+
+  /// The application is asked to quit, and the program that has started it gets a signal.
+  @Test func `a program does not quit because it has started an application`() {
+    let scene = Scene(processes: [Self.example(), Scene.browser.with(parent: 200)])
+
+    let choices = look(scene).choices(
+      for: .process(Self.example().key, withWhatItStarted: true))
+
+    #expect(scene.proposal(ending: 200)?.applications == [Scene.browser.key])
+    #expect(choices.end == Choice("End…"))
+  }
+
   static func simulator(_ device: String?) -> Scene {
     Scene(processes: [VerdictRulesTests.simulator]).with {
       $0.inducedLoad = [
@@ -114,9 +136,13 @@ struct CleanupChoicesTests {
   @Test func `there is nothing to see of what has ended`() {
     let gone = Self.example(200)
     let proposer = look(Scene(processes: [Self.example(201)]))
+    // macOS gives a number to somebody else when nobody has it any more.
+    let successor = ProcessRecord.make(200, path: "/opt/bin/other", startedAfter: 60)
 
-    #expect(proposer.choices(for: .process(gone.key, withWhatItStarted: true)).shown == nil)
-    #expect(proposer.choices(for: .group("none")).shown == nil)
+    for proposer in [proposer, look(Scene(processes: [successor]))] {
+      #expect(proposer.choices(for: .process(gone.key, withWhatItStarted: true)).shown == nil)
+      #expect(proposer.choices(for: .group("none")).shown == nil)
+    }
   }
 
   @Test func `one of them that is slowed down can get its speed back from here`() throws {
@@ -220,6 +246,19 @@ struct CleanupChoicesTests {
     #expect(choices.end == Choice("End…", obstacle: reason))
     #expect(!choices.isSeveralThings)
     #expect(choices.shown?.pid == 200)
+  }
+
+  @Test func `nobody has to choose among things that have ended`() throws {
+    let look = Scene(processes: [
+      .make(300, path: "/opt/bin/other"), Self.example(200, parent: 300, zombie: true),
+      Self.example(201, parent: 300, zombie: true),
+    ]).look
+    let group = try #require(look.groups.first { $0.processes.contains { $0.pid == 200 } })
+
+    let choices = look.proposer.choices(for: .group(group.id))
+
+    #expect(choices.end == Choice("End…", obstacle: "It has ended already."))
+    #expect(!choices.isSeveralThings)
   }
 
   // MARK: One process
