@@ -66,9 +66,11 @@ extension CommandShape {
         for: self, in: reading.arguments, ofTitle: start.isTitle, by: grammar, of: family)
       let script = search.script()
       reading.arguments = search.arguments
-      guard let script else { break }
+      guard var script else { break }
       let next = script.keys.lazy.map(CommandGrammar.family).first { CommandGrammar.of($0) != nil }
-      guard let next else {
+      guard let next, search.runsCommand else {
+        // A file named `node` is neither another interpreter nor its catalogue entry.
+        if next != nil { script.keys = [] }
         let isKnownByTask = !grammar.taskScripts.isDisjoint(with: script.keys)
         reading.script =
           isKnownByTask ? Self.script(script.name, for: reading.arguments.first) : script
@@ -78,6 +80,40 @@ extension CommandShape {
     }
     reading.options = start.arguments.prefix(upTo: reading.arguments.startIndex)
     return reading
+  }
+
+  /// Node runs these installed entry points on behalf of a package manager or TypeScript.
+  /// The same name in a project's scripts tells us nothing about its arguments.
+  static func isNodeWrapper(_ path: String) -> Bool {
+    guard
+      path.containsBytes(of: "bin/") || path.containsBytes(of: "dist/")
+        || path.containsBytes(of: ".yarn/releases/") || path.containsBytes(of: "libexec/")
+    else { return false }
+    let parts = path.split(separator: "/")
+    guard let file = parts.last else { return false }
+    let folder = parts.dropLast().last
+    let installed =
+      path.hasPrefix("/opt/") || path.hasPrefix("/usr/")
+      || parts.contains(".nvm") || parts.contains(".volta") || parts.contains(".asdf")
+    if installed && (folder == "bin" || folder == "libexec")
+      || folder == ".bin" && parts.dropLast(2).last == "node_modules"
+    {
+      if ["npm", "npx", "pnpm", "pnpx", "yarn", "yarnpkg", "tsx", "ts-node"].contains(file) {
+        return true
+      }
+    }
+    if folder == "releases", parts.dropLast(2).last == ".yarn", file.hasPrefix("yarn-") {
+      return file.hasSuffix(".cjs") || file.hasSuffix(".js")
+    }
+    if folder == "bin", file == "yarn.js", parts.contains("Cellar") { return true }
+    guard let index = parts.lastIndex(of: "node_modules") else { return false }
+    switch parts[(index + 1)...].joined(separator: "/") {
+    case "npm/bin/npm-cli.js", "npm/bin/npx-cli.js", "pnpm/bin/pnpm.cjs", "pnpm/bin/pnpx.cjs",
+      "yarn/bin/yarn.js", "tsx/dist/cli.mjs", "ts-node/dist/bin.js", "corepack/dist/npm.js",
+      "corepack/dist/pnpm.js", "corepack/dist/yarn.js":
+      return true
+    default: return false
+    }
   }
 
   /// `mix phx.server`. The task may come with any package, so where the script lies says nothing.

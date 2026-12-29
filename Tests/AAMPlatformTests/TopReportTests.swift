@@ -91,7 +91,10 @@ struct TopReportTests {
 
   // MARK: JSON
 
-  @Test(arguments: [["+o", "NO_SHIN_STDIN"], ["+xoNoStdin"], ["+s", "--shin-stdin"]])
+  @Test(arguments: [
+    ["+o", "NO_SHIN_STDIN"], ["+xoNoStdin"], ["+s", "--shin-stdin"],
+    ["--", "node"], ["--", "-node"], ["-s", "+s", "-b", "python3"], ["-x-", "+npx"],
+  ])
   func `reports shared with MCP keep shell parameters private`(options: [String]) throws {
     let looks = [-0.1, 0, 2].map { seconds in
       Snapshot(

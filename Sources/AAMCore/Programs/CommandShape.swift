@@ -48,9 +48,23 @@ struct CommandShape {
       guard let index = scriptIndex(after: head) else { break }
       let script = trailing[index]
       texts.append(Self.tellingPart(of: script).lowercased())
+      let outer = head
       head = Self.program(script)
       programs.insert(head)
-      trailing = trailing[(index + 1)...]
+      let words = trailing
+      trailing = words[(index + 1)...]
+      guard Self.interpreters.contains(head) || Self.runners.contains(head) else { break }
+      if outer == "node" {
+        guard Self.isNodeWrapper(script) else { break }
+        continue
+      }
+      guard Self.runners.contains(outer) || outer == "bun",
+        let grammar = CommandGrammar.of(outer)
+      else { break }
+      // Only a runner can introduce a further program. Its options may instead name a module.
+      var search = Search(for: self, in: words, ofTitle: false, by: grammar, of: outer)
+      guard search.script() != nil, search.runsCommand, search.arguments.startIndex == index + 1
+      else { break }
     }
     // npm writes what it was asked to run over its own command line.
     if start()?.isTitle == true, let keys = reading.script?.keys {
@@ -61,6 +75,13 @@ struct CommandShape {
 
   /// Where the script or program name sits among the remaining arguments.
   private func scriptIndex(after head: String) -> Int? {
+    // After zsh has ended its options, even a word beginning with a dash can be the file.
+    if head == "zsh", let first = trailing.first, let grammar = CommandGrammar.of(head),
+      grammar.isOption(first)
+    {
+      var search = Search(for: self, in: trailing, ofTitle: false, by: grammar, of: head)
+      if search.script() != nil { return search.arguments.startIndex - 1 }
+    }
     if head.hasPrefix("python"), let module = trailing.firstIndex(of: "-m"),
       trailing.indices.contains(module + 1)
     {

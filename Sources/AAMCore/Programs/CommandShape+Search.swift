@@ -6,6 +6,8 @@ extension CommandShape {
   struct Search {
     /// What is left to read.
     private(set) var arguments: ArraySlice<String>
+    /// Only a command takes another command line. A module or class can have the same name.
+    private(set) var runsCommand = false
 
     private let shape: CommandShape
     private let grammar: CommandGrammar
@@ -59,7 +61,9 @@ extension CommandShape {
         // Nobody can tell where its value ends in a title.
         return isTitle ? .end(nil) : step(overOption: word)
       }
-      if let next = grammar.verbs[word] { return step(overVerb: word, before: next) }
+      if !(said.first == "uv" && expected == .file), let next = grammar.verbs[word] {
+        return step(overVerb: word, before: next)
+      }
       if grammar.readsArgumentFiles, word.hasPrefix("@") {
         // The program may be named in there.
         (isInDoubt, hasPassed) = (true, true)
@@ -70,6 +74,10 @@ extension CommandShape {
     }
 
     private mutating func step(overOption word: String) -> Step {
+      if said.first == "uv", word == "--script" {
+        expected = .file
+        return .goOn
+      }
       switch grammar.role(of: word) {
       case .alone: return .goOn
       case .value:
@@ -176,8 +184,15 @@ extension CommandShape {
           return CommandShape.package(at: word.dropFirst(scheme.count))
         }
         let isCommandLine = grammar.passesWordsToShell && word.contains(where: \.isWhitespace)
+        runsCommand = expected == .package && !grammar.namesProgramsOfPackages
         if !isCommandLine, CommandShape.looksLikeFile(word) {
-          return path(from: word).flatMap(shape.file)
+          guard let file = path(from: word) else { return nil }
+          if said.first == "node" {
+            runsCommand = CommandShape.isNodeWrapper(file)
+          } else if runsCommand && CommandShape.endsLikeScript(file) {
+            runsCommand = false
+          }
+          return shape.file(file)
         }
       }
       switch expected {

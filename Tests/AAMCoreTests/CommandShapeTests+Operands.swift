@@ -1,0 +1,76 @@
+import AAMCore
+import Testing
+
+extension CommandShapeTests {
+  @Test(arguments: ["node", "-node", "+node", "npx", "-npx"])
+  func `a private argument cannot turn a shell script into an MCP server`(file: String) {
+    let result = program("/bin/zsh", ["zsh", "--", file, "private-mcp"])
+    #expect(result.label == file)
+    #expect(result.recordedName == "zsh")
+  }
+
+  @Test(arguments: ["--", "-b", "-x-"], ["", "-", "+"])
+  func `a script can have the name of any interpreter or package runner`(
+    end: String, sign: String
+  ) {
+    for name in [
+      "node", "nodejs", "bun", "deno", "tsx", "ts-node", "python3.14", "Python", "ruby",
+      "perl", "php", "sh", "bash", "zsh", "dash", "ksh", "fish", "java", "dotnet", "lua",
+      "luajit", "R", "Rscript", "julia", "pwsh", "dart", "elixir", "iex", "osascript", "npm",
+      "npx", "pnpx", "pnpm", "yarn", "bunx", "uv", "uvx", "npm-cli", "yarnpkg",
+    ] {
+      let file = sign + name
+      let words = ["zsh", "-s", "+s", end, file, "Private", "Later.js"]
+      let result = program("/bin/zsh", words)
+      #expect(result.label == file)
+      #expect(result.recordedName == "zsh")
+    }
+  }
+
+  @Test(arguments: [
+    (["bash", "/opt/bin/pnpm"], "pnpm", "bash"),
+    (["sh", "./python3"], "python3", "sh"),
+    (["python3", "-m", "node"], "node", "Python"),
+    (["python3", "npm"], "npm", "Python"),
+    (["ruby", "zsh"], "zsh", "ruby"),
+    (["php", "-f", "python"], "python", "PHP"),
+    (["java", "-jar", "node.jar"], "node.jar", "Java"),
+    (["java", "example.Python"], "Python", "Java"),
+    (["node", "node"], "node", "node"),
+    (["node", "tsx"], "tsx", "node"),
+    (["node", "./pnpm"], "pnpm", "node"),
+    (["node", "/work/scripts/npm"], "npm", "node"),
+    (["node", "./bin/pnpm"], "pnpm", "node"),
+    (["node", "/work/node_modules/tsx/dist/helper.js"], "helper.js", "node"),
+    (["node", "/work/node_modules/python/index.js"], "python/index.js", "node"),
+    (["uv", "run", "-m", "python"], "python", "uv"),
+    (["uv", "run", "--script", "python"], "python", "uv"),
+    (["uv", "run", "--script", "run"], "run", "uv"),
+    (["uv", "run", "python3", "node"], "node", "Python"),
+    (["pnpm", "exec", "tsx", "python"], "python", "tsx"),
+    (["bun", "run", "./python"], "python", "bun"),
+    (["dart", "run", "node"], "node", "Dart"),
+  ])
+  func `arguments after a file, class or module stay private`(
+    prefix: [String], label: String, recorded: String
+  ) {
+    let result = program("/opt/bin/" + prefix[0], prefix + ["Private", "Later.js"])
+    #expect(result.label == label)
+    #expect(result.recordedName == recorded)
+  }
+
+  @Test(arguments: [
+    (["node", "/opt/bin/npx", "tsx", "build.ts"], "build.ts", "tsx"),
+    (["node", "/work/node_modules/ts-node/dist/bin.js", "build.ts"], "build.ts", "ts-node"),
+    (["node", "/work/node_modules/pnpm/bin/pnpm.cjs", "run", "dev"], "pnpm dev", "pnpm"),
+    (["bun", "x", "tsx", "build.ts"], "build.ts", "tsx"),
+    (["uv", "run", "/opt/bin/python3", "build.py"], "build.py", "Python"),
+  ])
+  func `a runner can hand a command to another interpreter`(
+    words: [String], label: String, recorded: String
+  ) {
+    let result = program("/opt/bin/" + words[0], words + ["Private"])
+    #expect(result.label == label)
+    #expect(result.recordedName == recorded)
+  }
+}
