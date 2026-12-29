@@ -77,34 +77,79 @@ extension Reach {
   }
 }
 
+extension TakenPort {
+  /// The name of whom its holder belongs to.
+  public var belongsToText: String { holder?.belonging.label ?? "–" }
+
+  public var clientsText: String { clients.map(String.init) ?? "–" }
+
+  /// How long its holder has done nothing.
+  public func idleText(now: Date) -> String { holder?.idle.shortText(now: now) ?? "–" }
+}
+
 extension PortList {
   /// How many ports are taken: "42 ports taken, 9 can be reached from the network." Without those
   /// of other users it does not claim to be about all of them.
-  public var headline: String {
+  public var headline: String { [takenText, reachText].compactMap(\.self).joined(separator: " ") }
+
+  /// The first half of the headline, and all of it when no port is taken.
+  public var takenText: String {
     let ports = Set(taken.map(\.port)).count
     guard ports > 0 else {
       return isComplete ? "No port is taken." : "No process of yours holds a port."
     }
-    let open = Set(taken.lazy.filter { $0.reach == .network }.map(\.port)).count
     return "\(ports) \(ports == 1 ? "port" : "ports") taken"
-      + "\(isComplete ? "" : " by processes of yours"), "
-      + "\(open == 0 ? "none" : String(open)) can be reached from the network."
+      + "\(isComplete ? "" : " by processes of yours"),"
+  }
+
+  /// The second half: how many of them others can reach. Nil when no port is taken.
+  public var reachText: String? {
+    guard !taken.isEmpty else { return nil }
+    return "\(isReachable ? String(reachable) : "none") can be reached from the network."
+  }
+
+  /// Whether the second half is something a person should notice.
+  public var isReachable: Bool { reachable > 0 }
+
+  private var reachable: Int {
+    Set(taken.lazy.filter { $0.reach == .network }.map(\.port)).count
   }
 
   /// What a person has to know about what the list leaves out. Nil when that is nothing.
   public var gap: String? {
-    isComplete ? nil : "The ports of other users could not be read."
+    switch foreign {
+    case .read: nil
+    case .reading: "The ports of other users are being read."
+    case .unread: "The ports of other users could not be read."
+    }
+  }
+
+  /// The same for whoever goes on watching: they also want to know when that is to change.
+  public var foreignText: String {
+    switch foreign {
+    case .read: "Ports of other users are read every 30 seconds."
+    case .reading: "The ports of other users are being read."
+    case .unread: "The ports of other users could not be read. The next try is in 30 seconds."
+    }
   }
 }
 
 extension PortList.State {
   /// What there is to say about a port that has no holder to show. Nil for one that has.
   public func text(for port: UInt16) -> String? {
+    answer(for: port).map { [$0.text, $0.more].compactMap(\.self).joined(separator: " ") }
+  }
+
+  /// The same as an answer, and what has to be added to it.
+  func answer(for port: UInt16) -> (text: String, more: String?)? {
     switch self {
     case .taken: nil
-    case .free: "Port \(port) is free."
+    case .free: ("Port \(port) is free.", nil)
     case .unknown:
-      "No process of yours holds port \(port). Whether another user does cannot be told right now."
+      (
+        "No process of yours holds port \(port).",
+        "Whether another user does cannot be told right now."
+      )
     }
   }
 }

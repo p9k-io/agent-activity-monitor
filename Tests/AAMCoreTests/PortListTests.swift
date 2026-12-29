@@ -127,6 +127,76 @@ struct PortListTests {
     #expect(list.gap == "The ports of other users could not be read.")
   }
 
+  /// The app gives the second half a colour of its own as soon as a person should notice it.
+  @Test func `the headline is told in two halves`() {
+    func list(_ reaches: Reach...) -> PortList {
+      let own = reaches.enumerated().map { place, reach in
+        Listener(pid: 200, port: UInt16(3000 + place), reach: reach)
+      }
+      return PortList(
+        facts: MachineFacts(sockets: SocketTable(listeners: own), foreign: []), profiles: [])
+    }
+    let open = list(.network, .thisMac, .network)
+    let closed = list(.thisMac)
+    let empty = list()
+
+    #expect(open.takenText == "3 ports taken,")
+    #expect(open.reachText == "2 can be reached from the network.")
+    #expect(open.isReachable)
+    #expect(closed.takenText == "1 port taken,")
+    #expect(closed.reachText == "none can be reached from the network.")
+    #expect(!closed.isReachable)
+    #expect(empty.takenText == "No port is taken.")
+    #expect(empty.reachText == nil)
+    #expect(!empty.isReachable)
+  }
+
+  // MARK: What is known about the ports of other users
+
+  static func list(of facts: MachineFacts, wasAsked: Bool = true) -> PortList {
+    PortList(facts: facts, profiles: [], wasAsked: wasAsked)
+  }
+
+  /// They take a moment to read, so at first they are missing without anything having failed.
+  @Test func `ports of others that are still being read are missing, and nothing has failed`() {
+    let list = Self.list(of: MachineFacts(sockets: SocketTable(), isReadingForeign: true))
+
+    #expect(list.foreign == .reading)
+    #expect(!list.isComplete)
+    #expect(list.state(of: 3000) == .unknown)
+    #expect(list.headline == "No process of yours holds a port.")
+    #expect(list.gap == "The ports of other users are being read.")
+  }
+
+  /// The look that is on show when somebody comes to see the ports was taken for something else.
+  @Test func `a look that was not asked about the ports of others knows of no failure`() {
+    let facts = MachineFacts(sockets: SocketTable())
+
+    #expect(Self.list(of: facts, wasAsked: false).foreign == .reading)
+    #expect(Self.list(of: facts).foreign == .unread)
+  }
+
+  @Test func `what was read before is known, whoever asked for it`() {
+    let facts = MachineFacts(sockets: SocketTable(), foreign: [])
+
+    #expect(Self.list(of: facts, wasAsked: false).foreign == .read)
+    #expect(Self.list(of: facts).isComplete)
+  }
+
+  @Test func `whoever watches is told when the ports of others are read again`() {
+    func text(_ facts: MachineFacts) -> String { Self.list(of: facts).foreignText }
+
+    #expect(
+      text(MachineFacts(sockets: SocketTable(), isReadingForeign: true))
+        == "The ports of other users are being read.")
+    #expect(
+      text(MachineFacts(sockets: SocketTable(), foreign: []))
+        == "Ports of other users are read every 30 seconds.")
+    #expect(
+      text(MachineFacts(sockets: SocketTable()))
+        == "The ports of other users could not be read. The next try is in 30 seconds.")
+  }
+
   @Test func `whoever asks about one port is told that nobody knows, and not that it is free`() {
     #expect(PortList.State.free.text(for: 3000) == "Port 3000 is free.")
     #expect(

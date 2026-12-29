@@ -24,15 +24,27 @@ public struct PortList: Sendable, Equatable {
     case unknown
   }
 
+  /// What a look knows about the ports of other users. They are read beside the looks.
+  public enum Foreign: Sendable, Equatable {
+    case read
+    /// The answer is still to come.
+    case reading
+    /// There was no answer.
+    case unread
+  }
+
   /// From the lowest port.
   public let taken: [TakenPort]
+  public let foreign: Foreign
   /// Whether the processes of every user were asked. Otherwise a port that is missing may be taken.
   public let isComplete: Bool
 
   /// - Parameters:
   ///   - facts: What a look found out about sockets and about the ports of others.
   ///   - profiles: What it found out about the processes.
-  public init(facts: MachineFacts, profiles: [ProcessProfile]) {
+  ///   - wasAsked: Whether the look was to find out about the ports of others. One that was not
+  ///     says nothing about them, and nothing has failed.
+  public init(facts: MachineFacts, profiles: [ProcessProfile], wasAsked: Bool = true) {
     let holders = Dictionary(
       profiles.map { ($0.process.pid, $0) }, uniquingKeysWith: { first, _ in first })
     func port(
@@ -54,7 +66,15 @@ public struct PortList: Sendable, Equatable {
     }
     .map { port($0.port, $0.reach, of: $0.pid, called: $0.name, clients: nil) }
     taken = (own + others).sorted { ($0.port, $0.pid) < ($1.port, $1.pid) }
-    isComplete = facts.sockets != nil && facts.foreign != nil
+    foreign =
+      if facts.foreign != nil {
+        .read
+      } else if facts.isReadingForeign || !wasAsked {
+        .reading
+      } else {
+        .unread
+      }
+    isComplete = facts.sockets != nil && foreign == .read
   }
 
   public func state(of port: UInt16) -> State {

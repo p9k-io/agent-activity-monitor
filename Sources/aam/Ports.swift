@@ -104,12 +104,11 @@ struct PortsReport: Encodable {
 
   private static func table(_ ports: [TakenPort], now: Date) -> String {
     columns(
-      ["PORT", "PROGRAM", "BELONGS TO", "REACH", "CONNECTED", "IDLE", "PID"],
+      PortOrder.Column.allCases.map { $0.title.uppercased() },
       ports.map { port in
         [
-          String(port.port), port.program, port.holder?.belonging.label ?? "–", port.reach.label,
-          port.clients.map(String.init) ?? "–", port.holder?.idle.shortText(now: now) ?? "–",
-          String(port.pid),
+          String(port.port), port.program, port.belongsToText, port.reach.label, port.clientsText,
+          port.idleText(now: now), String(port.pid),
         ]
       })
   }
