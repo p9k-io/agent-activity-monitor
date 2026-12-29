@@ -126,13 +126,17 @@ struct OddityListTests {
     let list = Self.list(
       Self.oddity(.unsigned, id: "1", of: process),
       Self.oddity(.newItem, id: "2", item: Items.item()),
-      Self.oddity(.failing, id: "3", item: Items.item()),
+      Self.oddity(.oddPlace, id: "3", item: Items.item()),
+      Self.oddity(.failing, id: "4", item: Items.item()),
       running: [process])
 
     #expect(
       (list.worthLooking + list.failing).map(\.fineHelp) == [
         "It is not listed again until the program changes. Nothing takes this back.",
         "It is not listed again until the background item changes. Nothing takes this back.",
+        // It is about the file in that place as well.
+        "It is not listed again until the background item or what it runs changes. "
+          + "Nothing takes this back.",
         "It is not listed again until the background item changes, however its next runs end. "
           + "Nothing takes this back.",
       ])

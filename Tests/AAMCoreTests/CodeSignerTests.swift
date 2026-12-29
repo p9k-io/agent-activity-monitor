@@ -34,6 +34,44 @@ struct CodeSignerTests {
       signer("Apple Mac OS Application Signing", identifier: "com.apple.example") == .apple)
   }
 
+  /// Such as `container`, which Apple gives away on GitHub.
+  @Test(arguments: [
+    "Developer ID Application: Apple Inc. - Containerization (UPBK2H6LZM)",
+    "Developer ID Application: Apple Inc. (ABCDE12345)", "Developer ID Application: Apple Inc.",
+  ])
+  func `what Apple signs like any other developer is from Apple as well`(certificate: String) {
+    #expect(signer(certificate) == .apple)
+    #expect(signer(certificate, identifier: nil) == .apple)
+  }
+
+  /// Apple checks only who a Developer ID is made out to. The name on any other certificate is what
+  /// a person calls themselves.
+  @Test(arguments: [
+    ("Apple Development: Apple Inc. (PQRST67890)", "Apple Inc."),
+    ("Mac Developer: Apple Inc. - Containerization (PQRST67890)", "Apple Inc. - Containerization"),
+    ("Apple Distribution: Apple Inc. (ABCDE12345)", "Apple Inc."),
+    ("3rd Party Mac Developer Application: Apple Inc. (ABCDE12345)", "Apple Inc."),
+    (
+      "Apple Development: Developer ID Application: Apple Inc. (PQRST67890)",
+      "Developer ID Application: Apple Inc."
+    ),
+    // Somebody else, whose name only looks like it.
+    ("Developer ID Application: Apple Inc (ABCDE12345)", "Apple Inc"),
+    ("Developer ID Application: Apple Inc.x (ABCDE12345)", "Apple Inc.x"),
+    ("Developer ID Application: Apple Inc. Example (ABCDE12345)", "Apple Inc. Example"),
+    ("Developer ID Application: Apple Inc.- Example (ABCDE12345)", "Apple Inc.- Example"),
+    ("Developer ID Application: Apple Incorporated (ABCDE12345)", "Apple Incorporated"),
+    ("Developer ID Application: Example Apple Inc. (ABCDE12345)", "Example Apple Inc."),
+    ("Developer ID Application: apple inc. (ABCDE12345)", "apple inc."),
+    ("Apple Inc.", "Apple Inc."),
+  ])
+  func `whoever is only called like Apple stays a developer`(certificate: String, name: String) {
+    #expect(signer(certificate) == .developer(name: name, team: "ABCDE12345"))
+    #expect(
+      signer(certificate, identifier: "com.apple.example")
+        == .developer(name: name, team: "ABCDE12345"))
+  }
+
   @Test func `a developer who takes a name of Apple stays a developer`() {
     #expect(
       signer("Developer ID Application: Example (ABCDE12345)", identifier: "com.apple.example")

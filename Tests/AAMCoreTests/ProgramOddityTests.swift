@@ -335,10 +335,10 @@ struct ProgramOddityTests {
     ("/Users/me/Library/Example/windowserver-client", "com.example.client"),
     (tool, "com.applet.sync"), (tool, "org.example.com.apple.sync"),
     // Others have a program of that name as well: a router, a compiler, and any website.
-    ("/opt/homebrew/Cellar/bird/3.1/sbin/bird", "bird"),
-    ("/opt/homebrew/Cellar/dmd/2.111/bin/dmd", "dmd"), ("/Users/me/bin/login", "login"),
+    ("/usr/local/sbin/bird", "bird"),
+    ("/Library/D/dmd/osx/bin/dmd", "dmd"), ("/Users/me/bin/login", "login"),
     // And one that lists files.
-    ("/opt/homebrew/Cellar/lsd/1.1/bin/lsd", "lsd"),
+    ("/Users/me/.cargo/bin/lsd", "lsd"),
   ])
   func `a name that is not Apple's alone does not pose as Apple's`(
     path: String, identifier: String
@@ -362,7 +362,8 @@ struct ProgramOddityTests {
 
   @Test(arguments: [
     // The debugger, in whatever editor somebody uses it, and what runs the tests in Xcode.
-    ("com.apple.debugserver", true), ("com.apple.xctest", true),
+    ("com.apple.debugserver", true), ("com.apple.lldb", true), ("com.apple.lldb-dap", true),
+    ("com.apple.xctest", true),
     // Applications a person has made with Automator, with Script Editor, with Shortcuts and from
     // a website.
     ("com.apple.automator.Resize Images", true), ("com.apple.ScriptEditor.id.Tidy-Up", true),

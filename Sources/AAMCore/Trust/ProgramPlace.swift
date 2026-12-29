@@ -17,6 +17,11 @@ enum ProgramPlace {
     "/opt/homebrew/", "/usr/local/Cellar/", "/opt/local/", "/nix/store/", "/node_modules/",
     "/go/bin/", "/Library/Caches/", "/.cache/",
   ]
+  /// Where Homebrew, MacPorts and Nix put what they have built from its sources, or unpacked after
+  /// they had built it elsewhere.
+  private static let builtFolders = [
+    "/opt/homebrew/Cellar/", "/usr/local/Cellar/", "/opt/local/", "/nix/store/",
+  ]
   /// The hidden folders in which tools of developers keep their programs, and people the scripts
   /// that go with their settings.
   private static let toolFolders: Set<Substring> = [
@@ -56,6 +61,12 @@ enum ProgramPlace {
   static func isSeldomSigned(_ path: String) -> Bool {
     isForBuilds(path) || packageFolders.contains(where: path.containsBytes(of:))
       || isOfTool(hiddenFolders(in: path)) || isPartOfApplication(path)
+  }
+
+  /// Whether a package manager has built the program. It leaves the names in it as they are in its
+  /// sources, whoever wrote those.
+  static func isBuiltByPackageManager(_ path: String) -> Bool {
+    builtFolders.contains(where: path.hasPrefix) && !path.containsBytes(of: "/../")
   }
 
   /// Whether the program lies in a folder a person does not get to see, other than one where tools

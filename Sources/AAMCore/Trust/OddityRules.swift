@@ -35,7 +35,7 @@ public struct OddityRules {
   /// debugger, which many editors bring along, what runs the tests in Xcode, and what a person makes
   /// with Automator, with Script Editor, with Shortcuts and from a website in Safari.
   private static let sharedIdentifiers = [
-    "com.apple.debugserver", "com.apple.xctest", "com.apple.automator.",
+    "com.apple.debugserver", "com.apple.lldb", "com.apple.xctest", "com.apple.automator.",
     "com.apple.ScriptEditor.id.", "com.apple.shortcuts.", "com.apple.Safari.WebApp.",
   ]
 
@@ -102,7 +102,7 @@ public struct OddityRules {
       if let flaw = Self.flaw(of: signature.signer, at: path), !isOwnWork() { kinds.append(flaw) }
       if Self.isLikeApple(signature.identifier)
         || Self.namesOfApple.contains(process.name) && !isOwnWork(),
-        !Self.isBuiltFromSourcesOfApple(path)
+        !Self.isBuiltFromSourcesOfApple(path, signature)
       {
         kinds.append(.poses)
       }
@@ -143,9 +143,22 @@ public struct OddityRules {
     return !sharedIdentifiers.contains(where: identifier.hasPrefix)
   }
 
-  /// WebKit and Swift are open source. Whoever builds them does not give their parts new names.
-  private static func isBuiltFromSourcesOfApple(_ path: String) -> Bool {
+  /// WebKit, Swift and many a tool are open source. Whoever builds them does not give their parts
+  /// new names.
+  private static func isBuiltFromSourcesOfApple(
+    _ path: String, _ signature: CodeSignature
+  ) -> Bool {
     SystemPlaces.isTestBrowser(path) || path.containsBytes(of: ".xctoolchain/")
+      || ProgramPlace.isBuiltByPackageManager(path) || isWebKitOfBrowser(path, signature)
+  }
+
+  /// Whether it is a part of the WebKit that a browser brings along in place of the one of macOS.
+  /// Whoever has made the browser answers for it: signed by nobody Apple knows, or anywhere else,
+  /// the same name could be meant to deceive.
+  private static func isWebKitOfBrowser(_ path: String, _ signature: CodeSignature) -> Bool {
+    guard case .developer = signature.signer else { return false }
+    return signature.identifier?.hasPrefix("com.apple.WebKit.") == true
+      && path.containsBytes(of: "/WebKit.framework/") && SystemPlaces.application(of: path) != nil
   }
 
   /// The signature is that of the file, so what an interpreter runs does not matter.

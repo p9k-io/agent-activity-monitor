@@ -70,18 +70,17 @@ public final class CodeSignatures: SignatureSource {
     guard status == errSecSuccess, let code = found else {
       return (signer(refusedWith: status), nil)
     }
-    var information: CFDictionary?
-    SecCodeCopySigningInformation(
-      code, SecCSFlags(rawValue: kSecCSSigningInformation), &information)
-    let fields = information as? [String: Any] ?? [:]
-    return (signer(of: code, fields), fields[kSecCodeInfoIdentifier as String] as? String)
-  }
-
-  private static func signer(of code: SecStaticCode, _ fields: [String: Any]) -> CodeSigner {
     // Only the program itself. What an application has beside it can be gigabytes, and leftovers
     // of an update in there are no reason for an alarm.
-    let status = check(code, kSecCSDoNotValidateResources)
-    guard status == errSecSuccess else { return signer(refusedWith: status) }
+    let outcome = check(code, kSecCSDoNotValidateResources)
+    let isSound = outcome == errSecSuccess
+    let fields = information(about: code, isSound ? kSecCSSigningInformation : 0)
+    let signer = isSound ? Self.signer(of: code, fields) : Self.signer(refusedWith: outcome)
+    return (signer, fields[kSecCodeInfoIdentifier as String] as? String)
+  }
+
+  /// - Parameter code: A program that was found sound.
+  private static func signer(of code: SecStaticCode, _ fields: [String: Any]) -> CodeSigner {
     if meets("anchor apple", code) { return .apple }
     // A certificate that anybody made for themselves is sound as well, whatever name is on it.
     let certificates = fields[kSecCodeInfoCertificates as String] as? [SecCertificate]
@@ -100,12 +99,23 @@ public final class CodeSignatures: SignatureSource {
     return requirement.map { check(code, kSecCSBasicValidateOnly, $0) } == errSecSuccess
   }
 
-  /// It never waits for the network.
+  /// It never waits for the network. macOS looks at the certificates of a program once and keeps
+  /// the answer, so this has to come before anything else that needs them. Otherwise macOS may ask
+  /// a server of Apple's whether they still hold, and whoever is on the way there learns whose
+  /// programs run on this Mac.
   private static func check(
     _ code: SecStaticCode, _ flags: UInt32, _ requirement: SecRequirement? = nil
   ) -> OSStatus {
-    SecStaticCodeCheckValidity(
-      code, SecCSFlags(rawValue: flags).union(.noNetworkAccess), requirement)
+    let flags = SecCSFlags(rawValue: flags)
+    return SecStaticCodeCheckValidity(code, flags.union(.noNetworkAccess), requirement)
+  }
+
+  /// What the signature says of a program that was checked before. macOS needs the certificates for
+  /// this too, whether anybody asks for them or not.
+  private static func information(about code: SecStaticCode, _ flags: UInt32) -> [String: Any] {
+    var information: CFDictionary?
+    SecCodeCopySigningInformation(code, SecCSFlags(rawValue: flags), &information)
+    return information as? [String: Any] ?? [:]
   }
 
   /// What it means that macOS does not accept a program.

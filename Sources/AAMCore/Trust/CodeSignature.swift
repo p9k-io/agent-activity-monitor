@@ -1,6 +1,7 @@
 /// Who vouches for a program with a signature.
 public enum CodeSigner: Sendable, Equatable {
-  /// It came with macOS, or Apple made it.
+  /// Apple made it. Whether it is a part of macOS only its place tells: Apple also gives programs
+  /// away that a person has to install, and signs some of them like any other developer.
   case apple
   /// Somebody Apple knows.
   case developer(name: String, team: String?)
@@ -45,8 +46,14 @@ extension CodeSigner {
       self = isFromApple ? .apple : .developer(name: "App Store", team: team)
     } else {
       // What the certificate is for, then the name, then the number of the team or the person.
-      let name = certificate.firstMatch(of: /: (.+?)( \([A-Z0-9]{10}\))?$/)?.1
-      self = .developer(name: name.map(String.init) ?? certificate, team: team)
+      let parts = certificate.wholeMatch(of: /(.+?): (.+?)( \([A-Z0-9]{10}\))?/)
+      let name = parts.map { String($0.2) } ?? certificate
+      // Apple checks who a Developer ID is made out to. On any other certificate stands what a
+      // person calls themselves in their account, and that can be the name of Apple as well.
+      let isFromApple =
+        parts?.1 == "Developer ID Application"
+        && (name == "Apple Inc." || name.hasPrefix("Apple Inc. - "))
+      self = isFromApple ? .apple : .developer(name: name, team: team)
     }
   }
 }

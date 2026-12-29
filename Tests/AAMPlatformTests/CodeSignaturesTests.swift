@@ -20,13 +20,22 @@ struct CodeSignaturesTests {
     return copy
   }
 
-  /// Changes one byte in the middle of a file and leaves its size as it is.
-  private func damage(_ file: URL) throws {
+  /// The smallest program that is signed with a certificate somebody made for themselves.
+  private func forgedProgram(_ name: String = "forged") throws -> URL {
+    let file = folder.url.appending(path: name)
+    try #require(Data(base64Encoded: Self.forged, options: .ignoreUnknownCharacters))
+      .write(to: file)
+    return file
+  }
+
+  /// Changes one byte of a file, the one in the middle when no other is named, and leaves its size
+  /// as it is.
+  private func damage(_ file: URL, at place: UInt64? = nil) throws {
     let handle = try FileHandle(forUpdating: file)
-    let middle = try handle.seekToEnd() / 2
-    try handle.seek(toOffset: middle)
+    let place = try place ?? handle.seekToEnd() / 2
+    try handle.seek(toOffset: place)
     let byte = try #require(try handle.read(upToCount: 1)?.first)
-    try handle.seek(toOffset: middle)
+    try handle.seek(toOffset: place)
     try handle.write(contentsOf: [~byte])
     try handle.close()
   }
@@ -38,6 +47,48 @@ struct CodeSignaturesTests {
       signatures.read("/bin/ls")
         == CodeSignature(
           signer: .apple, identifier: "com.apple.ls", file: FileStamp(path: "/bin/ls")))
+  }
+
+  /// The smallest program among the applications here that somebody else than Apple gives away
+  /// outside the App Store. Which ones there are differs from Mac to Mac.
+  private static let download: String? = {
+    let text = """
+      anchor apple generic and certificate leaf[subject.CN] = "Developer ID Application: "* \
+      and !(certificate leaf[subject.CN] = "Developer ID Application: Apple Inc."*)
+      """
+    var requirement: SecRequirement?
+    SecRequirementCreateWithString(text as CFString, [], &requirement)
+    let folder = "/Applications/"
+    let programs = ((try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? [])
+      .compactMap { Bundle(path: folder + $0)?.executablePath }
+      .compactMap { path in FileStamp(path: path).map { (path: path, size: $0.size) } }
+    return programs.sorted { $0.size < $1.size }.first { program in
+      var code: SecStaticCode?
+      SecStaticCodeCreateWithPath(URL(filePath: program.path) as CFURL, [], &code)
+      let flags = SecCSFlags(rawValue: kSecCSBasicValidateOnly).union(.noNetworkAccess)
+      return code.map { SecStaticCodeCheckValidity($0, flags, requirement) } == errSecSuccess
+    }?.path
+  }()
+
+  @Test(.enabled(if: download != nil, "needs an application from outside the App Store"))
+  func `a program from outside the App Store is signed by whoever gives it away`() throws {
+    let program = try #require(Self.download)
+    let (codesign, output) = (Process(), Pipe())
+    codesign.executableURL = URL(filePath: "/usr/bin/codesign")
+    codesign.arguments = ["--display", "--verbose=2", program]
+    codesign.standardError = output
+    try codesign.run()
+    let text = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+    codesign.waitUntilExit()
+    let identifier = try #require(text.firstMatch(of: /\nIdentifier=(.+)\n/)?.1)
+    let certificate = try #require(
+      text.firstMatch(of: /\nAuthority=Developer ID Application: (.+) \((.+)\)\n/))
+
+    #expect(
+      signatures.read(program)
+        == CodeSignature(
+          signer: .developer(name: String(certificate.1), team: String(certificate.2)),
+          identifier: String(identifier), file: FileStamp(path: program)))
   }
 
   @Test func `nobody vouches for a program that was built on this Mac`() {
@@ -92,9 +143,7 @@ struct CodeSignaturesTests {
   }
 
   @Test func `a certificate anybody can make tells nothing, whatever name is on it`() throws {
-    let file = folder.url.appending(path: "forged")
-    try #require(Data(base64Encoded: Self.forged, options: .ignoreUnknownCharacters))
-      .write(to: file)
+    let file = try forgedProgram()
 
     #expect(
       signatures.read(file.path)
@@ -137,6 +186,43 @@ struct CodeSignaturesTests {
     ] as [(Int32, CodeSigner)])
   func `an alarm is only raised about a file that was read`(status: Int32, signer: CodeSigner) {
     #expect(CodeSignatures.signer(refusedWith: status) == signer)
+  }
+
+  // MARK: Nothing leaves this Mac
+
+  /// macOS looks at a certificate once and keeps the answer. Each time it says in its own log
+  /// whether it had to do without the network, and the helper reads that.
+  @Test func `a signature is read without leave to use the network`() throws {
+    let changed = try forgedProgram("changed")
+    // A part of its header that means nothing, so that all the rest is read as before.
+    try damage(changed, at: 28)
+    let files = ["/bin/ls", try forgedProgram().path, changed.path]
+    let (helper, output) = (Process(), Pipe())
+    helper.executableURL = Helper.url.deletingLastPathComponent()
+      .appending(path: "aam-signature-helper")
+    helper.arguments = files
+    helper.standardOutput = output
+    try helper.run()
+    let text = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+    helper.waitUntilExit()
+
+    guard helper.terminationStatus != 75 else {
+      withKnownIssue("Nobody could look: the log of macOS has not shown it in time, or not at all.")
+      {
+        Issue.record("A Mac with a lot to do takes longer, and only an administrator may read it.")
+      }
+      return
+    }
+    #expect(helper.terminationStatus == 0)
+    let looks = text.split(separator: "\n", omittingEmptySubsequences: false).dropLast()
+      .map { $0.split(separator: " ") }
+    #expect(
+      looks.first?.contains("NO") == true,
+      "Not even the wrong order is noticed, so this shows nothing.")
+    #expect(looks.count == files.count + 1)
+    for (file, looks) in zip(files, looks.dropFirst()) {
+      #expect(looks.contains("YES") && !looks.contains("NO"), "\(file)")
+    }
   }
 
   // MARK: What is remembered
@@ -211,8 +297,8 @@ struct CodeSignaturesTests {
     #expect(files.count { signatures.known($0) != nil } <= 2)
   }
 
-  /// The smallest program that is signed with a certificate somebody made for themselves. On it
-  /// stands `Developer ID Application: Example Inc. (ABCDE12345)`.
+  /// A program whose certificate anybody could make. On it stands
+  /// `Developer ID Application: Example Inc. (ABCDE12345)`.
   private static let forged = """
     z/rt/gwAAAEAAAAAAgAAAAIAAABYAAAAhQAAAAAAAAAZAAAASAAAAF9fTElOS0VESVQAAAAAAAAAAAAAAQAAAABAAAAAAAAA
     AAAAAAAAAACABAAAAAAAAAEAAAABAAAAAAAAAAAAAAAdAAAAEAAAAIAAAAAABAAAAAAAAAAAAAD63gzAAAAD9AAAAAIAAAAA

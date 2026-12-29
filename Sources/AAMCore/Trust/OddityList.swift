@@ -14,11 +14,17 @@ public struct OddityList: Sendable, Equatable {
     public var id: Oddity.ID { oddity.id }
 
     /// What finding it fine does. That holds for an item that fails as well: one that runs only at
-    /// login may be listed for weeks before it runs again.
+    /// login may be listed for weeks before it runs again. What lies in an odd place is a file of
+    /// its own, and another one there is another matter.
     public var fineHelp: String {
       let subject = oddity.item == nil ? "program" : "background item"
-      let runs = oddity.kind == .failing ? ", however its next runs end" : ""
-      return "It is not listed again until the \(subject) changes\(runs). Nothing takes this back."
+      let change =
+        switch oddity.kind {
+        case .oddPlace: "\(subject) or what it runs changes"
+        case .failing: "\(subject) changes, however its next runs end"
+        default: "\(subject) changes"
+        }
+      return "It is not listed again until the \(change). Nothing takes this back."
     }
   }
 

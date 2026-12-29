@@ -73,7 +73,10 @@ connections='(^|[^[:alnum:]_])((NS)?URLSession|NSURLConnection|(NS|NSMutable)?UR
 names='(^|[^[:alnum:]_])(getaddrinfo|getnameinfo|gethostby|getipnodeby|res_(9_)?n?(query|search|send)|dns_|DNSService|CFHost|(NS)?Host(\(|\.(current|init)))|\.hostName([^[:alnum:]_]|$)'
 # These load something on the way: what a page shows, whether a certificate still holds, what other
 # devices have sent.
-loaders='(^|[^[:alnum:]_])(WKWebView|WebView|AsyncImage|SecTrustEvaluate)|AttributedString\((html|url|data):|[dD]ocumentType|ExternalEntities|[aA]llowNetworkAccess|[eE]nforceRevocationChecks|RemoteNotifications|[uU]biquit'
+loaders='(^|[^[:alnum:]_])(WKWebView|WebView|AsyncImage|SecTrust(Evaluate|CreateWithCertificates)|SecAssessment|Sec(Static)?CodeCheckValidity|SecCodeCopy(SigningInformation|DesignatedRequirement))|AttributedString\((html|url|data):|[dD]ocumentType|ExternalEntities|[aA]llowNetworkAccess|[eE]nforceRevocationChecks|RemoteNotifications|[uU]biquit'
+# Nobody can tell who signed a program without a look at its certificates. One file has it, in two
+# lines, and the one that comes first tells macOS to stay off the network.
+signers='^Sources/AAMPlatform/Trust/CodeSignatures\.swift:[0-9]+:[[:space:]]*(return SecStaticCodeCheckValidity\(code, flags\.union\(\.noNetworkAccess\), requirement\)|SecCodeCopySigningInformation\(code, SecCSFlags\(rawValue: flags\), &information\))$'
 # Everything else that loads something takes an address, which has to be made from text first, maybe
 # with the text on a line of its own. Two lines do that: one opens a page of System Settings, the
 # other takes the address of a server apart.
@@ -82,7 +85,7 @@ elsewhere='^App/Sources/Elsewhere\.swift:[0-9]+:[[:space:]]*if let address = URL
 host='^Sources/AAMPlatform/Harnesses/OpenCodeCommand\.swift:[0-9]+:[[:space:]]*let host = URLComponents\(string: address\)\?\.host\?'
 network=$(
   code -e "$connections" -e "$names" -e "$loaders" -e "$addresses" \
-    | grep -vE -e '^Sources/AAMUpdates/' -e "$elsewhere" -e "$host" || true
+    | grep -vE -e '^Sources/AAMUpdates/' -e "$signers" -e "$elsewhere" -e "$host" || true
 )
 complain "Only Sources/AAMUpdates may use the network:" "$network"
 
@@ -139,6 +142,7 @@ AAMUpdates depends on Sparkle
 aam depends on AAMCore
 aam depends on AAMPlatform
 aam depends on ArgumentParser
+aam-signature-helper depends on AAMPlatform
 this package depends on sparkle
 this package depends on swift-argument-parser'
 described=$(

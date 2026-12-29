@@ -132,6 +132,22 @@ struct BoundariesTests {
     "parser.shouldResolveExternalEntities = true",
   ]
 
+  /// macOS may ask a server whether a certificate still holds, whatever somebody wants to know about
+  /// a program that is signed with it.
+  static let certificates = [
+    "SecTrustCreateWithCertificates(certificates, policy, &trust)",
+    "SecStaticCodeCheckValidity(code, .noNetworkAccess, nil)",
+    "SecStaticCodeCheckValidityWithErrors(code, [], requirement, &problem)",
+    "SecCodeCheckValidity(running, [], requirement)",
+    "let status = SecCodeCheckValidityWithErrors(running, [], nil, &problem)",
+    "SecCodeCopySigningInformation(code, [], &information)",
+    "SecCodeCopyDesignatedRequirement(code, [], &requirement)",
+    "let assessment = SecAssessmentCreate(file, 0, nil, &problem)",
+    "let isAccepted = SecAssessmentTicketLookup(hash, kind, 0, nil, &problem)",
+    // To give leave for that is enough.
+    "flags.insert(.allowNetworkAccess)", "flags.insert(.enforceRevocationChecks)",
+  ]
+
   /// Who asks for the name of a computer asks a server.
   static let names = [
     #"getaddrinfo("example.com", "443", nil, &list)"#, #"gethostbyname("example.com")"#,
@@ -173,6 +189,31 @@ struct BoundariesTests {
   @Test(arguments: everywhere)
   func `whatever opens a connection is noticed`(folder: String) throws {
     #expect(try letThrough(Self.connections, in: folder) == [])
+  }
+
+  @Test(arguments: everywhere)
+  func `so is whatever looks at a certificate`(folder: String) throws {
+    #expect(try letThrough(Self.certificates, in: folder) == [])
+  }
+
+  /// Two lines tell who has signed a program, and the first tells macOS to stay off the network.
+  @Test func `one file looks at certificates, in two lines`() throws {
+    let place = "Sources/AAMPlatform/Trust/CodeSignatures.swift"
+    let lines = [
+      "return SecStaticCodeCheckValidity(code, flags.union(.noNetworkAccess), requirement)",
+      "SecCodeCopySigningInformation(code, SecCSFlags(rawValue: flags), &information)",
+    ]
+    try repository.file(place, lines.joined(separator: "\n") + "\n")
+    #expect(try check() == (true, ""))
+    #expect(try letThrough(lines, in: "Sources/AAMPlatform/Trust") == [])
+
+    let others =
+      Self.certificates + [
+        "return SecStaticCodeCheckValidity(code, flags, requirement)"
+      ]
+    try repository.file(place, others.joined(separator: "\n") + "\n")
+    let text = try check().text
+    #expect(others.indices.filter { !text.contains("\(place):\($0 + 1):") } == [])
   }
 
   @Test(arguments: everywhere)
@@ -219,6 +260,8 @@ struct BoundariesTests {
     "let network = DemoNetwork()", "let networks = [Networks.first]", "let info = socket_fdinfo()",
     "let kind = Int32(SOCKINFO_TCP)", "struct WebContentLinker {}",
     "inet_pton(AF_INET, String(address), &bytes)",
+    "let status = SecStaticCodeCreateWithPath(file as CFURL, [], &code)",
+    "let rights = SecTaskCopyValuesForEntitlements(task, names, nil)",
     "let text = NSAttributedString(string: name)",
     #"let words = [String].init(repeating: "host", count: 2)"#,
     "let place = HostPlace(host: host, hostPID: 1, location: nil, reference: [:])",
