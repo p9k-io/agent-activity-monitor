@@ -98,8 +98,13 @@ public struct ProcessProfiler {
         ?? VirtualMachineProgram(machine)?.isForContainers ?? true
     else { return [] }
     return look.reading.snapshot.processes.filter { process in
-      guard !process.isZombie, look.kind(of: process) == .container else { return false }
-      if let tool, !Self.canReach(tool, with: process.name) { return false }
+      guard !process.isZombie else { return false }
+      if process.name == "limactl" {
+        guard isShell(process, of: load) else { return false }
+      } else {
+        guard look.kind(of: process) == .container else { return false }
+        if let tool, !Self.canReach(tool, with: process.name) { return false }
+      }
       guard let parent = look.tree.process(process.parentPID) else { return true }
       return look.kind(of: parent) != .container
         && !VirtualMachineTool.named(look.names.program(of: parent).name).isApplication
@@ -109,6 +114,25 @@ public struct ProcessProfiler {
       ContainerCommand(
         program: look.names.program(of: $0), belonging: look.belonging(of: $0), since: $0.startedAt)
     }
+  }
+
+  /// A shell names the machine, but its home is not known. Two matching homes rule it out.
+  private func isShell(_ process: ProcessRecord, of load: InducedLoad) -> Bool {
+    let words = process.arguments.dropFirst()
+    guard load.kind == .virtualMachine(tool: VirtualMachineTool.lima.name),
+      load.stopCommand != nil, words.first == "shell", let name = words.dropFirst().first
+    else { return false }
+    func matches(_ candidate: InducedLoad) -> Bool {
+      guard candidate.kind == load.kind else { return false }
+      if let instance = candidate.limaInstance { return instance == name }
+      // Loads supplied through the public initializer may only have a command.
+      guard let stop = candidate.stopCommand, ShellText.isPlainWord(name.replacing(".", with: "")),
+        let quoted = ShellText.quoted(name)
+      else { return false }
+      let command = "limactl stop \(quoted)"
+      return stop == command || stop.hasSuffix(" " + command)
+    }
+    return matches(load) && !look.facts.inducedLoad.contains { $0.id != load.id && matches($0) }
   }
 
   /// Whether a command can have to do with the containers of a tool. `docker` and others speak to

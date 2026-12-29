@@ -26,6 +26,8 @@ public struct InducedLoad: Sendable, Equatable, Identifiable {
   /// can finish. Nil for one of an application that has none, and when it is not sure which machine
   /// the command would stop. While its application runs, that is asked to quit instead.
   public let stopCommand: String?
+  /// The instance in the disk path. Even one without a safe stop command can share a name.
+  package var limaInstance: String?
 
   public init(
     id: String, kind: Kind, title: String, program: Program, processes: [ProcessRecord.Key],

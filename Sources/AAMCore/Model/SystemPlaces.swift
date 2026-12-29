@@ -177,7 +177,7 @@ public enum SystemPlaces {
   }
 
   /// Whether a file is a tool that lies in no folder for tools, and is known by its place.
-  private static func isLinkedTool(_ path: String, of application: String) -> Bool {
+  static func isLinkedTool(_ path: String, of application: String) -> Bool {
     let inside = path.dropFirst(application.count + "/Contents/".count)
     return ProgramCatalog.linkedTools[application.lastComponent]?.contains(String(inside)) == true
   }

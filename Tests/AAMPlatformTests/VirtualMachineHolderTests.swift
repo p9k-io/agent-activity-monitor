@@ -300,9 +300,12 @@ struct VirtualMachineHolderTests {
   static let apple = "/Users/dev/Library/Application Support/com.apple.container"
 
   static let commands: [(file: String, command: String)] = [
-    ("\(colima)/cidata.iso", "colima stop"),
-    ("/Users/dev/.colima/_lima/colima-builds/cidata.iso", "colima stop --profile 'builds'"),
-    ("\(web)/cidata.iso", "limactl stop 'web'"),
+    ("\(colima)/cidata.iso", "COLIMA_HOME='/Users/dev/.colima' colima stop"),
+    (
+      "/Users/dev/.colima/_lima/colima-builds/cidata.iso",
+      "COLIMA_HOME='/Users/dev/.colima' colima stop --profile 'builds'"
+    ),
+    ("\(web)/cidata.iso", "LIMA_HOME='/Users/dev/.lima' limactl stop 'web'"),
     // In a folder of a person's own the tool has to be told where that is.
     (
       "/private/tmp/example/_lima/colima/cidata.iso",
@@ -314,7 +317,7 @@ struct VirtualMachineHolderTests {
     ),
     ("/Volumes/Machines/ubuntu/cidata.iso", "LIMA_HOME='/Volumes/Machines' limactl stop 'ubuntu'"),
     // Colima knows its machines by the folder they are in, and stops no others.
-    ("/Users/dev/.lima/colima/cidata.iso", "limactl stop 'colima'"),
+    ("/Users/dev/.lima/colima/cidata.iso", "LIMA_HOME='/Users/dev/.lima' limactl stop 'colima'"),
     ("/Volumes/Machines/colima/cidata.iso", "LIMA_HOME='/Volumes/Machines' limactl stop 'colima'"),
     (
       "/Users/dev/.colima/_lima/web/cidata.iso",
@@ -340,12 +343,55 @@ struct VirtualMachineHolderTests {
     ),
   ]
 
+  @Test(arguments: [
+    (".lima", "web", "LIMA_HOME", "limactl stop 'web'"),
+    (".colima", "_lima/colima-web", "COLIMA_HOME", "colima stop --profile 'web'"),
+  ])
+  func `two machines with the same name each specify their own home`(
+    folder: String, instance: String, variable: String, command: String
+  ) {
+    let homes = ["/Users/dev/\(folder)", "/work/lab"]
+    let linker = Self.linker([
+      30: ["\(homes[0])/\(instance)/cidata.iso"], 31: ["\(homes[1])/\(instance)/cidata.iso"],
+      40: ["\(homes[0])/\(instance)/ha.stdout.log"], 41: ["\(homes[1])/\(instance)/ha.stdout.log"],
+    ])
+    let loads = linker.inducedLoad(
+      in: .of(Self.machine(30), Self.machine(31), Self.hostagent(40), Self.hostagent(41)))
+    #expect(loads.map(\.holder) == [Self.hostagent(40).key, Self.hostagent(41).key])
+    #expect(loads.map(\.stopCommand) == homes.map { "\(variable)='\($0)' \(command)" })
+  }
+
   @Test(arguments: commands)
   func `a machine says how its tool stops this one and no other`(file: String, command: String) {
     for machine in [Self.machine(30), Self.krunkit(30), Self.qemu(30)] {
       let load = Self.linker([30: [file]]).inducedLoad(in: .of(machine))
 
       #expect(load.map(\.stopCommand) == [command], "\(machine.name)")
+    }
+  }
+
+  @Test func `a second Lima home still makes a shell ambiguous when its path cannot be quoted`() {
+    let shell = ProcessRecord.make(
+      50, path: "/opt/bin/limactl", arguments: ["limactl", "shell", "web"])
+    let linker = Self.linker([
+      30: ["\(Self.web)/cidata.iso"], 31: ["/work/lab!/web/cidata.iso"],
+    ])
+    for duplicate in [false, true] {
+      let snapshot =
+        duplicate
+        ? Snapshot.of(Self.machine(30), Self.machine(31), shell)
+        : Snapshot.of(Self.machine(30), shell)
+      let loads = linker.inducedLoad(in: snapshot)
+      let reading = Reading(
+        snapshot: snapshot, sessions: [],
+        inventory: Inventory(
+          takenAt: snapshot.takenAt, projects: [], unattributed: snapshot.processes))
+      let profiler = ProcessProfiler(
+        reading: reading, usage: Usage([:]), memory: .empty, findings: [],
+        facts: MachineFacts(inducedLoad: loads),
+        planner: CleanupPlanner(ownUser: 501, protected: []),
+        now: snapshot.takenAt)
+      #expect(profiler.profile(of: 30)?.commands.count == (duplicate ? 0 : 1))
     }
   }
 
@@ -386,6 +432,8 @@ struct VirtualMachineHolderTests {
     "\(apple)/machines/web/rootfs.ext4", "\(apple)/volumes/web/volume.img",
     // Any container can have a file like this one shared with it.
     "\(apple)/containers/web/notes.txt",
+    // A terminal can have another working directory.
+    "relative/web/cidata.iso", "relative/_lima/colima-web/cidata.iso",
     // In a terminal it would not look like what it is.
     "/Volumes/Machines/web\u{1b}[2K/cidata.iso", "/Volumes/a\nb/_lima/colima/cidata.iso",
     // Each shell has its own idea of what these do between two quotation marks.

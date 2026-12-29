@@ -171,6 +171,26 @@ struct ProcessProfileTests {
 
   // MARK: What uses a virtual machine
 
+  @Test func `only the Lima shell targeting this machine counts as a client`() throws {
+    func client(_ pid: Int32, _ words: String...) -> ProcessRecord {
+      .make(pid, parent: 100, path: "/opt/bin/limactl", arguments: ["limactl"] + words)
+    }
+    var scene = Scene.session(
+      .working, BelongingTests.machine, client(300, "shell", "web", "make", "test"),
+      client(301, "shell", "other", "web"), client(302, "hostagent", "web"),
+      client(303, "list", "shell", "web"), client(304, "shell", "--help"))
+    let load = ProposalOfMachineTests.load(
+      200, "Lima", command: "LIMA_HOME='/work/a' limactl stop 'web'")
+    scene.inducedLoad = [load]
+    let profile = try #require(scene.profile(of: 200))
+    #expect(profile.commands.map(\.belonging) == [BelongingTests.checkout])
+    scene.inducedLoad.append(
+      ProposalOfMachineTests.load(201, "Lima", command: "LIMA_HOME='/work/b' limactl stop 'web'"))
+    #expect(scene.profile(of: 200)?.commands == [])
+    scene.inducedLoad = [ProposalOfMachineTests.load(200, "Lima", command: nil)]
+    #expect(scene.profile(of: 200)?.commands == [])
+  }
+
   static func docker(
     _ pid: Int32, parent: Int32 = 90, _ words: String..., after seconds: TimeInterval
   ) -> ProcessRecord {

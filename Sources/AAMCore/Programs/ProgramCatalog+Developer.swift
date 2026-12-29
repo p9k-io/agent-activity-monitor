@@ -274,6 +274,7 @@ extension ProgramCatalog {
   private static let builds: [Entry] = [
     build("MSBuild", files: ["MSBuild", "msbuild"], "Builds .NET programs."),
     build("Maven", files: [maven], "Builds and tests Java projects."),
+    build("Kotlin compiler", files: [CommandShape.kotlinCompiler], "Compiles Kotlin for the JVM."),
     build("sbt", files: ["sbt", "sbt-launch"], "Builds and tests projects in Scala and Java."),
     build(
       "Flutter", files: ["flutter", "flutter_tools"],

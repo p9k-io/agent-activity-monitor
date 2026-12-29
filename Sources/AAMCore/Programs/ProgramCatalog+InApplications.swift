@@ -41,8 +41,8 @@ extension ProgramCatalog {
     "UTM.app": ["MacOS/utmctl"],
     "VibeTunnel.app": ["Resources/vt"],
     "Wireshark.app": [
-      "MacOS/capinfos", "MacOS/dumpcap", "MacOS/editcap", "MacOS/mergecap", "MacOS/text2pcap",
-      "MacOS/tshark",
+      "MacOS/capinfos", "MacOS/captype", "MacOS/dumpcap", "MacOS/editcap", "MacOS/mergecap",
+      "MacOS/rawshark", "MacOS/reordercap", "MacOS/text2pcap", "MacOS/tshark",
     ],
     "Zed.app": ["MacOS/cli"],
     "Zed Preview.app": ["MacOS/cli"],
@@ -50,7 +50,7 @@ extension ProgramCatalog {
 
   /// What people build with, by `Program.name`. It does its work with whatever Java there is.
   private static let runByAnyJava: Set<String> = [
-    "Gradle daemon", "Kotlin daemon", "Maven daemon", "Gradle", "Maven",
+    "Gradle daemon", "Kotlin daemon", "Maven daemon", "Gradle", "Maven", "Kotlin compiler",
   ]
 
   /// An application has these running for itself or for others, and they outlive what has started
@@ -74,6 +74,10 @@ extension ProgramCatalog {
     if let known = known(process) { return known.application }
     let path = process.executablePath
     guard let application = SystemPlaces.application(around: path) else { return nil }
+    // These have one job. Classifying their file arguments as commands can only mislead us.
+    if application.hasSuffix("/Wireshark.app"), SystemPlaces.isLinkedTool(path, of: application) {
+      return nil
+    }
     let isTool =
       SystemPlaces.isAmongTools(path, of: application)
       && !runsForItself(process, of: application)

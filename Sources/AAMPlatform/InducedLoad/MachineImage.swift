@@ -7,6 +7,7 @@ struct MachineImage: Sendable, Equatable {
   let tool: VirtualMachineTool
   /// The folder in which Lima keeps this machine and nothing else. Nil with other tools.
   private(set) var folder: String?
+  private(set) var limaInstance: String?
   /// The command that stops this machine and no other, the way its tool does.
   private(set) var stopCommand: String?
 
@@ -59,11 +60,12 @@ struct MachineImage: Sendable, Equatable {
     let isColima = name == "colima" || name.hasPrefix("colima-")
     self.init(of: isColima ? .colima : .lima)
     self.folder = folder
+    if !isColima { limaInstance = name }
     let (above, folderOfAll) = Self.split(place)
     stopCommand =
       isColima && folderOfAll == "_lima"
-      ? Self.stopCommand(ofColima: name, in: above, home: home)
-      : Self.stopCommand(ofLima: name, in: place, home: home)
+      ? Self.stopCommand(ofColima: name, in: above)
+      : Self.stopCommand(ofLima: name, in: place)
   }
 
   /// The images that `vfkit` was told to give a machine: `virtio-blk,path=/work/disk.raw,readonly`.
@@ -84,9 +86,8 @@ struct MachineImage: Sendable, Equatable {
     return name == "cidata.iso" && folder != "/" ? folder : nil
   }
 
-  private static func stopCommand(ofColima name: String, in place: String, home: String) -> String?
-  {
-    guard let setting = setting("COLIMA_HOME", to: place, unless: home + "/.colima") else {
+  private static func stopCommand(ofColima name: String, in place: String) -> String? {
+    guard let setting = setting("COLIMA_HOME", to: place) else {
       return nil
     }
     guard name != "colima" else { return setting + "colima stop" }
@@ -98,8 +99,8 @@ struct MachineImage: Sendable, Equatable {
     return word(for: profile).map { setting + "colima stop --profile " + $0 }
   }
 
-  private static func stopCommand(ofLima name: String, in place: String, home: String) -> String? {
-    guard let setting = setting("LIMA_HOME", to: place, unless: home + "/.lima") else { return nil }
+  private static func stopCommand(ofLima name: String, in place: String) -> String? {
+    guard let setting = setting("LIMA_HOME", to: place) else { return nil }
     return word(for: name).map { setting + "limactl stop " + $0 }
   }
 
@@ -138,12 +139,10 @@ struct MachineImage: Sendable, Equatable {
     ShellText.isPlainWord(name.replacing(".", with: "")) ? ShellText.quoted(name) : nil
   }
 
-  /// What has to stand before a command so that the tool looks in this folder. Nothing where it
-  /// looks by itself, and nil when some shell could take the folder for anything else.
-  private static func setting(
-    _ name: String, to folder: String, unless usual: String
-  ) -> String? {
-    folder == usual ? "" : ShellText.quoted(folder).map { "\(name)=\($0) " }
+  /// Even the default folder must be explicit: the terminal may point at another one.
+  private static func setting(_ name: String, to folder: String) -> String? {
+    guard folder.utf8.first == UInt8(ascii: "/") else { return nil }
+    return ShellText.quoted(folder).map { "\(name)=\($0) " }
   }
 
   /// A path as the folder something lies in, and its name. macOS goes by bytes there, while to

@@ -1,4 +1,6 @@
 extension CommandShape {
+  static let kotlinCompiler = "org.jetbrains.kotlin.cli.jvm.K2JVMCompiler"
+
   /// Looks for what an interpreter or a package runner was asked to run. It goes over the words
   /// behind it one after the other, the way that program reads them itself.
   struct Search {
@@ -67,6 +69,7 @@ extension CommandShape {
     }
 
     private mutating func step(overOption word: String) -> Step {
+      if said.first == "zsh", readsStandardInput(word) { return .end(nil) }
       switch grammar.role(of: word) {
       case .alone: return .goOn
       case .value:
@@ -85,6 +88,20 @@ extension CommandShape {
         // Behind a word that may be the program already, it is rather one of its arguments.
         return hasPassed ? .end(nil) : .goOn
       }
+    }
+
+    /// zsh ignores case, underscores and hyphens in option names.
+    private func readsStandardInput(_ word: String) -> Bool {
+      let option: Substring
+      if word.hasPrefix("--") {
+        option = word.dropFirst(2)
+      } else if let o = word.firstIndex(of: "o") {
+        let value = word[word.index(after: o)...]
+        option = value.isEmpty ? (arguments.first ?? "")[...] : value
+      } else {
+        return false
+      }
+      return option.lowercased().filter { $0 != "_" && $0 != "-" } == "shinstdin"
     }
 
     private mutating func step(overVerb word: String, before next: CommandGrammar.Expected) -> Step
@@ -132,7 +149,15 @@ extension CommandShape {
       }
       switch expected {
       case .file: return shape.file(word)
-      case .type: return CommandShape.type(word)
+      case .type:
+        // kotlinc starts a preloader with its own class path before the compiler's main class.
+        if word == "org.jetbrains.kotlin.preloading.Preloader", arguments.first == "-cp",
+          arguments.dropFirst(2).first == CommandShape.kotlinCompiler
+        {
+          arguments = arguments.dropFirst(3)
+          return CommandShape.type(CommandShape.kotlinCompiler)
+        }
+        return CommandShape.type(word)
       case .package:
         let hasProgram = grammar.namesProgramsOfPackages
         return CommandShape.package(hasProgram ? String(word.prefix { $0 != ":" }) : word)

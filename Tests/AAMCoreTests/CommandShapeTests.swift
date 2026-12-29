@@ -16,6 +16,27 @@ struct CommandShapeTests {
 
   // MARK: Scripts
 
+  @Test(arguments: [["--shinstdin"], ["--SHIN_STDIN"], ["-o", "Shin_Stdin"], ["-oSHINSTDIN"]])
+  func `zsh reading standard input keeps positional parameters private`(options: [String]) throws {
+    let shell = ProcessRecord.make(
+      200, path: "/bin/zsh", arguments: ["zsh", "-f"] + options + ["private.sh"])
+    let scene = VerdictScene(processes: [shell])
+    let profile = try #require(scene.profile(of: 200))
+    #expect(profile.program.label == "zsh")
+    #expect(profile.program.recordedName == "zsh")
+    let dialog = try #require(scene.proposal(ending: 200))
+    #expect(!dialog.title.contains("private.sh"))
+  }
+
+  @Test func `the Kotlin preloader names the compiler only in the main class position`() {
+    let java = ["java", "-cp", "kotlin-preloader.jar", "org.jetbrains.kotlin.preloading.Preloader"]
+    let compiler = "org.jetbrains.kotlin.cli.jvm.K2JVMCompiler"
+    let prefix = java + ["-cp", "kotlin-compiler.jar"]
+    #expect(program("/opt/java", prefix + [compiler, "Example.kt"]).name == "Kotlin compiler")
+    #expect(program("/opt/java", ["java", compiler]).name == "Kotlin compiler")
+    #expect(program("/opt/java", prefix + ["example.Tool", compiler]).name == "Preloader")
+  }
+
   @Test(arguments: [
     ("/opt/bin/node", ["node", "/work/storefront/node_modules/.bin/vite"], "vite"),
     ("/opt/bin/node", ["node", "/work/storefront/node_modules/vite/bin/vite.js"], "vite"),

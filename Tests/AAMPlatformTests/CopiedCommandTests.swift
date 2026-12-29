@@ -111,10 +111,10 @@ struct CopiedCommandTests {
 
     let printed = try printed(by: shell, typing: commands)
 
-    let elsewhere = ["/Volumes/Příliš (1)", "/Volumes/a\u{D4E}"]
+    let homes = ["/Users/dev/.lima", "/Volumes/Příliš (1)", "/Volumes/a\u{D4E}"]
     #expect(
       printed
-        == ([""] + (Self.shellsLikeC.contains(shell) ? [] : elsewhere)).map {
+        == (Self.shellsLikeC.contains(shell) ? [] : homes).map {
           "limactl stop [web-1.x] in [\($0)]"
         })
   }

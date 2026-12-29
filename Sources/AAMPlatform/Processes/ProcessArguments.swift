@@ -22,18 +22,14 @@ public struct ProcessArguments: Sendable, Equatable {
     reader.skipZeros()
 
     var arguments: [String] = []
-    var places: [Int] = []
     while arguments.count < Int(count) {
-      let place = reader.position
       guard let argument = reader.string() else { break }
       arguments.append(argument)
-      places.append(place)
     }
+    // Hide possible environment entries after a rewritten title, but never rewind the reader.
+    // An alias followed by assignments can have exactly the same bytes as that title.
     let own = countOfArguments(among: arguments, of: path)
-    if own < arguments.count {
-      reader.position = places[own]
-      arguments.removeSubrange(own...)
-    }
+    arguments.removeSubrange(own...)
 
     var markers: [String: String] = [:]
     let wanted = markerNames.map { (name: $0, start: Array($0.utf8) + [UInt8(ascii: "=")]) }
@@ -59,7 +55,7 @@ public struct ProcessArguments: Sendable, Equatable {
     }
     if hasOnlyEntries, behind.contains(where: isEntry) { return behind.startIndex }
     // Somebody may only have called the program by another name, and these are its arguments.
-    return strings.count - strings.reversed().prefix(while: isEntry).count
+    return strings.count
   }
 
   /// Whether a program was started by this name: its path, or its file with or without a folder.

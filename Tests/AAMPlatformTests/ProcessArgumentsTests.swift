@@ -74,22 +74,36 @@ struct ProcessArgumentsTests {
 
   // MARK: Titles
 
+  @Test(arguments: [
+    ["python3", "jobs.py", "SESSION_ID=example"],
+    ["python", "SESSION_ID=example"],
+    ["other", "", "SESSION_ID=example"],
+    ["other", "SESSION_ID=example"],
+  ])
+  func `assignments before the argument count never supply markers`(arguments: [String]) throws {
+    let bytes = buffer(
+      path: "/opt/bin/python3.13", arguments: arguments, environment: ["LANG=C", "SECOND=yes"])
+    let parsed = try #require(ProcessArguments.parse(bytes, markerNames: ["SESSION_ID", "SECOND"]))
+    #expect(parsed.markers == ["SECOND": "yes"])
+    if arguments.contains("jobs.py") { #expect(parsed.arguments == arguments) }
+  }
+
   static let environment = ["HOME=/Users/someone", "API_TOKEN=abc", "SESSION_ID=abc", "LANG=C"]
 
   @Test(arguments: [
     // npm always does that, and it leaves a lot of room.
-    (["node", "/opt/bin/npm", "run", "dev"], "npm run dev"),
-    (["node", "/work/storefront/server.js", "--port", "3000"], "example"),
-    (["node", "server.js"], "node"),
+    (["node", "/opt/bin/npm", "run", "dev"], "npm run dev", 0),
+    (["node", "/work/storefront/server.js", "--port", "3000"], "example", 0),
+    (["node", "server.js"], "node", 0),
     // All of it, and all but one or two characters.
-    (["node", "server.js"], "next-server (v16.1.0)"),
-    (["node", "server.js", "3000"], "next-server (v16.1"),
-    (["node", "server.js", "3000"], "next-server (v16.1."),
-    (["node", "a", "b", "c", "d", "e", "f"], "next-server (v16.1.0)"),
-    (["node", "server.js", "3000"], ""),
+    (["node", "server.js"], "next-server (v16.1.0)", 1),
+    (["node", "server.js", "3000"], "next-server (v16.1", 1),
+    (["node", "server.js", "3000"], "next-server (v16.1.", 2),
+    (["node", "a", "b", "c", "d", "e", "f"], "next-server (v16.1.0)", 6),
+    (["node", "server.js", "3000"], "", 3),
   ])
-  func `a title does not hide what the environment says, and nothing of that is an argument`(
-    arguments: [String], title: String
+  func `a title keeps the environment private and only unambiguous markers count`(
+    arguments: [String], title: String, ambiguousEntries: Int
   ) throws {
     for place in Self.environment.indices {
       var environment = Self.environment
@@ -99,7 +113,7 @@ struct ProcessArgumentsTests {
 
       let parsed = try #require(ProcessArguments.parse(bytes, markerNames: ["SESSION_ID"]))
 
-      #expect(parsed.markers == ["SESSION_ID": "abc"])
+      #expect(parsed.markers == (place < ambiguousEntries ? [:] : ["SESSION_ID": "abc"]))
       #expect(parsed.arguments.allSatisfy { !$0.contains("=") })
       #expect(parsed.arguments.first.map(title.hasPrefix) ?? title.isEmpty)
     }

@@ -37,12 +37,14 @@ public final class VirtualMachineLinker: InducedLoadLinker {
         tool
         ?? SystemPlaces.application(of: process.executablePath).map(catalog.name(ofApplication:))
       let program = owner.map { Program(name: $0, part: "virtual machine", recordedName: $0) }
-      return InducedLoad(
+      var load = InducedLoad(
         id: "virtual-machine:\(process.pid)",
         kind: .virtualMachine(tool: tool),
         title: owner.map { "Virtual machine of \($0)" } ?? catalog.program(of: process).name,
         program: program ?? catalog.program(of: process), processes: [process.key],
         holder: found.holders[process.pid]?.key, stopCommand: machine.image?.stopCommand)
+      load.limaInstance = machine.image?.limaInstance
+      return load
     }
   }
 

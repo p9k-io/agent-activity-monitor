@@ -6,6 +6,28 @@ import Testing
 struct BelongingTests {
   typealias Scene = VerdictScene
 
+  @Test(arguments: ["reordercap", "rawshark", "captype"])
+  func `a Session can use a Wireshark tool on its own`(file: String) throws {
+    let tool = ProcessRecord.make(
+      200, path: "/Applications/Wireshark.app/Contents/MacOS/" + file,
+      arguments: [file, "example.pcap"], markers: ["ID": "a"])
+    let scene = Scene.session(.working, tool)
+    let profile = try #require(scene.profile(of: 200))
+    #expect(profile.belonging == Self.checkout)
+    #expect(profile.program.name == file)
+    let proposal = try #require(scene.proposal(ending: 200))
+    #expect(proposal.applications.isEmpty)
+  }
+
+  @Test func `the name of a capture file cannot make captype a part of Wireshark`() {
+    let folder = "/Applications/Wireshark.app/Contents/MacOS/"
+    let app = ProcessRecord.make(100, path: folder + "Wireshark")
+    let tool = ProcessRecord.make(
+      200, parent: 100, path: folder + "captype", arguments: ["captype", "lsp-proxy"])
+    #expect(ProgramCatalog.standard.program(of: tool).name == "captype")
+    #expect(ProgramCatalog.learned([app, tool]).program(of: tool).name == "Wireshark")
+  }
+
   struct Case: Sendable, CustomTestStringConvertible {
     let whose: String
     let belonging: Belonging
