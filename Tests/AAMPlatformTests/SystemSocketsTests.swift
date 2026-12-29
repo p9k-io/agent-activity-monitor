@@ -41,6 +41,19 @@ struct SystemSocketsTests {
     #expect(source.table(of: [server.pid]).clients(of: [server.pid]) == Peers(unknown: 1))
   }
 
+  @Test func `somebody who connects from another address more than once is one client`() throws {
+    let server = try WorkingHelper("listen-outside", 3)
+    defer { server.letGo() }
+    let port = try #require(UInt16(try server.work()[0]))
+
+    let table = source.table(of: [server.pid])
+
+    let listener = Listener(pid: server.pid, port: port, reach: .network)
+    #expect(table.listeners == [listener])
+    #expect(table.clients(of: [server.pid]) == Peers(outsideThisMac: 3))
+    #expect(table.clients(of: listener) == 1)
+  }
+
   @Test func `a Unix socket is found with who offers it and with who is connected to it`() throws {
     let scratch = try TemporaryDirectory()
     let server = try WorkingHelper("listen-unix", "socket", in: scratch.url)

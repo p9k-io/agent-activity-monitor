@@ -183,7 +183,8 @@ extension Connection {
     self.init(
       pid: pid, localPort: local.port, remotePort: remote.port,
       // Whoever connects to an address the Mac has in a network does so from that address.
-      peerIsThisMac: remote.address == local.address || Reach(address: remote.address) == .thisMac)
+      peerIsThisMac: remote.address == local.address || Reach(address: remote.address) == .thisMac,
+      peerAddress: remote.address)
   }
 }
 

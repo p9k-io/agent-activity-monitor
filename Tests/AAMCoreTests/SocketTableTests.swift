@@ -203,6 +203,28 @@ struct SocketTableClientsTests {
     #expect(table.clients(of: updates) == 1)
   }
 
+  /// A browser on a phone holds up to six connections to a server.
+  @Test func `somebody outside this Mac who connects more than once is one client`() {
+    let page = Listener(pid: server, port: 3000, reach: .network)
+    let phone: [UInt8] = [192, 0, 2, 7]
+    let tablet: [UInt8] = [192, 0, 2, 8]
+    func table(_ addresses: [UInt8]...) -> SocketTable {
+      SocketTable(
+        listeners: [page],
+        connections: addresses.enumerated().map { place, address in
+          Connection(
+            pid: server, localPort: 3000, remotePort: UInt16(50_001 + place), peerIsThisMac: false,
+            peerAddress: address)
+        })
+    }
+
+    #expect(table(phone, phone, tablet, phone).clients(of: page) == 2)
+    // Without an address nobody can tell whether it is the same one again.
+    #expect(table(phone, [], []).clients(of: page) == 3)
+    // Whoever asks about a process hears of every connection that leads away from this Mac.
+    #expect(table(phone, phone, tablet).clients(of: [server]) == Peers(outsideThisMac: 3))
+  }
+
   @Test func `a port that a process has open more than once is one port`() {
     let table = SocketTable(
       listeners: [

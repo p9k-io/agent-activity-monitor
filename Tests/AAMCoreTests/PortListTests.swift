@@ -68,14 +68,38 @@ struct PortListTests {
     #expect(list.state(of: 8080) == .taken([list.taken[1]]))
   }
 
-  @Test func `two processes that hold one port are both listed`() {
+  @Test(arguments: [Reach.thisMac, .network])
+  func `two processes that hold one port are both listed`(reach: Reach) {
     let list = Self.list(
       Self.scene.with {
-        $0.foreign = [ForeignListener(pid: 300, name: "exampled", port: 3000, reach: .network)]
+        $0.foreign = [ForeignListener(pid: 300, name: "exampled", port: 3000, reach: reach)]
       })
 
     #expect(list.taken.map(\.pid) == [200, 300])
     #expect(list.state(of: 3000) == .taken(list.taken))
+  }
+
+  /// macOS goes on naming whoever has opened a port, also after they have handed it to another
+  /// process and ended, as `ssh -f` does.
+  @Test func `a port of yours is not listed again for somebody who is gone`() {
+    let list = Self.list(
+      Self.scene.with {
+        $0.foreign = [ForeignListener(pid: 999, name: "example", port: 3000, reach: .thisMac)]
+      })
+
+    #expect(list.taken.map(\.pid) == [200])
+    #expect(list.state(of: 3000) == .taken(list.taken))
+  }
+
+  /// Then it is not the same port, but one of a program that has just started.
+  @Test func `somebody nobody knows is listed at a port of yours when they are heard further`() {
+    let list = Self.list(
+      Self.scene.with {
+        $0.foreign = [ForeignListener(pid: 999, name: "somebody", port: 3000, reach: .network)]
+      })
+
+    #expect(list.taken.map(\.pid) == [200, 999])
+    #expect(list.taken.map(\.reach) == [.thisMac, .network])
   }
 
   /// Of a process that could be read only in part, both sources know something.

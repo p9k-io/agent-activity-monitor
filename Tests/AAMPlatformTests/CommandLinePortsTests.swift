@@ -65,6 +65,24 @@ struct CommandLinePortsTests: CommandLineSuite {
     #expect(row?["clients"] == .integer(1))
   }
 
+  /// `ssh -f` leaves its port to a copy of itself and ends, and a server may outlive the process
+  /// that has opened its port for it. `nettop` goes on naming the one that is gone.
+  @Test func `a port that was handed on is listed for whoever holds it, and for nobody else`()
+    throws
+  {
+    let helper = try WorkingHelper("hand-over", "127.0.0.1")
+    defer { helper.letGo() }
+    let printed = try helper.work()
+    let holder = try #require(Int64(printed[1]))
+
+    let result = try run("ports", printed[0], "--json")
+
+    let report = try JSONDecoder().decode(JSONValue.self, from: result.output)
+    #expect(report["ports"]?.array?.map { $0["pid"] } == [.integer(holder)])
+    // On a Mac with a lot to do the ports of other users may not be there in time.
+    #expect(!toolsMustAnswer || report["foreignPortsRead"] == .bool(true))
+  }
+
   @Test func `a free port ends with 1`() throws {
     let port = try unusedPort()
 

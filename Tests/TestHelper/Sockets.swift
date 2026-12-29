@@ -7,6 +7,14 @@ func runSocketMode(_ mode: String, _ argument: String) -> Bool {
     workWhenAsked { listen(on: argument) }
   case "connect":
     waitForEnd(of: connect(SOCK_STREAM, to: argument))
+  case "listen-outside":
+    workWhenAsked { listen(visitedTimes: Int32(argument) ?? 0) }
+  case "hand-over":
+    workWhenAsked { waitpid(start("open-and-end", argument), nil, 0) }
+  case "open-and-end":
+    leavePort(on: argument)
+  case "stay":
+    waitForByte()
   case "listen-unix":
     workWhenAsked { listen(at: argument) }
   case "connect-unix":
@@ -57,6 +65,30 @@ private func listen(on address: String) {
     close(server)
   }
   exit(77)
+}
+
+/// Listens for everybody, with that many connections from another address than the one they go to.
+/// Somebody outside this Mac looks like that to a server, and this way it takes no network.
+private func listen(visitedTimes count: Int32) {
+  let (server, place) = makeSocket(SOCK_STREAM, for: "::")
+  must(bind(server, place.ai_addr, place.ai_addrlen))
+  must(listen(server, count))
+  let port = port(of: server)
+  for _ in 0..<count {
+    _ = connect(SOCK_STREAM, to: "::1 \(port)", from: "fe80::1%lo0")
+    must(accept(server, nil, nil))
+  }
+  print(port)
+}
+
+/// Opens a port of the address and leaves it to a copy of this process, which holds it until
+/// standard input closes.
+private func leavePort(on address: String) {
+  let (server, place) = makeSocket(SOCK_STREAM, for: address)
+  must(bind(server, place.ai_addr, place.ai_addrlen))
+  must(listen(server, 1))
+  print(port(of: server))
+  print(start("stay", address))
 }
 
 /// Listens on a port of the address and gives everybody who connects back what they have sent,
@@ -136,22 +168,33 @@ private func must(_ result: Int32) -> Int32 {
   return result
 }
 
-/// A socket that fits the address, and the address the way the system takes it.
-private func makeSocket(
-  _ kind: Int32, for address: String, port: String = "0"
-) -> (socket: Int32, address: addrinfo) {
+/// An address the way the system takes it.
+private func resolve(_ address: String, port: String = "0", for kind: Int32) -> addrinfo {
   var wanted = addrinfo()
   wanted.ai_flags = AI_NUMERICHOST
   wanted.ai_socktype = kind
   var found: UnsafeMutablePointer<addrinfo>?
   guard getaddrinfo(address, port, &wanted, &found) == 0, let found else { exit(68) }
-  return (must(socket(found.pointee.ai_family, kind, 0)), found.pointee)
+  return found.pointee
+}
+
+/// A socket that fits the address, and the address the way the system takes it.
+private func makeSocket(
+  _ kind: Int32, for address: String, port: String = "0"
+) -> (socket: Int32, address: addrinfo) {
+  let place = resolve(address, port: port, for: kind)
+  return (must(socket(place.ai_family, kind, 0)), place)
 }
 
 /// A socket that is connected to an address and a port, which are written with a space between.
-private func connect(_ kind: Int32, to target: String) -> Int32 {
+///
+/// - Parameter own: The address it connects from. Without one the system picks it.
+private func connect(_ kind: Int32, to target: String, from own: String? = nil) -> Int32 {
   let parts = target.split(separator: " ").map(String.init)
   let (client, server) = makeSocket(kind, for: parts[0], port: parts[1])
+  if let place = own.map({ resolve($0, for: kind) }) {
+    must(bind(client, place.ai_addr, place.ai_addrlen))
+  }
   must(connect(client, server.ai_addr, server.ai_addrlen))
   return client
 }

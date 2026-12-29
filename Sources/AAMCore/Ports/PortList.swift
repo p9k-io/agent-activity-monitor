@@ -61,8 +61,15 @@ public struct PortList: Sendable, Equatable {
         $0.port, $0.reach, of: $0.pid, called: "process \($0.pid)",
         clients: facts.sockets?.clients(of: $0))
     }
+    // macOS goes on naming whoever has opened a port, also after they have handed it to another
+    // process and ended. So somebody the look did not find is no second holder of a port of yours,
+    // unless they are heard further.
     let others = (facts.foreign ?? []).filter { listener in
-      !own.contains { $0.pid == listener.pid && $0.port == listener.port }
+      let isFound = holders[listener.pid] != nil
+      return !own.contains {
+        $0.port == listener.port
+          && ($0.pid == listener.pid || !isFound && $0.reach >= listener.reach)
+      }
     }
     .map { port($0.port, $0.reach, of: $0.pid, called: $0.name, clients: nil) }
     taken = (own + others).sorted { ($0.port, $0.pid) < ($1.port, $1.pid) }

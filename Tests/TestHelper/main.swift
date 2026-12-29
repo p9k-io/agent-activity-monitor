@@ -44,7 +44,13 @@ import IOKit.pwr_mgt
 //
 //   aam-test-helper listen <address>         listens there with a client connected, and prints
 //                                            the port and the client's process identifier
-//   aam-test-helper listen-unix <path>       the same with a Unix socket, which has no port
+//   aam-test-helper listen-outside <count>   listens for everybody, connected that many times with
+//                                            one address that seems to be outside this Mac, and
+//                                            prints the port
+//   aam-test-helper hand-over <address>      has a process open a port there, leave it to a copy
+//                                            of itself and end, and prints the port and the copy
+//   aam-test-helper listen-unix <path>       listens there with a client connected, and prints the
+//                                            client. A Unix socket has no port
 //   aam-test-helper open-udp <address>       the same with a UDP port
 //   aam-test-helper answer <address>         listens there, prints the port, and answers whoever
 //                                            connects

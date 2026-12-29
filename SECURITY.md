@@ -25,7 +25,7 @@ One SQLite file, `~/Library/Application Support/io.p9k.agent-activity-monitor/aa
 
 - The arguments of processes and of Background items, which can hold passwords. All that is shown of them is the name of a Program or a script.
 - The titles of workspaces and panels in cmux, which can be anything. `aam` and the MCP server leave them out.
-- Which processes are connected with each other, and which ports they hold.
+- Which processes are connected with each other or with an address outside this Mac, and which ports they hold.
 - Files of Claude Code, Codex and OpenCode that lie beside conversations or hold them. [ADR 0002](docs/adr/0002-passive-observation-of-harness-files.md) says what is read there and what never is.
 
 The app uses the network only for updates.

@@ -7,12 +7,19 @@ public struct Connection: Sendable, Equatable {
   public let remotePort: UInt16
   /// Whether the other end is on this Mac too.
   public let peerIsThisMac: Bool
+  /// The address of the other end, which tells whether two connections lead to the same place.
+  /// Empty when nobody knows it.
+  public let peerAddress: [UInt8]
 
-  public init(pid: Int32, localPort: UInt16, remotePort: UInt16, peerIsThisMac: Bool) {
+  public init(
+    pid: Int32, localPort: UInt16, remotePort: UInt16, peerIsThisMac: Bool,
+    peerAddress: [UInt8] = []
+  ) {
     self.pid = pid
     self.localPort = localPort
     self.remotePort = remotePort
     self.peerIsThisMac = peerIsThisMac
+    self.peerAddress = peerAddress
   }
 }
 
@@ -178,9 +185,10 @@ public struct SocketTable: Sendable, Equatable {
     contacts.peers(of: pids) { $0 != nil }
   }
 
-  /// How many connected to this port. A process that did so more than once counts once.
+  /// How many connected to this port. Whoever did so more than once counts once: a process, or an
+  /// address outside this Mac.
   public func clients(of listener: Listener) -> Int {
-    contacts.peers(of: [listener.pid]) { $0 == .port(listener.port) }.count
+    contacts.clients(of: listener)
   }
 }
 
@@ -202,6 +210,8 @@ private struct Contacts: Sendable, Equatable {
     /// Everybody who holds the other end. Nobody when it was not found.
     var pids: [Int32] = []
     var isOutsideThisMac = false
+    /// Where the other end is. Empty when nobody knows it.
+    var address: [UInt8] = []
     /// Nil when it was not the other side that opened the connection.
     var offer: Offer?
   }
@@ -226,6 +236,17 @@ private struct Contacts: Sendable, Equatable {
     }
     peers.pids.subtract(pids)
     return peers
+  }
+
+  /// How many came to this port. Whoever is outside this Mac is known by their address. Where that
+  /// is missing, each connection stands for somebody else.
+  func clients(of listener: Listener) -> Int {
+    let offer = Offer.port(listener.port)
+    let addresses = (places[listener.pid] ?? []).map { contacts[$0] }
+      .filter { $0.offer == offer && $0.isOutsideThisMac && !$0.address.isEmpty }
+      .map(\.address)
+    let all = peers(of: [listener.pid]) { $0 == offer }.count
+    return all - addresses.count + Set(addresses).count
   }
 
   private mutating func add(_ contact: Contact, for pids: [Int32]) {
@@ -284,7 +305,8 @@ private struct Contacts: Sendable, Equatable {
   ///   - hosts: Who offers the port this end is at. The other side came to it then.
   private mutating func add(_ end: Connection, others: [Int32], hosts: [Int32], offer: Offer) {
     let contact = Contact(
-      pids: others, isOutsideThisMac: !end.peerIsThisMac, offer: hosts.isEmpty ? nil : offer)
+      pids: others, isOutsideThisMac: !end.peerIsThisMac, address: end.peerAddress,
+      offer: hosts.isEmpty ? nil : offer)
     // Whoever holds a connection to a port without offering it was handed it by a host.
     add(contact, for: hosts.contains(end.pid) ? [end.pid] : [end.pid] + hosts)
   }
