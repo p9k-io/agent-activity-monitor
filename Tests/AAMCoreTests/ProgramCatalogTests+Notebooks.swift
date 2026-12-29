@@ -40,8 +40,8 @@ extension ProgramCatalogTests {
     ("/opt/bin/python3", ["python3", "/opt/bin/jupyter-run", "--existing=\(connection)", "a.py"]),
     ("/opt/bin/node", ["node", "build.js", "/work/storefront/kernel-options.json"]),
     ("/opt/bin/node", ["node", "build.js", "/work/storefront/kernel-6.12.json"]),
-    // A program can call itself whatever it likes.
-    ("/opt/bin/sleep", ["kernel-1.json", "600"]),
+    // That is what it is called itself, and nothing stands in front of it.
+    ("/work/kernel-1.json", ["/work/kernel-1.json", "600"]),
     // Whoever runs it in a container has to be told of the container.
     ("/opt/bin/docker", ["docker", "run", "example/julia", "julia", connection]),
   ]
