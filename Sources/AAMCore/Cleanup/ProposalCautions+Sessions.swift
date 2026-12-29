@@ -174,6 +174,32 @@ extension ProposalCautions {
     return Caution(key: "mayShow:\(session.id)", text: text)
   }
 
+  // MARK: Sessions that may end
+
+  /// What a shell or a terminal server ends with, and what npm hands on that it was asked to exit.
+  /// Of what runs in there a person has to know as much as of what ends.
+  var ofSessionsThatMayEnd: [Caution] {
+    let groups = sessions.mayEnd + sessions.mayLoseWindow
+    return mayEnd + goingOn(groups.map(\.session))
+      + sessions.mayEnd.compactMap { mayShow($0.session) }
+  }
+
+  /// Of one that goes on elsewhere, in an engine or in another window, only a window may close.
+  private var mayEnd: [Caution] {
+    let isWhole = Dictionary(grouping: sessions.mayEnd) { service(of: $0) == nil }
+    let windows = (isWhole[false] ?? []) + sessions.mayLoseWindow
+    return each((isWhole[true] ?? []).map(\.session), "mayEnd") {
+      "The Session \($0) runs in it and may end too."
+    } many: {
+      "\($0) Sessions run in it and may end too: \($1)."
+    }
+      + each(windows.map(\.session), "mayEnd") {
+        "A window of the Session \($0) runs in it and may close too."
+      } many: {
+        "Windows of \($0) Sessions run in it and may close too: \($1)."
+      }
+  }
+
   // MARK: Engines
 
   /// Whose work ends with an engine, those that work first. Their windows stay open, so nothing
@@ -233,9 +259,11 @@ extension ProposalCautions {
     [SessionState.working, .background].flatMap { state in sessions.filter { $0.state == state } }
   }
 
-  /// The Sessions that have a window in an engine. It closes with the engine.
+  /// The Sessions that have a window in an engine. It closes with the engine, and may do so when
+  /// that ends alone.
   var ofGuests: [Caution] {
     nested(sessions.closing.map(\.session)) + lostWindows(of: sessions.losingWindow.map(\.session))
+      + mayEnd
   }
 
   /// What an engine runs for nobody in particular may be needed by any Session in there.

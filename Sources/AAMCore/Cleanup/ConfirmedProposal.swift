@@ -6,19 +6,19 @@ extension CleanupProposal {
   /// started meanwhile may be the very work the program does to end cleanly.
   ///
   /// - Returns: Nil when there is something they were not told, so they have to be asked again.
-  public func confirmed(as shown: CleanupProposal) -> CleanupProposal? {
+  func confirmed(as shown: CleanupProposal) -> CleanupProposal? {
     guard means == shown.means, cautions.allSatisfy(shown.tells) else { return nil }
     let seen = Set(shown.ending.map(\.id))
     let signalled = Set(shown.targets.map(\.id))
-    // Whoever was told that something is only asked has not agreed to a signal. To ask what was
-    // to get one takes nothing away from them.
-    let applications = applications.filter { signalled.union(shown.applications).contains($0) }
+    // Whoever was told that something is only asked, or ends with what is asked, has not agreed to
+    // a signal. To ask it takes nothing away from them, whatever they have agreed to.
+    let applications = applications.filter(seen.contains)
     let targets = targets.filter { signalled.contains($0.id) }
     let left = applications.isEmpty ? [] : leftToApplications.filter { seen.contains($0.key) }
     let going = Set(targets.map(\.id) + applications + left.map(\.key))
     return CleanupProposal(
-      id: id, title: title, message: message, cautions: cautions, means: means, asked: asked,
-      ending: ending.filter { going.contains($0.id) },
+      id: id, title: title, message: message, cautions: cautions, calledStale: calledStale,
+      means: means, asked: asked, ending: ending.filter { going.contains($0.id) },
       things: things.map { $0.intersection(going) }.filter { !$0.isEmpty }, targets: targets,
       applications: applications,
       stoppingContainers: stoppingContainers.intersection(applications), leftToApplications: left,

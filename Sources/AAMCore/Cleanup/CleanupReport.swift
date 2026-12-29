@@ -39,6 +39,9 @@ public struct CleanupReport: Sendable, Equatable, FinishedCleanup {
   public var usedAfter: UInt64?
   /// What still runs although nobody was asked about it. It ends only when a person wants that.
   public private(set) var startedMeanwhile: [Newcomer]
+  /// How to reopen the Sessions that are closed by now. One that only ran in what has ended can go
+  /// on all the same, or close a moment later.
+  public private(set) var resume: [CleanupProposal.Resume]
 
   private let asked: [Application]
   var exits: CleanupExits
@@ -88,6 +91,7 @@ public struct CleanupReport: Sendable, Equatable, FinishedCleanup {
     }
     startedMeanwhile = Aftermath.startedMeanwhile(shown: shown, confirming: reading, after: after)
       .map { Newcomer(id: $0.key, name: names.program(of: $0).name) }
+    resume = confirmed.resume
     follow(after)
   }
 
@@ -104,6 +108,7 @@ public struct CleanupReport: Sendable, Equatable, FinishedCleanup {
   ) -> Bool {
     guard let still = snapshot.stillRunning else { return false }
     startedMeanwhile.removeAll { !still.contains($0.id) }
+    resume = confirmed.resume.filter { still.isDisjoint(with: $0.windows) }
     return exits.follow(still, besides: others)
   }
 

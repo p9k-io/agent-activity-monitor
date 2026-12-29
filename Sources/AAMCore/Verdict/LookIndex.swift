@@ -204,11 +204,12 @@ final class LookIndex {
   func session(_ id: SessionID) -> Session? { sessions.first { $0.id == id } }
 
   /// The Sessions with a window below a process. Most processes have none, so each is counted
-  /// from its windows upwards.
+  /// from its windows upwards. A window that has ended already ends with nothing.
   private lazy var sessionsBelow: [Int32: [Session]] = {
     var below: [Int32: [Session]] = [:]
     for session in sessions {
-      let above = session.windows.flatMap { tree.ancestors(of: $0.pid).map(\.pid) }
+      let windows = session.windows.filter { running($0)?.isZombie == false }
+      let above = windows.flatMap { tree.ancestors(of: $0.pid).map(\.pid) }
       for pid in Set(above) { below[pid, default: []].append(session) }
     }
     return below
@@ -218,6 +219,16 @@ final class LookIndex {
   func sessions(below process: ProcessRecord) -> [Session] {
     let own = places[process.pid]?.session?.id
     return (sessionsBelow[process.pid] ?? []).filter { $0.id != own }
+  }
+
+  /// The Sessions with a window among some processes or below one of them, whether what is in
+  /// between may be ended or not.
+  func sessions(withWindowIn processes: [ProcessRecord]) -> [Session] {
+    processes.flatMap { process in
+      let own = places[process.pid]?.session
+      return (own?.windows.contains(process.key) == true ? [own].compactMap(\.self) : [])
+        + (sessionsBelow[process.pid] ?? [])
+    }
   }
 
   /// The Sessions that end when an engine does: those whose work it does, and those with a window

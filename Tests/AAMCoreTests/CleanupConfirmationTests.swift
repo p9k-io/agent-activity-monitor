@@ -23,12 +23,9 @@ struct CleanupConfirmationTests {
   }
 
   @Test func `what was shown and still runs is carried out`() throws {
-    let now = Self.tree.with { $0.processes.removeAll { $0.pid == 201 } }
-    let shown = try #require(Self.tree.proposal(for: Self.ofVite))
-    let confirmed = try #require(now.proposal(for: Self.ofVite)?.confirmed(as: shown))
+    let now = Self.tree.with { $0.processes.removeAll { $0.pid == 202 } }
 
-    #expect(confirmed.signalled == [200])
-    #expect(try confirm(now: now) == .goesAhead(confirmed))
+    #expect(try confirm(now: now).confirmed?.signalled == [200, 201])
   }
 
   @Test func `a person is asked again when there is something they were not told`() throws {
@@ -51,6 +48,9 @@ struct CleanupConfirmationTests {
     #expect(!proposal.canProceed)
     #expect(proposal.message == "Agent Activity Monitor runs in it.")
     #expect(try confirm(now: now) == .asksAgain(proposal))
+    // Nor does anything else of it end, wherever that hangs by now.
+    let handedOver = Self.orphaned.with { $0.protected = [200] }
+    #expect(try confirm(now: handedOver).askedAgain?.canProceed == false)
   }
 
   @Test func `a person who was told that something is only asked is asked before it gets a signal`()
@@ -65,6 +65,146 @@ struct CleanupConfirmationTests {
     #expect(
       try confirm(subject, shown: script(inDock: true), now: script(inDock: false))
         == .asksAgain(now))
+  }
+
+  /// It works for others as well, and nobody could tell when the dialog was made.
+  @Test func `what turned out to be an engine is not ended with the rest`() throws {
+    let now = Scene(processes: [Rules.pm2]).serving(0, below: 60)
+    let subject = CleanupSubject.process(Rules.pm2.key, withWhatItStarted: true)
+    let shown = try #require(now.with { $0.engines = [] }.proposal(for: subject))
+    #expect(shown.signalled == [60, 300])
+
+    #expect(now.look.proposer.confirm(shown, for: subject).askedAgain?.signalled == [60])
+  }
+
+  // MARK: What started it has ended, and it goes on
+
+  /// macOS has given the worker to launchd, so nothing a person has asked for leads to it any more.
+  static let orphaned = tree.with {
+    $0.processes = [
+      ProposalOfProcessTests.vite, .make(202, path: "/opt/bin/worker", cwd: Scene.storefront),
+    ]
+  }
+
+  /// Every way to a dialog that shows the server with both processes below it.
+  static let ways: [CleanupSubject] = [
+    ofVite, .processes([key(200)]), .request("r1"), ConfirmedProposalTests.findings(of: tree),
+    .group(tree.look.groups.first { $0.processes.contains(key(200)) }!.id),
+  ]
+
+  static func asking(_ scene: Scene) -> Scene {
+    scene.with {
+      $0.requests = [
+        CleanupRequest(
+          id: "r1", createdAt: Scene.now, requester: nil, reason: "", targets: [key(200)])
+      ]
+    }
+  }
+
+  @Test(arguments: ways)
+  func `what was on show and still runs ends, although what started it has ended`(
+    subject: CleanupSubject
+  ) throws {
+    let answer = try confirm(
+      subject, shown: Self.asking(Self.tree), now: Self.asking(Self.orphaned))
+
+    let confirmed = try #require(answer.confirmed)
+    #expect(Set(confirmed.signalled) == [200, 202])
+    // To a person it is still one thing.
+    #expect(confirmed.things.map { Set($0.map(\.pid)) } == [[200, 202]])
+  }
+
+  @Test func `what was to go on does so, whatever has become of the rest`() throws {
+    let alone = CleanupSubject.process(Self.key(200), withWhatItStarted: false)
+
+    #expect(try confirm(alone, now: Self.orphaned).confirmed?.signalled == [200])
+  }
+
+  /// By now it runs as root, so it is left alone with everything below it.
+  @Test func `whoever has read that something ends is asked again when it goes on`() throws {
+    let now = Self.tree.with {
+      $0.processes[1] = .make(201, parent: 200, path: "/opt/bin/esbuild", user: 0)
+    }
+
+    let again = try #require(try confirm(now: now).askedAgain)
+
+    #expect(again.signalled == [200])
+    #expect(now.look.proposer.confirm(again, for: Self.ofVite).confirmed?.signalled == [200])
+  }
+
+  /// What is new is on show by then, and whatever is told about the rest has to be known again.
+  @Test func `whoever has read what is new is not asked a third time`() throws {
+    let before = Scene.leftBehind(ProposalOfProcessTests.vite, ProposalOfProcessTests.esbuild)
+    let now = Scene.leftBehind(
+      .make(201, path: "/opt/bin/esbuild", cwd: Scene.storefront),
+      .make(203, parent: 201, path: "/opt/bin/worker", cwd: Scene.storefront)
+    ).with { $0.idle[201] = Rules.seen(minutes: 4) }
+
+    let again = try #require(try confirm(shown: before, now: now).askedAgain)
+
+    #expect(again.signalled == [201, 203])
+    #expect(now.look.proposer.confirm(again, for: Self.ofVite).confirmed?.signalled == [201, 203])
+  }
+
+  // MARK: What an application has left behind
+
+  static let example = ProcessRecord.make(
+    200, path: "/Applications/Example.app/Contents/MacOS/Example")
+  static let ofExample = CleanupSubject.process(example.key, withWhatItStarted: true)
+
+  /// It was to end with the one that has started it, and that has quit by itself.
+  @Test func `an application that goes on is asked to quit as well`() throws {
+    let other = "/Applications/Other.app/Contents/MacOS/Other"
+    let before = Scene(processes: [Self.example, .make(210, parent: 200, path: other)])
+
+    let confirmed = try #require(
+      try confirm(Self.ofExample, shown: before, now: Scene(processes: [.make(210, path: other)]))
+        .confirmed)
+
+    #expect(confirmed.applications.map(\.pid) == [210])
+    #expect(confirmed.targets.isEmpty)
+  }
+
+  /// A person was told that it ends with the application, and of no signal.
+  @Test func `anything else that goes on gets a signal only when a person agrees to that`() throws {
+    let worker = "/opt/bin/worker"
+    let before = Scene(processes: [Self.example, .make(201, parent: 200, path: worker)])
+    let now = Scene(processes: [.make(201, path: worker)])
+
+    let again = try #require(try confirm(Self.ofExample, shown: before, now: now).askedAgain)
+
+    #expect(again.signalled == [201])
+    #expect(now.look.proposer.confirm(again, for: Self.ofExample).confirmed?.signalled == [201])
+  }
+
+  // MARK: What is not Stale any more
+
+  /// A dev server that only its folder is known by can go for as long as nobody works there. While
+  /// the dialog is open a Session in that folder goes to work.
+  @Test(arguments: [false, true])
+  func `what the app has called Stale and does not any more is asked about again`(
+    isAboutFinding: Bool
+  ) throws {
+    let before = Scene.leftBehind(
+      .make(200, path: Rules.node, arguments: Rules.dev, cwd: Scene.storefront))
+    let now = before.with { scene in
+      scene.processes += [Scene.terminal, Scene.shell, Scene.window]
+      scene.sessions = [
+        .make(
+          "b", root: Scene.window, project: Scene.storefront, title: "Checkout redesign",
+          state: .working, lastActivity: Scene.now)
+      ]
+    }
+    let subject =
+      isAboutFinding
+      ? ConfirmedProposalTests.findings(of: before)
+      : .process(Self.key(200), withWhatItStarted: true)
+
+    let again = try #require(try confirm(subject, shown: before, now: now).askedAgain)
+
+    #expect(again.sentences.contains { $0.contains("no longer counts as Stale.") })
+    // Whoever has read that can say yes.
+    #expect(now.look.proposer.confirm(again, for: subject).confirmed?.signalled == [200])
   }
 
   // MARK: Nothing of it runs any more
@@ -114,11 +254,7 @@ struct CleanupConfirmationTests {
     let subject = CleanupSubject.session(open.id("a"))
     #expect(closed.proposal(for: subject) == nil)
 
-    guard case .goesAhead(let confirmed) = try confirm(subject, shown: open, now: closed) else {
-      Issue.record("It does not go ahead.")
-      return
-    }
-    #expect(confirmed.signalled == [200])
+    #expect(try confirm(subject, shown: open, now: closed).confirmed?.signalled == [200])
   }
 
   @Test func `what a person chose still ends when another one of the same name has started`() throws
@@ -133,10 +269,6 @@ struct CleanupConfirmationTests {
     // Two that have nothing to do with each other: nobody can tell which one is meant.
     #expect(now.proposal(for: subject) == nil)
 
-    guard case .goesAhead(let confirmed) = try confirm(subject, now: now) else {
-      Issue.record("It does not go ahead.")
-      return
-    }
-    #expect(confirmed.signalled == [200, 201, 202])
+    #expect(try confirm(subject, now: now).confirmed?.signalled == [200, 201, 202])
   }
 }

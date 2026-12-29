@@ -6,6 +6,8 @@ struct ProposalMaker {
   let judged: JudgedFindings
   let groups: [LoadGroup]
   let requests: [CleanupRequest]
+  /// What a person has just said yes to, when the proposal is made again because of that.
+  var shown: CleanupProposal?
 
   func proposal(for subject: CleanupSubject) -> CleanupProposal? {
     switch subject {
@@ -137,7 +139,7 @@ struct ProposalMaker {
         message: rests.count == 1 ? text(about: first, as: parts[0]) : text(about: projects),
         asked: asked, parts: parts, plan: look.planner.plan(for: asked, in: look.tree),
         refused: refusals(of: references.flatMap(\.processes)),
-        namedSessions: Set(rests.compactMap(\.session?.id))))
+        namedSessions: Set(rests.compactMap(\.session?.id)), isAboutFindings: true))
   }
 
   /// Nil for one that somebody has decided about already.
@@ -163,7 +165,7 @@ struct ProposalMaker {
 
   /// An engine works for others as well, so it ends only when a person has asked for that and
   /// nothing else.
-  private func isEngine(_ key: ProcessRecord.Key) -> Bool {
+  func isEngine(_ key: ProcessRecord.Key) -> Bool {
     look.reading.engines.contains { $0.engine.root == key }
   }
 
@@ -174,7 +176,7 @@ struct ProposalMaker {
 
   /// Those that none of the others takes along. What hangs below one that has to stay is not taken
   /// along by whoever is above that.
-  private func tops(of processes: [ProcessRecord]) -> [ProcessRecord] {
+  func tops(of processes: [ProcessRecord]) -> [ProcessRecord] {
     let keys = Set(processes.map(\.key))
     return processes.filter { process in
       !look.tree.ancestors(of: process.pid).contains { above in
@@ -193,9 +195,9 @@ struct ProposalMaker {
     return Selection(
       parts: tops(of: plan.ending.filter { asked.contains($0.key) }).map { top in
         let name = look.names.program(of: top).name
-        // Another one of them may have the same name and be gone by the time a person says yes.
+        // Another one of them may have the same name, and be gone by the time a person says yes.
         return ProposalDraft.Part(
-          key: keys.count == 1 ? name : "\(name) \(top.pid)", name: name, tops: [top],
+          key: "\(name) \(top.pid)", name: name, tops: [top],
           members: look.planner.plan(for: [top.key], in: look.tree).ending)
       },
       plan: plan, refused: refusals(of: keys))
@@ -386,6 +388,7 @@ struct ProposalMaker {
   // MARK: The proposal
 
   private func proposal(_ draft: ProposalDraft) -> CleanupProposal {
+    let draft = shown.map { self.draft(draft, asShownIn: $0) } ?? draft
     let plan = draft.plan
     let sessions = ConcernedSessions(plan, in: look)
     let ending = plan.ending.map { process in
@@ -396,12 +399,11 @@ struct ProposalMaker {
     }
     let signalled = Set(plan.targets.map(\.key))
     let command = command(for: plan)
+    let cautions = ProposalCautions(
+      draft, sessions: sessions, command: command, look: look, judged: judged)
     return CleanupProposal(
-      id: draft.id, title: draft.title, message: draft.message,
-      cautions: ProposalCautions(
-        draft, sessions: sessions, command: command, look: look, judged: judged
-      ).all,
-      means: draft.means, asked: draft.asked, ending: ending,
+      id: draft.id, title: draft.title, message: draft.message, cautions: cautions.all,
+      calledStale: cautions.calledStale, means: draft.means, asked: draft.asked, ending: ending,
       things: draft.parts.map { Set($0.members.map(\.key)) }.filter { !$0.isEmpty },
       targets: ending.filter { signalled.contains($0.id) }, applications: plan.applications,
       stoppingContainers: Set(
@@ -411,7 +413,7 @@ struct ProposalMaker {
         ? Set(plan.targets.filter(\.ignoresPoliteRequest).map(\.key)) : [],
       staysRunning: sessions.closing.flatMap(sessions.goingOn),
       refused: draft.refused + plan.refused,
-      resume: sessions.closing.flatMap { resume($0.session) }, command: command,
+      resume: (sessions.closing + sessions.mayEnd).flatMap { resume($0.session) }, command: command,
       request: draft.request,
       takenAt: look.now)
   }
@@ -433,11 +435,16 @@ struct ProposalMaker {
   private func resume(_ session: Session) -> [CleanupProposal.Resume] {
     var resume: [CleanupProposal.Resume] = []
     if let command = session.resumeCommand {
-      resume.append(.init(session: session.id, title: session.displayTitle, command: command))
+      resume.append(
+        .init(
+          session: session.id, title: session.displayTitle, command: command,
+          windows: session.windows))
     }
     if let other = session.mayShow, let command = other.resumeCommand {
       resume.append(
-        .init(session: other.id, title: other.title ?? "Another conversation", command: command))
+        .init(
+          session: other.id, title: other.title ?? "Another conversation", command: command,
+          windows: session.windows))
     }
     return resume
   }

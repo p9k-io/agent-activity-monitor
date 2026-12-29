@@ -32,16 +32,21 @@ public struct CleanupProposal: Sendable, Equatable, Identifiable {
     }
   }
 
-  /// How to reopen a Session the Cleanup would end.
+  /// How to reopen a Session the Cleanup would end, or that may end because of it.
   public struct Resume: Sendable, Equatable, Identifiable {
     public let session: SessionID
     public let title: String
     public let command: String
+    /// The windows it has now. As long as one of them is open there is nothing to reopen.
+    let windows: [ProcessRecord.Key]
 
-    public init(session: SessionID, title: String, command: String) {
+    public init(
+      session: SessionID, title: String, command: String, windows: [ProcessRecord.Key]
+    ) {
       self.session = session
       self.title = title
       self.command = command
+      self.windows = windows
     }
 
     public var id: SessionID { session }
@@ -57,6 +62,9 @@ public struct CleanupProposal: Sendable, Equatable, Identifiable {
   public let message: String
   /// What a person must know before saying yes.
   public let cautions: [Caution]
+  /// What the app has called Stale by the time a person sees this. When it is not so any more, they
+  /// have to be told, whatever they had asked for.
+  let calledStale: Set<ProcessRecord.Key>
   public let means: Means
   /// The processes asked for. What they started is ended with them.
   public let asked: [ProcessRecord.Key]

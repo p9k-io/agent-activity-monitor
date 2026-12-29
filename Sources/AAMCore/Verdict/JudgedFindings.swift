@@ -234,14 +234,12 @@ struct JudgedFindings {
     }
   }
 
+  /// One whose window hangs below something that has to stay is no better off: what that runs in
+  /// ends, and it may end with it.
   private func holdsOpenSession(_ entry: Entry) -> Objection? {
     // One that nobody has touched for a day was found for its windows.
     let found = entry.finding.kind == .idleSession ? entry.finding.session : nil
-    let sessions = entry.targets.compactMap { target in
-      look.place(of: target)?.session.flatMap { session in
-        session.id != found && session.windows.contains(target.key) ? session : nil
-      }
-    }
+    let sessions = look.sessions(withWindowIn: entry.targets).filter { $0.id != found }
     guard let first = sessions.first else { return nil }
     let count = Set(sessions.map(\.id)).count
     return .instead(

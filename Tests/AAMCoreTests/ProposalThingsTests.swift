@@ -58,9 +58,10 @@ struct ProposalThingsTests {
     let now = Self.tree.with {
       $0.processes.append(.make(203, parent: 200, path: "/opt/bin/new", cwd: Scene.storefront))
     }
-    let shown = try #require(Self.tree.proposal(ending: 200))
+    let subject = ConfirmedProposalTests.ofVite
+    let shown = try #require(Self.tree.proposal(for: subject))
 
-    let confirmed = try #require(now.proposal(ending: 200)).confirmed(as: shown)
+    let confirmed = now.look.proposer.confirm(shown, for: subject).confirmed
 
     #expect(things(confirmed) == [[200, 201, 202]])
   }

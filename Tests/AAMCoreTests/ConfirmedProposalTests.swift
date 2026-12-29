@@ -12,13 +12,17 @@ struct ConfirmedProposalTests {
   static let vite = ProposalOfProcessTests.vite
   static let ofVite = CleanupSubject.process(vite.key, withWhatItStarted: true)
 
+  struct Ended: Error {}
+
   /// What a person agrees to when they say yes to what one look proposed while another one finds
   /// this. Nil when they have to be asked again.
   func confirmed(
     _ subject: CleanupSubject = ofVite, shown before: Scene, now: Scene
   ) throws -> CleanupProposal? {
     let shown = try #require(before.proposal(for: subject))
-    return try #require(now.proposal(for: subject)).confirmed(as: shown)
+    let answer = now.look.proposer.confirm(shown, for: subject)
+    if answer == .hasEnded { throw Ended() }
+    return answer.confirmed
   }
 
   /// The findings of a look as a person has chosen them all.
@@ -36,14 +40,14 @@ struct ConfirmedProposalTests {
 
   @Test func `what has ended meanwhile is left out, and what has started is not added`() throws {
     let now = Self.tree.with {
-      $0.processes.removeAll { $0.pid == 201 }
+      $0.processes.removeAll { $0.pid == 202 }
       $0.processes.append(.make(203, parent: 200, path: "/opt/bin/new", cwd: Scene.storefront))
     }
 
     let confirmed = try #require(try confirmed(shown: Self.tree, now: now))
 
-    #expect(confirmed.signalled == [200])
-    #expect(confirmed.ending.map(\.process.pid) == [200])
+    #expect(confirmed.signalled == [200, 201])
+    #expect(confirmed.ending.map(\.process.pid) == [200, 201])
     #expect(confirmed.canProceed)
   }
 
@@ -61,13 +65,9 @@ struct ConfirmedProposalTests {
     let both = CleanupSubject.processes([ProposalOfProcessTests.worker.key, Self.vite.key])
     let shown = try #require(
       Self.tree.proposal(for: .processes([ProposalOfProcessTests.worker.key])))
-    let now = try #require(
-      Self.tree.with { $0.processes.removeAll { $0.pid == 202 } }.proposal(for: both))
+    let now = Self.tree.with { $0.processes.removeAll { $0.pid == 202 } }
 
-    let confirmed = try #require(now.confirmed(as: shown))
-
-    #expect(!confirmed.canProceed)
-    #expect(confirmed.ending.isEmpty)
+    #expect(now.look.proposer.confirm(shown, for: both) == .hasEnded)
   }
 
   @Test func `what turned out to be an application is asked, and never the other way round`() throws
@@ -83,15 +83,12 @@ struct ConfirmedProposalTests {
 
     let window = try #require(
       try confirmed(subject, shown: script(inDock: false), now: script(inDock: true)))
-    let without = try #require(
-      try confirmed(subject, shown: script(inDock: true), now: script(inDock: false)))
 
     #expect(window.applications.map(\.pid) == [200])
     #expect(window.targets.isEmpty)
     #expect(window.leftToApplications.map(\.pid) == [201])
-    // A person was told that it is asked and may refuse, so it gets no signal.
-    #expect(without.ending.isEmpty)
-    #expect(!without.canProceed)
+    // A person was told that it is asked and may refuse, so it gets no signal before they know.
+    #expect(try confirmed(subject, shown: script(inDock: true), now: script(inDock: false)) == nil)
   }
 
   /// It has the name of one that was shown, so a person is told nothing new about it.
@@ -120,7 +117,9 @@ struct ConfirmedProposalTests {
     let subject = CleanupSubject.process(
       ProposalOfMachineTests.machine.key, withWhatItStarted: true)
 
-    #expect(try confirmed(subject, shown: docker, now: alone)?.canProceed == false)
+    let shown = try #require(docker.proposal(for: subject))
+
+    #expect(alone.look.proposer.confirm(shown, for: subject) == .hasEnded)
   }
 
   @Test func `another way to end it has to be agreed to first`() throws {
@@ -184,6 +183,14 @@ struct ConfirmedProposalTests {
       $0.sockets = .connecting([(70, 200), (75, 200)])
     },
     Change("somebody has opened a Session in it") {
+      let window = ProcessRecord.make(210, parent: 201, path: "/opt/bin/codex")
+      $0.processes.append(window)
+      $0.sessions.append(.make("b", root: window, harness: .codex, title: "Rate limiter"))
+    },
+    Change(
+      "somebody has opened a Session in what goes on",
+      .process(vite.key, withWhatItStarted: false)
+    ) {
       let window = ProcessRecord.make(210, parent: 201, path: "/opt/bin/codex")
       $0.processes.append(window)
       $0.sessions.append(.make("b", root: window, harness: .codex, title: "Rate limiter"))

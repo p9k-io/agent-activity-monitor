@@ -17,9 +17,9 @@ struct CleanupReportView: View {
       MemoryPart(report: report)
       if let started = report.startedText { startedLine(started) }
     } middle: {
-      if !report.confirmed.resume.isEmpty {
+      if !report.resume.isEmpty {
         // What the question was about is not on show any more.
-        ResumeCommands(commands: report.confirmed.resume, hasTitles: true)
+        ResumeCommands(commands: report.resume, hasTitles: true)
       }
     } foot: {
       DoneButton()

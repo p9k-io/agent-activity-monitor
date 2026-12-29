@@ -120,12 +120,13 @@ complain "Only AAMPlatform and AAMCleanup may start another program, through Too
 
 # They write out what they start, and the end of one path they only look for. AAMCore names many more
 # programs, to say what they are for, and the app makes some up for its demo; neither of them can
-# start one.
+# start one. Xcode's own tool ends everything in a simulator at once, so it belongs to one file.
 folders='"([^"]*/)?(s?bin|libexec|MacOS)(/[^"]*)?"'
-tools='"(/bin/(launchctl|ps)|/usr/bin/(nettop|xcrun)|/usr/sbin/taskpolicy|(/Applications/cmux\.app/Contents/Resources|/opt/homebrew|/usr/local)/bin/cmux|/OpenCode\.app/Contents/MacOS/OpenCode)"'
+tools='"(/bin/(launchctl|ps)|/usr/bin/nettop|/usr/sbin/taskpolicy|(/Applications/cmux\.app/Contents/Resources|/opt/homebrew|/usr/local)/bin/cmux|/OpenCode\.app/Contents/MacOS/OpenCode)"'
+simulators='^Sources/AAMCleanup/SimulatorControl\.swift:'
 programs=$(
   code "$folders" | grep -vE '^(Sources/AAMCore|App/Sources)/' \
-    | sed -E "s#$tools##g" | grep -E "$folders" || true
+    | sed -E -e "s#$tools##g" -e "\\#$simulators#s#\"/usr/bin/xcrun\"##" | grep -E "$folders" || true
 )
 complain "Nobody has looked at what these programs do:" "$programs"
 

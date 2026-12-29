@@ -382,6 +382,29 @@ struct VerdictOfFindingsTests {
         + (isPart ? ["loginwindow runs in it and has to stay, so that part is left alone."] : []))
   }
 
+  /// macOS needs what is between them, so neither that nor the Session ends with the script. That is
+  /// no promise.
+  @Test func `what an open Session runs in cannot go, whatever is between them`() throws {
+    let script = ProcessRecord.make(
+      200, path: Rules.node, arguments: ["node", "jobs/import.mjs"], markers: ["ID": "earlier"])
+    let scene = Scene.leftBehind(
+      script, Self.left(201, parent: 200, Rules.lsd),
+      .make(202, parent: 201, path: "/opt/bin/claude")
+    ).with { $0.remember("earlier", endedAt: Scene.ago(hours: 5, minutes: 2)) }
+    #expect(canGo(scene) == [200])
+
+    let open = scene.with { $0.sessions = [Rules.openSession(202)] }
+
+    #expect(canGo(open).isEmpty)
+    #expect(open.verdict(of: 200)?.reason == "The open Session \"Rate limiter\" runs in it.")
+    let finding = try #require(open.findings.first { $0.processes.contains(script.key) })
+    let dialog = try #require(open.proposal(for: .findings([FindingReference(finding)])))
+    #expect(dialog.signalled == [200])
+    #expect(
+      dialog.text("mayEnd:claude-code:202")
+        == "The Session \"Rate limiter\" runs in it and may end too.")
+  }
+
   @Test func `what works for others does not need them, so it is no reason to keep them`() {
     // The browser is connected to the server, and not the other way round.
     let scene = Self.chain.with {

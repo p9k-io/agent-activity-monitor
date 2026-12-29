@@ -20,7 +20,7 @@ struct ProposalDraft {
     /// The processes asked for, without those another one of them would take along.
     let tops: [ProcessRecord]
     /// Everything of it that would end.
-    let members: [ProcessRecord]
+    var members: [ProcessRecord]
   }
 
   let id: String
@@ -29,9 +29,11 @@ struct ProposalDraft {
   var means = CleanupProposal.Means.endProcesses
   var asked: [ProcessRecord.Key]
   var parts: [Part]
-  let plan: CleanupPlan
+  var plan: CleanupPlan
   /// What was asked for and never got as far as the plan.
   var refused: [CleanupPlan.Refusal] = []
+  /// What a person has read already that it ends, when they have just said yes to that.
+  var wasOnShow: Set<ProcessRecord.Key> = []
   /// The Sessions a person asked for by name. That these end is no news.
   var namedSessions: Set<SessionID> = []
   /// The application the title is about.
@@ -41,17 +43,21 @@ struct ProposalDraft {
   var request: CleanupRequest?
   /// What the system runs for somebody, when a person asked for that.
   var group: LoadGroup.Kind?
-
   /// Whether a person asked for what is Stale, and not for some processes.
-  var isAboutFindings: Bool { parts.contains { $0.cause != .choice } }
+  var isAboutFindings = false
 }
 
 /// The live Sessions a Cleanup has something to do with.
 struct ConcernedSessions {
   /// Those that end, because each of their windows does. In the order their windows end in.
   let closing: [SessionInventory]
+  /// Those that may end, because what their windows run in does. A Cleanup does not end these, and
+  /// that is no promise: a terminal closes with everything in it.
+  let mayEnd: [SessionInventory]
   /// Those that lose a window and go on in another one.
   let losingWindow: [SessionInventory]
+  /// Those that may lose one because of what it runs in, and go on in another one.
+  let mayLoseWindow: [SessionInventory]
   /// Those that go on, although something they have started ends.
   let losingProcess: [SessionInventory]
 
@@ -60,24 +66,36 @@ struct ConcernedSessions {
   init(_ plan: CleanupPlan, in look: LookIndex) {
     let order = Dictionary(
       plan.ending.enumerated().map { ($1.key, $0) }, uniquingKeysWith: { first, _ in first })
+    let engines = look.engines(startedBy: Set(plan.ending.map(\.pid))).map(\.root)
+    let around = Set(order.keys).union(engines)
     var closing: [(order: Int, group: SessionInventory)] = []
+    var mayEnd: [SessionInventory] = []
     var losingWindow: [SessionInventory] = []
+    var mayLoseWindow: [SessionInventory] = []
     var losingProcess: [SessionInventory] = []
     for group in look.groups {
       let windows = group.session.windows.filter { look.running($0)?.isZombie == false }
       let places = windows.compactMap { order[$0] }
-      if let first = places.min() {
-        if places.count == windows.count {
-          closing.append((first, group))
-        } else {
-          losingWindow.append(group)
-        }
+      let loose = windows.count { window in
+        order[window] == nil
+          && look.tree.hasAncestor(of: window.pid) { around.contains($0.key) }
+      }
+      if let first = places.min(), places.count == windows.count {
+        closing.append((first, group))
+      } else if loose > 0, places.count + loose == windows.count {
+        mayEnd.append(group)
+      } else if !places.isEmpty {
+        losingWindow.append(group)
+      } else if loose > 0 {
+        mayLoseWindow.append(group)
       } else if group.processes.contains(where: { order[$0.process.key] != nil }) {
         losingProcess.append(group)
       }
     }
     self.closing = closing.sorted { $0.order < $1.order }.map(\.group)
+    self.mayEnd = mayEnd
     self.losingWindow = losingWindow
+    self.mayLoseWindow = mayLoseWindow
     self.losingProcess = losingProcess
     ending = Set(order.keys)
   }

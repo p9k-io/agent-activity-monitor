@@ -156,6 +156,17 @@ extension CleanupProposal {
   func text(_ key: String) -> String? { cautions.first { $0.key == key }?.text }
 }
 
+extension CleanupConfirmation {
+  /// What is carried out. Nil when nothing is.
+  var confirmed: CleanupProposal? {
+    if case .goesAhead(let proposal) = self { proposal } else { nil }
+  }
+  /// What a person is asked instead. Nil when they are not.
+  var askedAgain: CleanupProposal? {
+    if case .asksAgain(let proposal) = self { proposal } else { nil }
+  }
+}
+
 // MARK: Who is on it
 
 extension VerdictScene {

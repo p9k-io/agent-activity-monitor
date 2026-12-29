@@ -19,12 +19,14 @@ extension CleanupProposer {
     guard !left.isEmpty else { return .hasEnded }
     // A Session can be gone while something it has started goes on, and a group can have become
     // several. The person has said yes to what was on the list all the same.
-    guard let proposal = proposal(for: subject) ?? proposal(for: .processes(left)) else {
-      return .hasEnded
-    }
-    guard let confirmed = proposal.confirmed(as: shown), confirmed.canProceed else {
-      return .asksAgain(proposal)
-    }
+    guard
+      let proposal = proposal(for: subject, madeAgainFor: shown)
+        ?? proposal(for: .processes(left), madeAgainFor: shown)
+    else { return .hasEnded }
+    // Whoever has read that something ends must not find out later that it goes on.
+    guard let confirmed = proposal.confirmed(as: shown), confirmed.canProceed,
+      Set(confirmed.ending.map(\.id)).isSuperset(of: left)
+    else { return .asksAgain(proposal) }
     return .goesAhead(confirmed)
   }
 }

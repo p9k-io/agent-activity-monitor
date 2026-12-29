@@ -312,7 +312,7 @@ struct BoundariesTests {
       #"let browser = "/Applications/Browser.app/Contents/MacOS/Browser""#,
     ]
     let known = [
-      #"let tool = "/bin/ps""#, #"let tool = "/usr/bin/nettop""#, #"let tool = "/usr/bin/xcrun""#,
+      #"let tool = "/bin/ps""#, #"let tool = "/usr/bin/nettop""#,
       #"let tool = "/opt/homebrew/bin/cmux""#,
       #"let application = "/OpenCode.app/Contents/MacOS/OpenCode""#,
       #"/// Not `launchctl print`, and no "/usr/bin/curl" either."#, #"let folder = "/usr/lib/""#,
@@ -348,6 +348,20 @@ struct BoundariesTests {
     #expect(try letThrough([tool, grammar], in: "Sources/AAMCore") == [grammar])
     try repository.file("Sources/AAMCore/Planted.swift", "")
     #expect(try letThrough([tool, grammar], in: "Sources/AAMPlatform") == [])
+  }
+
+  /// Whatever runs in a simulator ends with it, and nobody is asked about any of that a second time.
+  @Test(arguments: ["Sources/AAMCleanup", "Sources/AAMPlatform", "Sources/aam"])
+  func `one file only shuts a simulator down`(folder: String) throws {
+    let tool = #"let tool = URL(fileURLWithPath: "/usr/bin/xcrun")"#
+    let place = "Sources/AAMCleanup/SimulatorControl.swift"
+    try repository.file(place, tool + "\n")
+
+    #expect(try letThrough([tool], in: folder) == [])
+    #expect(try !check().text.contains(place + ":"))
+    // It may run nothing else either.
+    try repository.file(place, #"let tool = "/usr/bin/curl""# + "\n")
+    #expect(try check().text.contains(place + ":"))
   }
 
   // MARK: What it is built from

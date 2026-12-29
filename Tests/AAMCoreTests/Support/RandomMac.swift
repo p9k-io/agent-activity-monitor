@@ -170,9 +170,11 @@ struct RandomMac {
     if spec.user == 501, case .notWatched? = idle[spec.pid] { true } else { spec.user != 501 }
   }
 
-  /// The shells with an engine somewhere below them.
-  var shellsAboveEngines: [Spec] {
-    let above = Set(specs.filter(\.isEngine).flatMap(starters).map(\.pid))
+  /// The shells with an engine or the window of a Session somewhere below them.
+  var shellsAboveOthers: [Spec] {
+    let windows = Set(sessions.flatMap(\.openWindows))
+    let others = specs.filter { $0.isEngine || windows.contains($0.key) }
+    let above = Set(others.flatMap(starters).map(\.pid))
     return specs.filter { $0.isShell && !$0.isZombie && above.contains($0.pid) }
   }
 

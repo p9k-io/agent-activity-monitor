@@ -62,6 +62,26 @@ extension CleanupInvariantTests.Case {
     }
   }
 
+  /// The Sessions that do not end and may do so all the same: a window hangs below something that
+  /// ends, or below an engine that may. Of one that goes on in a window elsewhere a person is told
+  /// as well, unless they have read already that it loses one.
+  func loose(in proposal: CleanupProposal) -> (sessions: Set<SessionID>, reopened: Set<SessionID>) {
+    let ending = Set(proposal.ending.map(\.id))
+    let around = ending.union(enginesLosingStarter(in: proposal).map(\.key))
+    var loose: Set<SessionID> = []
+    var reopened: Set<SessionID> = []
+    for session in now.sessions {
+      let windows = now.specs.filter { session.openWindows.contains($0.key) && !$0.isZombie }
+      let staying = windows.filter { !ending.contains($0.key) }
+      let count = staying.count { ancestors(of: $0).contains { around.contains($0.key) } }
+      if count > 0, count == staying.count || staying.count == windows.count {
+        loose.insert(session.id)
+      }
+      if !windows.isEmpty, count == staying.count { reopened.insert(session.id) }
+    }
+    return (loose, reopened)
+  }
+
   /// Whether a process is one of those that end, or a shell runs it that does.
   private func goes(_ spec: RandomMac.Spec, with ending: Set<ProcessRecord.Key>) -> Bool {
     ending.contains(spec.key)
@@ -164,6 +184,14 @@ extension CleanupInvariantTests {
     if engines.isEmpty == proposal.keys.contains("mayEnd:opencode") {
       faults.append("is wrong about whether the engines \(engines.map(\.pid)) may end")
     }
+    let (loose, reopened) = row.loose(in: proposal)
+    tally.loose += loose.count
+    if Set(row.now.sessions.map(\.id).filter { proposal.keys.contains("mayEnd:\($0)") }) != loose {
+      faults.append("is wrong about whether the Sessions \(loose) may end")
+    }
+    if Set(proposal.resume.map(\.session)) != reopened {
+      faults.append("does not say how to reopen the Sessions \(reopened)")
+    }
     let keptStarters = row.keptStarters(in: proposal)
     tally.keptStarters += keptStarters.count
     for kept in keptStarters
@@ -174,14 +202,14 @@ extension CleanupInvariantTests {
     return faults.map { "seed \(row.seed), \(row.subject): \($0): \(texts)" }
   }
 
-  /// A person seldom ends a shell alone, and then there is seldom an engine below it. So here that
-  /// happens to every shell above one.
+  /// A person seldom ends a shell alone, and then there is seldom an engine or a Session below it. So
+  /// here that happens to every shell above one.
   @Test func `what a shell runs ends with it, also when a person ends that alone`() {
     var faults: [String] = []
     var tally = Tally()
     for seed in 0..<1000 as Range<UInt64> {
       let mac = RandomMac(seed: seed)
-      let shells = mac.shellsAboveEngines
+      let shells = mac.shellsAboveOthers
       guard !shells.isEmpty else { continue }
       let look = mac.scene.look
       for shell in shells {
@@ -194,6 +222,7 @@ extension CleanupInvariantTests {
 
     #expect(faults.isEmpty, "\(faults.prefix(5).joined(separator: "\n"))")
     #expect(tally.enginesLosingStarter > 20)
+    #expect(tally.loose > 20)
   }
 
   /// The same for what the app has to say only about what it calls Stale.

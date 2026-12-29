@@ -115,7 +115,8 @@ struct CleanupProposerTests {
     #expect(
       proposal.resume == [
         CleanupProposal.Resume(
-          session: resumable.id, title: "fix the build", command: "claude --resume s1")
+          session: resumable.id, title: "fix the build", command: "claude --resume s1",
+          windows: [root.key])
       ])
   }
 

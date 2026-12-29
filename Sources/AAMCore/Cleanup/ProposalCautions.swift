@@ -45,8 +45,8 @@ struct ProposalCautions {
       let served = serves(engine, endingTools: endsWithTools)
       return (served.isEmpty ? draft.parts.compactMap(doing) : served) + ofGuests
     }
-    return ofEndingSessions + ofLostWindows + draft.parts.compactMap(doing) + clients
-      + olderCopies + ofOthers + ofSessionsThatGoOn + ofEngines
+    return ofEndingSessions + ofLostWindows + ofSessionsThatMayEnd + draft.parts.compactMap(doing)
+      + clients + olderCopies + ofOthers + ofSessionsThatGoOn + ofEngines
   }
 
   private var unknown: [Caution] {
@@ -58,8 +58,17 @@ struct ProposalCautions {
   // MARK: What is Stale
 
   /// Whether what ends there is Stale. What has to stay can be so as well.
-  private func isStale(_ part: ProposalDraft.Part) -> Bool {
-    part.tops.contains { pids.contains($0.pid) && judged.isStale($0) }
+  private func isStale(_ part: ProposalDraft.Part) -> Bool { part.tops.contains(where: isStale) }
+
+  private func isStale(_ process: ProcessRecord) -> Bool {
+    pids.contains(process.pid) && judged.isStale(process)
+  }
+
+  /// What of it the app calls Stale, or has called so when a person saw it.
+  var calledStale: Set<ProcessRecord.Key> {
+    Set(
+      draft.parts.flatMap { part in part.tops.filter { part.cause != .choice || isStale($0) } }
+        .map(\.key))
   }
 
   /// What the app has said of that nobody needs it, now or when a person saw it. Then they have to
@@ -339,7 +348,7 @@ struct ProposalCautions {
   /// What is not Stale and ends with what is. A Session that ends and an application have said so
   /// themselves.
   private var alsoEnding: [Caution] {
-    let told = Set(
+    let told = draft.wasOnShow.union(
       draft.asked + foundTogether + draft.plan.applications
         + draft.plan.leftToApplications.map(\.key))
     let closing = Set(sessions.closing.map(\.id))

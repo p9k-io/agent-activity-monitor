@@ -143,6 +143,36 @@ struct CleanupReportTests {
     #expect(try !Self.report(ending: [300], refused: [300: .protected]).didNothing)
   }
 
+  // MARK: Sessions
+
+  /// What a Cleanup of the shell alone comes to when a Session runs in there.
+  static func reportAroundSession(after: [ProcessRecord]) throws -> CleanupReport {
+    let scene = ProposalAroundSessionsTests.scene(below: ProposalAroundSessionsTests.starters[0])
+    let shown = try #require(scene.proposal(ending: 60, alone: true))
+    #expect(shown.resume.map(\.command) == ["claude --resume a"])
+    return CleanupReport(
+      of: shown, shown: shown, confirming: scene.reading, facts: scene.facts,
+      ended: shown.ending.map(\.id), endedByForce: [], refused: [],
+      after: Snapshot(takenAt: Scene.now + 5, processes: after), usedBefore: nil)
+  }
+
+  /// A person was told that it may end too.
+  @Test func `a Session that goes on is not offered to be reopened, until it closes`() throws {
+    let window = ProposalAroundSessionsTests.window(below: 1)
+    var report = try Self.reportAroundSession(after: [Scene.terminal, window])
+    #expect(report.resume.isEmpty)
+
+    report.follow(Snapshot(takenAt: Scene.now + 8, processes: [Scene.terminal]))
+
+    #expect(report.resume.map(\.command) == ["claude --resume a"])
+  }
+
+  @Test func `a Session that has closed is offered to be reopened`() throws {
+    #expect(try Self.reportAroundSession(after: [Scene.terminal]).resume.count == 1)
+    // When macOS cannot say what runs, a command too many does no harm.
+    #expect(try Self.reportAroundSession(after: []).resume.count == 1)
+  }
+
   // MARK: Memory of the Mac
 
   @Test func `the memory in use is told once both figures are there`() throws {

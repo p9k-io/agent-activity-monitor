@@ -149,6 +149,17 @@ public struct CleanupPlanner: Sendable {
       applications: applications, leftToApplications: Set(left.keys), refused: refused)
   }
 
+  /// A plan with some more processes in it, and nothing else.
+  func plan(
+    _ plan: CleanupPlan, and more: [ProcessRecord], in tree: ProcessTree
+  ) -> CleanupPlan {
+    let whole = self.plan(
+      for: (plan.ending + more).map(\.key), in: tree, includingDescendants: false)
+    return CleanupPlan(
+      ending: whole.ending, applications: Set(whole.applications.map(\.pid)),
+      leftToApplications: Set(whole.leftToApplications.map(\.pid)), refused: plan.refused)
+  }
+
   /// Whether a process is the main process of an application. Most are none, and their path tells.
   private func isApplication(_ process: ProcessRecord, in tree: ProcessTree) -> Bool {
     guard process.isInDock || process.executablePath.containsBytes(of: ".app/Contents/MacOS/")

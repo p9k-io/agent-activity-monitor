@@ -35,13 +35,22 @@ public struct CleanupProposer: Sendable {
   /// What ending something would come to. Nil when it is not there any more, and for what cannot
   /// be ended as a whole.
   public func proposal(for subject: CleanupSubject) -> CleanupProposal? {
+    proposal(for: subject, madeAgainFor: nil)
+  }
+
+  /// - Parameter shown: What a person has just said yes to. Whatever of it still runs is a part of
+  ///   the new proposal as well.
+  func proposal(
+    for subject: CleanupSubject, madeAgainFor shown: CleanupProposal?
+  ) -> CleanupProposal? {
     // Only what somebody asks about is worked out, so that a look costs nothing for it.
     let look = LookIndex(
       reading: reading, memory: memory, facts: facts, planner: planner,
       now: reading.snapshot.takenAt, catalog: catalog, projects: DirectoryAsProject(),
       places: ProjectPlaces())
     return ProposalMaker(
-      look: look, judged: JudgedFindings(findings, in: look), groups: groups, requests: requests
+      look: look, judged: JudgedFindings(findings, in: look), groups: groups, requests: requests,
+      shown: shown
     ).proposal(for: subject)
   }
 

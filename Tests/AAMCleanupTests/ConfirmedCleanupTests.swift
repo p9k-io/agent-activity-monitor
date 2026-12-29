@@ -43,6 +43,26 @@ struct ConfirmedCleanupTests {
     #expect(report.usedBefore == OwnMac.used(at: 1))
   }
 
+  /// A shell does that which has put something into the background.
+  @Test func `what was on show ends, although what started it has ended by itself`() async throws {
+    let program = URL(fileURLWithPath: scene.mac.program)
+    let helper = try Helper.start("run", program.path, from: program)
+    let below = try await helper.family(of: 2).map(\.key)
+    let shown = try await scene.proposal(for: subject(helper))
+    #expect(shown.ending.map(\.id).suffix(2) == below)
+    let subject = try subject(helper)
+    _ = Helper.signal(below[0].pid, SIGTERM)
+    #expect(await Signals.waitForExit(of: [below[0]], upTo: .seconds(2)).isEmpty)
+    #expect(Helper.isRunning(below[1]))
+
+    let report = try #require(finished(await scene.confirm(shown, for: subject)))
+
+    #expect(!Helper.isRunning(below[1]))
+    #expect(report.outcome.survived == 0 && report.outcome.refused == 0)
+    #expect(report.things == 1)
+    #expect(report.startedMeanwhile.isEmpty)
+  }
+
   @Test func `something new makes it ask again, and nothing ends`() async throws {
     let helper = try scene.start("sleep")
     let key = try #require(helper.key)

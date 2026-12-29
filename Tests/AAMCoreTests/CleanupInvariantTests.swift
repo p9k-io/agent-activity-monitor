@@ -38,6 +38,8 @@ struct CleanupInvariantTests {
     var fed = 0
     var kept = 0
     var keptStarters = 0
+    var handedOver = 0
+    var loose = 0
   }
 
   /// One Mac when a dialog is made, and the same when a person says yes.
@@ -144,7 +146,7 @@ struct CleanupInvariantTests {
       }
     }
 
-    /// Whether the dialog has said that a Session ends, or that a window of it closes.
+    /// Whether the dialog has said that a Session ends or may do so, or that a window of it closes.
     func names(_ session: Session) -> Bool {
       switch subject {
       case .session(let id) where id == session.id: return true
@@ -153,7 +155,7 @@ struct CleanupInvariantTests {
       where references.contains(where: {
         $0.kind == .idleSession && !$0.processes.isDisjoint(with: session.openWindows)
       }): return true
-      default: return shown.keys.contains("inside:\(session.id)")
+      default: return ["inside", "mayEnd"].contains { shown.keys.contains("\($0):\(session.id)") }
       }
     }
 
@@ -283,17 +285,15 @@ struct CleanupInvariantTests {
     }
     for spec in row.now.specs where ending.contains(spec.key) {
       let applications = row.ancestors(of: spec).filter {
-        $0.isApplication && row.reaches($0)
+        $0.isApplication && ending.contains($0.key)
       }
       if confirmed.targets.contains(where: { $0.id == spec.key }) {
         if let obstacle = row.obstacle(to: spec) { fault(spec.pid, obstacle) }
         if spec.isApplication { fault(spec.pid, "is an application") }
         if !applications.isEmpty { fault(spec.pid, "is left to an application") }
-        if !row.reaches(spec) { fault(spec.pid, "has nothing to do with what was asked for") }
       } else if confirmed.applications.contains(spec.key) {
         if !spec.isApplication { fault(spec.pid, "is no application") }
         if let obstacle = row.obstacle(to: spec) { fault(spec.pid, obstacle) }
-        if !row.reaches(spec) { fault(spec.pid, "is an application nobody asked for") }
       } else if applications.isEmpty {
         fault(spec.pid, "ends with no application")
       }
@@ -387,28 +387,31 @@ struct CleanupInvariantTests {
     var faults: [String] = []
     var tally = Tally()
     for seed in seeds {
-      guard let row = makeCase(seed), let proposal = row.look.proposer.proposal(for: row.subject)
-      else { continue }
+      guard let row = makeCase(seed) else { continue }
       faults += self.faults(inLeftoversOf: row, tally: &tally)
       faults += self.faults(inVerdictsOf: row, tally: &tally)
-      faults += self.faults(inWordsOf: proposal, of: row)
-      faults += self.faults(inCautionsOf: proposal, of: row, tally: &tally)
-      faults += self.faults(inUsersOf: proposal, of: row, tally: &tally)
-      guard let confirmed = proposal.confirmed(as: row.shown) else {
-        tally.stopped += 1
-        continue
+      let proposal = row.look.proposer.proposal(for: row.subject)
+      if let proposal {
+        faults += self.faults(inReachOf: proposal, of: row)
+        faults += self.faults(inWordsOf: proposal, of: row)
+        faults += self.faults(inCautionsOf: proposal, of: row, tally: &tally)
+        faults += self.faults(inUsersOf: proposal, of: row, tally: &tally)
+        tally.engines += proposal.refused.count { $0.reason == .sharedEngine }
       }
+      let (confirmed, wrong) = answer(to: row, tally: &tally)
+      faults += wrong
+      guard let confirmed else { continue }
       faults += self.faults(in: confirmed, of: row)
       faults += self.faults(after: confirmed, of: row, tally: &tally)
 
       let ending = Set(confirmed.ending.map(\.id))
-      if confirmed.canProceed { tally.agreed += 1 }
+      tally.agreed += 1
       tally.signalled += confirmed.targets.count
       tally.applications += confirmed.applications.count
       tally.leftToApplications += confirmed.leftToApplications.count
-      tally.engines += proposal.refused.count { $0.reason == .sharedEngine }
       tally.sessions += row.now.sessions.count { $0.openWindows.contains(where: ending.contains) }
-      if ending.count < proposal.ending.count { tally.changed += 1 }
+      if ending.count < proposal?.ending.count ?? 0 { tally.changed += 1 }
+      tally.handedOver += row.now.specs.count { ending.contains($0.key) && !row.reaches($0) }
       tally.working += row.now.specs.count { ending.contains($0.key) && row.now.works($0) }
       tally.foreign += row.foreign(below: confirmed.targets).count
       tally.machines += row.machinesCutOff(by: confirmed).count
@@ -452,6 +455,8 @@ struct CleanupInvariantTests {
     #expect(tally.fed > 0)
     #expect(tally.kept > 2)
     #expect(tally.keptStarters > 2)
+    #expect(tally.handedOver > 0)
+    #expect(tally.loose > 0)
   }
 }
 
