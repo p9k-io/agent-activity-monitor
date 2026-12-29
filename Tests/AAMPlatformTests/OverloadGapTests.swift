@@ -5,6 +5,84 @@ import Testing
 @testable import AAMPlatform
 
 struct OverloadGapTests {
+  @Test func `the last minute includes programs measured while machine counters were missing`()
+    async throws
+  {
+    let samples = await SamplerLoadTests().looks(
+      10,
+      at: { time in
+        let earlier = min(time, 60)
+        let later = time - earlier
+        return [
+          .make(
+            501, path: "/opt/bin/Alpha", cpu: .seconds(3 * earlier + 0.8 * later),
+            startedAfter: -3600),
+          .make(
+            502, path: "/opt/bin/Beta", cpu: .seconds(0.8 * earlier + 3 * later),
+            startedAfter: -3600),
+        ]
+      },
+      machine: { (30...60).contains($0) ? nil : SamplerLoadTests.counters(after: $0) })
+
+    let overload = try #require(samples[7].overload)
+    #expect(overload.heaviest.map(\.program.name) == ["Alpha", "Beta"])
+    // Fifty seconds at 300 % and ten at 80 %, then another ten seconds at the lower rate.
+    #expect(overload.heaviest.map { $0.usage.cpuPercent.rounded() } == [263, 117])
+    #expect(samples[8].overload?.heaviest.map { $0.usage.cpuPercent.rounded() } == [227, 153])
+  }
+
+  @Test func `a missing process reading leaves its part of the minute unaccounted for`() async {
+    let samples = await SamplerLoadTests().looks(
+      8,
+      at: { time in
+        if time == 40 { return [] }
+        return [.make(501, path: "/opt/bin/Alpha", cpu: .seconds(3 * time), startedAfter: -3600)]
+      },
+      machine: { (30...60).contains($0) ? nil : SamplerLoadTests.counters(after: $0) })
+
+    // At 50 the process is back, but its previous total is unknown. Four intervals remain.
+    #expect(samples.last?.overload?.heaviest.first?.usage.cpuPercent == 200)
+  }
+
+  @Test(arguments: [20.0, 130])
+  func `a minute can span a short sleep but starts over after a long one`(sleep: Double) async {
+    let times = [0.0, 10, 35, 55, 75, sleep > 120 ? 85 : 95]
+    let source = ScriptedSource(
+      times.map { time in
+        let process = ProcessRecord.make(
+          501, path: "/opt/bin/Alpha", cpu: .seconds(3 * min(time, 35)), rss: 1024,
+          startedAfter: -3600)
+        return Snapshot(
+          takenAt: epoch + time + (time > 35 ? sleep : 0), processes: [process],
+          awake: .seconds(time))
+      })
+    let machine = ScriptedMachine(
+      times.map { time -> MachineCounters? in
+        guard time != 35 && time != 55 else { return nil }
+        let base = SamplerLoadTests.counters(
+          after: time, pressure: sleep > 120 ? .critical : .normal)
+        return MachineCounters(
+          takenAt: base.takenAt + (time > 35 ? sleep : 0), startedAt: base.startedAt,
+          awake: base.awake, cores: base.cores, busyTicks: base.busyTicks,
+          totalTicks: base.totalTicks, disk: base.disk, memory: base.memory)
+      })
+    let sampler = Sampler(
+      source: source, observer: Observer(source: source, adapters: [ClaudeLike()]),
+      machine: machine, store: nil, ownUser: 501)
+    for _ in 0..<4 { _ = await sampler.tick() }
+    let recovered = await sampler.tick()
+    let next = await sampler.tick()
+    if sleep > 120 {
+      #expect(recovered.overload == nil)
+      #expect(next.overload?.firstCause == .memory)
+      #expect(next.overload?.heaviest.first?.usage.cpuPercent == 0)
+      return
+    }
+    // The minute starts at second 15 awake. Only the next twenty seconds were busy.
+    #expect(recovered.overload?.heaviest.first?.usage.cpuPercent == 100)
+    #expect(next.overload?.heaviest.isEmpty == true)
+  }
+
   /// The machine counters arrive an eighth of a second after the process snapshot.
   private func sampler(_ times: [Double], missing: Set<Double> = [], store: Store? = nil) -> Sampler
   {

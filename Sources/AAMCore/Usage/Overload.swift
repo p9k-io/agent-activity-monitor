@@ -63,7 +63,7 @@ public struct OverloadDetector: Sendable {
   }
 
   /// How long something has to go on before it counts.
-  private static let minute: Duration = .seconds(60)
+  fileprivate static let minute: Duration = .seconds(60)
   /// After a longer gap between two looks nobody can tell what was in between.
   static let longestGap: Duration = .seconds(120)
   /// CPU use of all cores together, in percent, from which an overload begins.
@@ -75,7 +75,8 @@ public struct OverloadDetector: Sendable {
   public private(set) var current: Overload?
 
   /// The looks of the last minute, the oldest first.
-  private var looks: [Look] = []
+  private var looks = Minute<MachineLoad>()
+  private var shares = Minute<[ProgramShare]>()
   /// How long looks have followed each other without a gap.
   private var watched = Duration.zero
   private var memory: MemoryStretch?
@@ -84,8 +85,8 @@ public struct OverloadDetector: Sendable {
 
   /// Between measurements a look can show the last overload only until the gap is too long.
   package func current(at time: Date) -> Overload? {
-    guard let last = looks.last,
-      time.timeIntervalSince(last.load.takenAt) <= Self.longestGap.seconds
+    guard let last = looks.latest,
+      time.timeIntervalSince(last.takenAt) <= Self.longestGap.seconds
     else { return nil }
     return current
   }
@@ -95,10 +96,10 @@ public struct OverloadDetector: Sendable {
   /// and normal memory as in the running detector ends it, even if the cause has changed.
   mutating func continuesOverload(with load: MachineLoad) -> Bool {
     guard load.awake <= Self.longestGap else { return false }
-    if looks.isEmpty && load.memory.pressure == .normal && load.cpuPercent < Self.calm {
+    if looks.latest == nil && load.memory.pressure == .normal && load.cpuPercent < Self.calm {
       return false
     }
-    remember(load, [])
+    remember(load)
     guard let memory else { return false }
     return memory.isShort || memory.lasted < Self.minute || averageCPU >= Self.calm
   }
@@ -110,14 +111,29 @@ public struct OverloadDetector: Sendable {
   ///   - programs: What every program took in the same time.
   @discardableResult
   public mutating func update(_ load: MachineLoad, programs: [ProgramShare]) -> Change? {
-    let previous = looks.last?.load.takenAt
+    update(load, programs: programs, elapsed: load.awake)
+  }
+
+  /// Process snapshots can keep coming while the machine counters are missing. Each describes
+  /// only the time awake since the previous snapshot, even when the counters cover a longer span.
+  @discardableResult
+  package mutating func update(
+    _ load: MachineLoad?, programs: [ProgramShare], elapsed: Duration
+  ) -> Change? {
+    guard let load else {
+      shares.append(programs, for: elapsed)
+      return nil
+    }
+    let previous = looks.latest?.takenAt
     let isFollowing = follows(load, previous)
     if !isFollowing {
-      looks = []
+      looks = Minute()
+      if previous != nil { shares = Minute() }
       memory = nil
     }
+    shares.append(programs, for: elapsed)
     watched = isFollowing ? watched + load.awake : .zero
-    remember(load, programs)
+    remember(load)
 
     if !isFollowing, let previous, let interrupted = current {
       // It may have ended any time since then.
@@ -133,15 +149,8 @@ public struct OverloadDetector: Sendable {
       && load.takenAt.timeIntervalSince(previous) <= Self.longestGap.seconds
   }
 
-  private mutating func remember(_ load: MachineLoad, _ programs: [ProgramShare]) {
-    looks.append(Look(load: load, programs: programs, weight: load.awake))
-    var excess = looks.reduce(.zero) { $0 + $1.weight } - Self.minute
-    while excess > .zero {
-      let cut = min(excess, looks[0].weight)
-      looks[0].weight -= cut
-      excess -= cut
-      if looks[0].weight == .zero { looks.removeFirst() }
-    }
+  private mutating func remember(_ load: MachineLoad) {
+    looks.append(load, for: load.awake)
 
     let isShort = load.memory.pressure != .normal
     if memory?.isShort == isShort {
@@ -196,39 +205,52 @@ public struct OverloadDetector: Sendable {
   // MARK: The last minute
 
   private var averageCPU: Double {
-    let seconds = looks.reduce(0) { $0 + $1.weight.seconds }
-    return looks.reduce(0) { $0 + $1.load.cpuPercent * $1.weight.seconds } / seconds
+    let sum = looks.parts.reduce(0) { $0 + $1.value.cpuPercent * $1.weight.seconds }
+    return sum / looks.duration.seconds
   }
 
   private var minuteBeganAt: Date? {
-    looks.first.map { $0.load.takenAt.addingTimeInterval(-$0.weight.seconds) }
+    looks.parts.first.map { $0.value.takenAt.addingTimeInterval(-$0.weight.seconds) }
   }
 
   /// What programs use is the average of the minute. When many processes end at once, one look
   /// finds the last of what they used at whoever ran them. But memory is held by those that have
   /// it now: a program that is gone holds none, and one can take a lot within seconds.
   private func heaviest(by resource: Resource) -> [ProgramShare] {
-    let total = looks.reduce(.zero) { $0 + $1.weight }
     var programs: [String: ProgramShare] = [:]
-    for look in looks {
-      for share in look.programs {
+    for look in shares.parts {
+      let weight = look.weight / shares.duration
+      for share in look.value {
         programs[share.program.name, default: ProgramShare(program: share.program)]
-          .usage.add(share.usage, weight: look.weight / total)
+          .usage.add(share.usage, weight: weight)
       }
     }
-    for share in looks.last?.programs ?? [] {
-      programs[share.program.name]?.memoryBytes = share.memoryBytes
+    for share in shares.latest ?? [] {
+      programs[share.program.name, default: ProgramShare(program: share.program)].memoryBytes =
+        share.memoryBytes
     }
     return programs.values.heaviest(3, by: resource)
   }
 }
 
-/// One look, as far as it lies in the last minute.
-private struct Look: Sendable {
-  let load: MachineLoad
-  let programs: [ProgramShare]
-  /// How much of the time the look is about lies in the minute.
-  var weight: Duration
+/// Only the part of each reading that lies in the last minute awake.
+private struct Minute<Value: Sendable>: Sendable {
+  private(set) var parts: [(value: Value, weight: Duration)] = []
+  private(set) var duration = Duration.zero
+  private(set) var latest: Value?
+
+  mutating func append(_ value: Value, for elapsed: Duration) {
+    latest = value
+    guard elapsed > .zero else { return }
+    parts.append((value, elapsed))
+    duration += elapsed
+    while duration > OverloadDetector.minute {
+      let cut = min(duration - OverloadDetector.minute, parts[0].weight)
+      parts[0].weight -= cut
+      duration -= cut
+      if parts[0].weight == .zero { parts.removeFirst() }
+    }
+  }
 }
 
 /// A time in which memory was short all along, or never.

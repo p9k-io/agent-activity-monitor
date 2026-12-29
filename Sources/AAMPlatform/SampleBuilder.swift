@@ -21,7 +21,8 @@ struct SampleBuilder {
   private var tracker = CulpritTracker()
   private var overloads = OverloadDetector()
   private var recent: [MachineLoad] = []
-  /// What every program took at the latest look at which the Mac told its load.
+  private var lastAwake: Duration?
+  /// What every program took since the previous process snapshot.
   private(set) var programs: [ProgramShare] = []
   private let places = ProjectPlaces()
   /// Who signed the programs that ran at the latest look that asked for it.
@@ -148,11 +149,12 @@ struct SampleBuilder {
       in: reading.inventory, usage: usage, inducedLoad: facts.inducedLoad, memory: look.memory,
       catalog: catalog)
     remember(load, at: now)
-    if let load {
-      programs = ranker.programs(
-        in: reading.inventory, usage: usage, inducedLoad: facts.inducedLoad, catalog: catalog)
-      overloads.update(load, programs: programs)
-    }
+    let awake = reading.snapshot.awake
+    let elapsed = lastAwake.map { awake - $0 } ?? load?.awake ?? .zero
+    lastAwake = awake
+    programs = ranker.programs(
+      in: reading.inventory, usage: usage, inducedLoad: facts.inducedLoad, catalog: catalog)
+    overloads.update(load, programs: programs, elapsed: elapsed)
     let stale = StalenessRules(
       ownUser: ownUser, thresholds: look.thresholds, catalog: catalog
     )
