@@ -195,14 +195,6 @@ extension Snapshot {
     processes.filter { $0.userID == user }.map(\.pid)
   }
 
-  /// The processes of a user that a table of sockets tells about.
-  ///
-  /// Whoever could not be read is left out, so that its ports are found out like those of other
-  /// users. They would be missing from both answers otherwise, and pass for free ones.
-  func pids(of user: UInt32, toldBy sockets: SocketTable?) -> Set<Int32> {
-    Set(pids(of: user)).subtracting(sockets?.unreadable ?? [])
-  }
-
   /// The path of every program that runs, once, from the one that has run for longest.
   var programs: [String] {
     var seen: Set<String> = []

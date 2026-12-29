@@ -152,7 +152,7 @@ public struct Monitor: Sendable {
     if detail.contains(.foreignPorts) {
       let reading = Sampler.PendingPorts(snapshot, sockets: facts.sockets, user: ownUser)
       let own = facts.sockets == nil ? Set(snapshot.pids(of: ownUser)) : []
-      facts.foreign = sockets?.foreignListeners(besides: own)?.compactMap {
+      facts.foreign = sockets?.foreignListeners(besides: own)?.map {
         reading.resolve($0, in: after.observation.tree, user: ownUser)
       }
     }

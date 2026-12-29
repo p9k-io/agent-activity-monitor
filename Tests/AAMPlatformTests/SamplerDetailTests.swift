@@ -332,7 +332,7 @@ struct SamplerDetailTests {
     // It ends before the next look, some looks later, or it has only been there since the second.
     [true, false, false], [true, true, false], [false, true, false],
   ])
-  func `a port that was handed on is free as soon as whoever held it has ended`(isThere: [Bool])
+  func `the opener of a port is not a second holder and cannot prove it free`(isThere: [Bool])
     async
   {
     let tunnel = ProcessRecord.make(201, path: "/usr/bin/ssh")
@@ -341,18 +341,23 @@ struct SamplerDetailTests {
     }
     let sampler = sampler(looks, sockets: HandedOn())
 
-    var holders: [[Int32]] = []
-    for _ in looks {
+    for (index, present) in isThere.enumerated() {
       let sample = await sampler.tick([.profiles, .sockets, .foreignPorts])
-      holders.append(PortList(facts: sample.facts, profiles: sample.profiles).taken.map(\.pid))
+      let list = PortList(facts: sample.facts, profiles: sample.profiles)
+      if present {
+        #expect(list.taken.map(\.pid) == [201])
+        #expect(list.state(of: 5432) == .taken(list.taken))
+      } else {
+        #expect(list.state(of: 5432) == .unknown)
+        #expect(list.taken.map(\.pid) == (index == 0 ? [] : [200]))
+        if index > 0 { #expect(list.taken.first?.belongsToText == "Last seen") }
+      }
       await sampler.settle()
     }
-
-    #expect(holders == isThere.map { $0 ? [201] : [] })
   }
 
   /// The ports of others are not asked for then, but every look at the processes tells who holds one.
-  @Test func `a port that was handed on while another section was on show is not taken any more`()
+  @Test func `a port handed on in another section is unconfirmed when the holder disappears`()
     async
   {
     let tunnel = ProcessRecord.make(201, path: "/usr/bin/ssh")
@@ -364,7 +369,9 @@ struct SamplerDetailTests {
     _ = await sampler.tick(.sockets)
     let facts = await sampler.tick([.sockets, .foreignPorts]).facts
 
-    #expect(facts.foreign == [])
+    let list = PortList(facts: facts, profiles: [])
+    #expect(list.state(of: 5432) == .unknown)
+    #expect(list.taken.map(\.belongsToText) == ["Last seen"])
     #expect(facts.isReadingForeign)
   }
 

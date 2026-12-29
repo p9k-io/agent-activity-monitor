@@ -69,11 +69,15 @@ public struct PortList: Sendable, Equatable {
         $0.port, $0.reach, of: $0.pid, called: "process \($0.pid)",
         clients: facts.sockets?.clients(of: $0))
     }
-    let others = (facts.foreign ?? [])
+    let remaining = (facts.foreign ?? facts.lastSeenListeners)
       .stillHeld(besides: facts.sockets?.listeners ?? []) { holders[$0] != nil }
-      .filter { listener in
-        !own.contains { $0.port == listener.port && $0.pid == listener.pid }
-      }
+    var listed: [Int32: Set<UInt16>] = [:]
+    if !remaining.isEmpty {
+      for row in own { listed[row.pid, default: []].insert(row.port) }
+    }
+    let others =
+      remaining
+      .filter { listed[$0.pid]?.contains($0.port) != true }
       .map { port($0.port, $0.reach, of: $0.pid, called: $0.name, clients: nil, foreign: $0) }
     taken = (own + others).sorted { ($0.port, $0.pid) < ($1.port, $1.pid) }
     foreign =

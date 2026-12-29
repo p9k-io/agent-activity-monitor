@@ -85,14 +85,21 @@ public actor Sampler {
   private var foreign: [ForeignListener]?
   /// Consecutive answers may still name the same opener long after its number was reused.
   /// Only a successful reading without the port clears that doubt.
-  private var previousOpeners: [Int32: [UInt16: ForeignListener.Opener]] = [:]
-  /// A server can start and end while nettop runs. Remember the ports seen in the meantime
-  /// and who else could have held them, including processes whose sockets were unreadable.
+  private var previousOpeners: [Int32: [UInt16: PreviousListener]] = [:]
+  private var lastSeen: [ForeignListener] = []
+
+  struct PreviousListener {
+    let answer: ForeignListener
+    let identityAtReading: ForeignListener.Opener
+    let process: ProcessRecord.Key?
+  }
+
+  /// A server can start and end while nettop runs. A port number from any of those looks
+  /// is a reason for doubt, never proof that two listeners were the same.
   struct PendingPorts {
     private let initial: [Int32: ProcessRecord.Key]
-    var own: Set<Int32> = []
-    var others: Set<Int32> = []
-    var covered: [UInt16: Reach] = [:]
+    private var own: Set<Int32> = []
+    private var observed: Set<UInt16> = []
 
     init(_ snapshot: Snapshot, sockets: SocketTable?, user: UInt32) {
       initial = Dictionary(
@@ -101,48 +108,43 @@ public actor Sampler {
     }
 
     mutating func record(_ snapshot: Snapshot, sockets: SocketTable?, user: UInt32) {
-      for process in snapshot.processes {
-        if process.userID == user && sockets?.unreadable.contains(process.pid) != true {
-          own.insert(process.pid)
-        } else {
-          others.insert(process.pid)
-        }
+      for process in snapshot.processes
+      where process.userID == user && sockets?.unreadable.contains(process.pid) != true {
+        own.insert(process.pid)
       }
       for listener in sockets?.listeners ?? [] {
-        covered[listener.port] = max(covered[listener.port] ?? .thisMac, listener.reach)
+        observed.insert(listener.port)
       }
     }
 
     func resolve(
       _ listener: ForeignListener, in tree: ProcessTree, user: UInt32,
-      previous: ForeignListener.Opener? = nil, delayed: Bool = false
-    )
-      -> ForeignListener?
-    {
+      previous: PreviousListener? = nil, delayed: Bool = false
+    ) -> ForeignListener {
       let pid = listener.pid
       let process = tree.process(pid)
-      let seen = covered[listener.port].map { $0 >= listener.reach } ?? false
       var result = listener
       result.opener = .missing
-      if let previous {
-        guard case .found(let key) = previous, key == initial[pid], key == process?.key
-        else { return seen ? nil : result }
+      if let process, process.key == initial[pid], process.userID != user,
+        !own.contains(pid), process.name == listener.name, listener.matches(process.key),
+        listener.userAtReading == nil || listener.userAtReading == process.userID,
+        previous == nil || previous?.answer.opener == .found(process.key)
+      {
+        result.opener = .found(process.key)
+        return result
       }
-      // Even the start time and user at answer time can belong to a successor. Only
-      // a socket we actually saw can account for the listener in a delayed answer.
-      if own.contains(pid) || listener.userAtReading == user {
-        guard !seen else { return nil }
-        result.isLastSeen = delayed && previous == nil
-      } else if others.contains(pid) {
-        if let process, process.key == initial[pid], process.userID != user,
-          process.name == listener.name, listener.matches(process.key),
-          listener.userAtReading == nil || listener.userAtReading == process.userID
-        {
-          result.opener = .found(process.key)
-        }
-      } else if listener.userAtReading == nil && seen {
-        return nil
-      }
+      // The port may have closed, changed hands or been opened again. Only the current
+      // socket table can hide a duplicate, and only for as long as it covers the reply.
+      let repeated =
+        previous.map {
+          $0.answer.name == listener.name && $0.answer.reach == listener.reach
+            && $0.identityAtReading == listener.opener
+            && $0.answer.userAtReading == listener.userAtReading
+            && $0.process == initial[pid] && $0.process == process?.key
+        } ?? false
+      let changed = initial[pid] != nil && initial[pid] != process?.key
+      let uncertain = own.contains(pid) || listener.userAtReading == user || changed
+      result.isLastSeen = delayed && (observed.contains(listener.port) || (!repeated && uncertain))
       return result
     }
   }
@@ -264,26 +266,41 @@ public actor Sampler {
     pendingPorts?.record(snapshot, sockets: facts.sockets, user: ownUser)
     if errands[.foreignPorts] == nil, let pendingPorts {
       if let answer = foreign {
-        var current: [Int32: [UInt16: ForeignListener.Opener]] = [:]
-        foreign = answer.compactMap { listener in
+        var current: [Int32: [UInt16: PreviousListener]] = [:]
+        foreign = answer.map { listener in
           let previous = previousOpeners[listener.pid]?[listener.port]
           let resolved = pendingPorts.resolve(
             listener, in: observation.tree, user: ownUser, previous: previous, delayed: true)
           // A second holder can hide the row without settling who opened the socket.
-          current[listener.pid, default: [:]][listener.port] = resolved?.opener ?? .missing
+          current[listener.pid, default: [:]][listener.port] = PreviousListener(
+            answer: resolved, identityAtReading: listener.opener,
+            process: observation.tree.process(listener.pid)?.key)
           return resolved
         }
         previousOpeners = current
       }
       self.pendingPorts = nil
     }
-    forgetWhoHandedOnTheirPort(in: snapshot, sockets: facts.sockets)
+    // A later look can disprove a holder or find a new one even in another section.
+    // Neither proves that an earlier socket has closed.
+    if var answer = foreign, !answer.isEmpty {
+      let ports = Set(facts.sockets?.listeners.map(\.port) ?? [])
+      for i in answer.indices where !answer[i].isLastSeen {
+        switch answer[i].opener {
+        case .found(let key) where observation.tree.process(key.pid)?.key != key:
+          answer[i].opener = .missing
+          answer[i].isLastSeen = true
+        case .missing where ports.contains(answer[i].port):
+          answer[i].isLastSeen = true
+        default: break
+        }
+      }
+      foreign = answer
+    }
     foreignIsWanted = detail.contains(.foreignPorts)
     if foreignIsWanted {
-      // Whoever held a port hours ago may have ended, and a process of the user have the number.
-      let own = snapshot.pids(of: ownUser, toldBy: facts.sockets)
-      foreign?.removeAll { $0.opener != .missing && own.contains($0.pid) }
       facts.foreign = foreign
+      if foreign == nil { facts.lastSeenListeners = lastSeen }
       facts.isReadingForeign = !foreignIsAnswered
     } else {
       // Outdated by the time somebody looks at them again. So they are read at once then, and the
@@ -387,15 +404,13 @@ public actor Sampler {
     // Whoever has asked may not look any more by the time the answer is there.
     defer { foreignIsAnswered = foreignIsWanted }
     guard let sockets else { return }
-    foreign = await Self.aside { sockets.foreignListeners(besides: own) }
-  }
-
-  /// For good, and not only while somebody else holds the port: when that one has ended too, the
-  /// port is free, and the ports of others are asked for only now and then.
-  private func forgetWhoHandedOnTheirPort(in snapshot: Snapshot, sockets: SocketTable?) {
-    guard let foreign, !foreign.isEmpty, let sockets else { return }
-    let running = Set(snapshot.processes.map(\.pid))
-    self.foreign = foreign.stillHeld(besides: sockets.listeners, isFound: running.contains)
+    let answer = await Self.aside { sockets.foreignListeners(besides: own) }
+    if answer != nil {
+      lastSeen = []
+    } else if let foreign {
+      lastSeen = foreign.filter(\.isLastSeen)
+    }
+    foreign = answer
   }
 
   /// Whoever knows the signatures remembers them for the next look.

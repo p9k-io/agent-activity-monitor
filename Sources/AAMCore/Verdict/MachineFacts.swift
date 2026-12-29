@@ -10,6 +10,8 @@ public struct MachineFacts: Sendable, Equatable {
   package var unconfirmedListeners: Set<Int32> = []
   /// The ports of other users.
   public var foreign: [ForeignListener]?
+  /// A failed reading cannot settle whether these sockets closed or changed hands.
+  package var lastSeenListeners: [ForeignListener] = []
   /// Whether the answer to that is still to come. Until then it is the one from when somebody
   /// wanted to know them the last time, and nil when nobody did.
   public var isReadingForeign: Bool

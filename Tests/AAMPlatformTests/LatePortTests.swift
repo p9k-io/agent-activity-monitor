@@ -81,7 +81,13 @@ struct LatePortTests {
     for step in 0..<6 {
       let sample = await sampler.tick(shown)
       let list = PortList(facts: sample.facts, profiles: sample.profiles)
-      holders.append(list.taken.filter { $0.port == 5100 }.map(\.pid))
+      if case .taken(let rows) = list.state(of: 5100) {
+        holders.append(rows.map(\.pid))
+      } else {
+        #expect(list.state(of: 5100) == .unknown)
+        #expect(list.taken.map(\.belongsToText) == ["Last seen"])
+        holders.append([])
+      }
       if step == 0 || step == 4 {
         sockets.answer.signal()
         await sampler.settle()
@@ -110,7 +116,13 @@ struct LatePortTests {
       }
     }
     #expect(lists.map(\.foreign) == [.reading, .reading, .reading, .read, .read])
-    #expect(lists.map { $0.taken.map(\.pid) } == [[], [201], [], [300, 400], [300, 400]])
+    #expect(lists.prefix(3).map { $0.taken.map(\.pid) } == [[], [201], []])
+    for list in lists.suffix(2) {
+      #expect(list.taken.map(\.pid) == [opener, 300, 400])
+      #expect(list.taken.first?.belongsToText == "Last seen")
+      #expect(list.taken.first?.holder == nil)
+      #expect(list.state(of: 5100) == .taken([list.taken[1]]))
+    }
   }
 
   @Test func `the user at answer time alone cannot settle whether a port is free`() async {

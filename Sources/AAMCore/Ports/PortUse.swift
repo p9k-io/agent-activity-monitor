@@ -56,7 +56,7 @@ public struct ForeignListener: Sendable, Equatable {
     case missing
   }
   package var opener: Opener = .unchecked
-  /// The socket was reported between looks but absent from the opener's own table.
+  /// The last reading cannot distinguish a closed socket from one passed on.
   package var isLastSeen = false
 
   package func matches(_ key: ProcessRecord.Key) -> Bool {
@@ -92,9 +92,11 @@ extension [ForeignListener] {
   ///   - own: The ports the look found the processes of the user with.
   ///   - isFound: Whether it found the process with that identifier.
   public func stillHeld(besides own: [Listener], isFound: (Int32) -> Bool) -> Self {
-    filter { listener in
+    guard !isEmpty, !own.isEmpty else { return self }
+    let reach = Dictionary(own.map { ($0.port, $0.reach) }, uniquingKeysWith: Swift.max)
+    return filter { listener in
       (listener.opener != .missing && isFound(listener.pid))
-        || !own.contains { $0.port == listener.port && $0.reach >= listener.reach }
+        || (reach[listener.port].map { $0 < listener.reach } ?? true)
     }
   }
 }
