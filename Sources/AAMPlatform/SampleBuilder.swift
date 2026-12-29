@@ -125,6 +125,21 @@ struct SampleBuilder {
     from look: Look, facts: MachineFacts, load: MachineLoad?, detail: SampleDetail
   ) -> (sample: Sample, needsYoungerLaunchState: Bool) {
     let reading = look.observation
+    var facts = facts
+    if let listeners = facts.sockets?.listeners, !listeners.isEmpty {
+      if detail.contains(.foreignPorts) {
+        let pids = Set(listeners.map(\.pid))
+        let keys = observer.listenerKeys(for: pids, user: ownUser)
+        facts.unconfirmedListeners = pids.filter { pid in
+          guard let process = reading.tree.process(pid), process.userID == ownUser else {
+            return true
+          }
+          return !keys.contains(process.key)
+        }
+      } else {
+        facts.awaitingListenerCheck = true
+      }
+    }
     let now = reading.snapshot.takenAt
     let usage = look.usage ?? Usage([:])
 

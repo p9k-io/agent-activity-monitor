@@ -248,7 +248,9 @@ final class LookIndex {
   private(set) lazy var ports: [Int32: [PortUse]] = {
     var ports: [Int32: [PortUse]] = [:]
     for listener in facts.sockets?.listeners ?? [] {
-      guard let process = tree.process(listener.pid) else { continue }
+      guard let process = tree.process(listener.pid),
+        !facts.unconfirmedListeners.contains(listener.pid)
+      else { continue }
       ports[listener.pid, default: []].append(
         PortUse(
           process: process, port: listener.port, reach: listener.reach,

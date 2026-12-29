@@ -5,6 +5,9 @@ public struct MachineFacts: Sendable, Equatable {
   public var inducedLoad: [InducedLoad]
   /// Who is connected with whom, among the processes of the current user.
   public var sockets: SocketTable?
+  /// A look made for another section can reach Ports before it asks for its own look.
+  package var awaitingListenerCheck = false
+  package var unconfirmedListeners: Set<Int32> = []
   /// The ports of other users.
   public var foreign: [ForeignListener]?
   /// Whether the answer to that is still to come. Until then it is the one from when somebody

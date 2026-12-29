@@ -53,6 +53,14 @@ public final class SystemProcessSource: ProcessSource {
     self.ps = ps
   }
 
+  public func listenerKeys(for pids: Set<Int32>, user: UInt32) -> Set<ProcessRecord.Key> {
+    Set(
+      pids.compactMap { pid in
+        guard let entry = KernelProcessTable.process(pid), entry.userID == user else { return nil }
+        return entry.key
+      })
+  }
+
   public func snapshot() -> Snapshot {
     snapshot(refreshingOtherUsers: true)
   }

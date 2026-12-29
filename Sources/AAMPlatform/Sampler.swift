@@ -81,6 +81,9 @@ public actor Sampler {
   private(set) var launch: LaunchState?
   /// The ports of other users, as they were when somebody looked at them the last time.
   private var foreign: [ForeignListener]?
+  /// Consecutive answers may still name the same opener long after its number was reused.
+  /// Only a successful reading without the port clears that doubt.
+  private var previousOpeners: [Int32: [UInt16: ForeignListener.Opener]] = [:]
   /// A server can start and end while nettop runs. Remember the ports seen in the meantime
   /// and who else could have held them, including processes whose sockets were unreadable.
   struct PendingPorts {
@@ -110,7 +113,12 @@ public actor Sampler {
       }
     }
 
-    func resolve(_ listener: ForeignListener, in tree: ProcessTree, user: UInt32)
+    func wasReadable(_ pid: Int32) -> Bool { readable.contains(pid) }
+
+    func resolve(
+      _ listener: ForeignListener, in tree: ProcessTree, user: UInt32,
+      previous: ForeignListener.Opener? = nil
+    )
       -> ForeignListener?
     {
       let pid = listener.pid
@@ -118,6 +126,10 @@ public actor Sampler {
       let seen = covered[listener.port].map { $0 >= listener.reach } ?? false
       var result = listener
       result.opener = .missing
+      if let previous {
+        guard case .found(let key) = previous, key == initial[pid], key == process?.key
+        else { return seen ? nil : result }
+      }
       if readable.contains(pid) {
         // A process present throughout the reading whose sockets never included this
         // listener may have the old opener's number. Keep the port without a profile.
@@ -125,7 +137,7 @@ public actor Sampler {
       } else if others.contains(pid) {
         guard !own.contains(pid) else { return nil }
         if let process, process.key == initial[pid], process.userID != user,
-          process.name == listener.name,
+          process.name == listener.name, listener.matches(process.key),
           listener.userAtReading == nil || listener.userAtReading == process.userID
         {
           result.opener = .found(process.key)
@@ -255,8 +267,22 @@ public actor Sampler {
 
     pendingPorts?.record(snapshot, sockets: facts.sockets, user: ownUser)
     if errands[.foreignPorts] == nil, let pendingPorts {
-      foreign = foreign?.compactMap {
-        pendingPorts.resolve($0, in: observation.tree, user: ownUser)
+      if let answer = foreign {
+        var current: [Int32: [UInt16: ForeignListener.Opener]] = [:]
+        foreign = answer.compactMap { listener in
+          let previous = previousOpeners[listener.pid]?[listener.port]
+          var resolved = pendingPorts.resolve(
+            listener, in: observation.tree, user: ownUser, previous: previous)
+          // A socket seen only between two looks may have closed or passed to another
+          // user. A second reading can confirm the port, never the opener's identity.
+          if previous == nil, pendingPorts.wasReadable(listener.pid) {
+            resolved?.isLastSeen = true
+          }
+          // A second holder can hide the row without settling who opened the socket.
+          current[listener.pid, default: [:]][listener.port] = resolved?.opener ?? .missing
+          return resolved
+        }
+        previousOpeners = current
       }
       self.pendingPorts = nil
     }

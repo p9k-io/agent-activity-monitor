@@ -121,6 +121,7 @@ struct ClaudeLike: HarnessAdapter {
 final class ScriptedSource: SamplingSource, @unchecked Sendable {
   private let lock = NSLock()
   private var remaining: [Snapshot]
+  private var current: Snapshot?
   private var asked: [Bool] = []
 
   init(_ snapshots: [Snapshot]) {
@@ -140,11 +141,19 @@ final class ScriptedSource: SamplingSource, @unchecked Sendable {
   func snapshot(refreshingOtherUsers: Bool) -> Snapshot {
     let next = lock.withLock {
       asked.append(refreshingOtherUsers)
-      return remaining.count > 1 ? remaining.removeFirst() : remaining[0]
+      let next = remaining.count > 1 ? remaining.removeFirst() : remaining[0]
+      current = next
+      return next
     }
     return Snapshot(
       takenAt: next.takenAt, processes: next.processes, awake: next.awake,
       hasReadOtherUsers: refreshingOtherUsers && next.hasReadOtherUsers)
+  }
+
+  /// Only a new look advances the script.
+  func listenerKeys(for pids: Set<Int32>, user: UInt32) -> Set<ProcessRecord.Key> {
+    let processes = lock.withLock { current?.processes ?? [] }
+    return Set(processes.compactMap { $0.userID == user && pids.contains($0.pid) ? $0.key : nil })
   }
 }
 

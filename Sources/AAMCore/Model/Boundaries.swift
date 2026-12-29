@@ -1,6 +1,17 @@
 /// Where the processes of a snapshot come from.
 public protocol ProcessSource: Sendable {
   func snapshot() -> Snapshot
+  /// Who still has these numbers after their sockets have been read.
+  func listenerKeys(for pids: Set<Int32>, user: UInt32) -> Set<ProcessRecord.Key>
+}
+
+extension ProcessSource {
+  public func listenerKeys(for pids: Set<Int32>, user: UInt32) -> Set<ProcessRecord.Key> {
+    Set(
+      snapshot().processes.compactMap {
+        $0.userID == user && pids.contains($0.pid) ? $0.key : nil
+      })
+  }
 }
 
 /// Where the figures of the whole Mac come from.

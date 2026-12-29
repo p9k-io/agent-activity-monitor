@@ -72,6 +72,10 @@ public struct Observer: Sendable {
   /// The processes that run now, for whoever wants to know something else of the same moment.
   public func snapshot() -> Snapshot { source.snapshot() }
 
+  package func listenerKeys(for pids: Set<Int32>, user: UInt32) -> Set<ProcessRecord.Key> {
+    source.listenerKeys(for: pids, user: user)
+  }
+
   /// Sorts a snapshot that was taken already.
   ///
   /// - Parameters:

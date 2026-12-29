@@ -10,6 +10,8 @@ public struct TakenPort: Sendable, Equatable {
   public let holder: ProcessProfile?
   /// How many are connected to it. Nil when nobody knows, as with the process of another user.
   public let clients: Int?
+  /// Another reading must settle whether this port is still taken.
+  let isLastSeen: Bool
 }
 
 /// Which TCP ports are taken, as far as one look could tell.
@@ -20,7 +22,7 @@ public struct PortList: Sendable, Equatable {
     /// With everybody who holds it.
     case taken([TakenPort])
     case free
-    /// Nobody who could be asked holds it, and not everybody could be.
+    /// The readings disagree or not everybody could be asked.
     case unknown
   }
 
@@ -53,10 +55,13 @@ public struct PortList: Sendable, Equatable {
       _ port: UInt16, _ reach: Reach, of pid: Int32, called name: String, clients: Int?,
       foreign: ForeignListener? = nil
     ) -> TakenPort {
-      let holder = holders[pid].flatMap { foreign?.matches($0.id) == false ? nil : $0 }
+      let verified = !facts.awaitingListenerCheck && !facts.unconfirmedListeners.contains(pid)
+      let holder = holders[pid].flatMap { profile in
+        (foreign?.matches(profile.id) ?? verified) ? profile : nil
+      }
       return TakenPort(
         port: port, reach: reach, pid: pid, program: holder?.program.label ?? name,
-        holder: holder, clients: clients)
+        holder: holder, clients: verified ? clients : nil, isLastSeen: foreign?.isLastSeen ?? false)
     }
 
     let own = (facts.sockets?.listeners ?? []).map {
@@ -83,8 +88,11 @@ public struct PortList: Sendable, Equatable {
   }
 
   public func state(of port: UInt16) -> State {
-    let holders = taken.filter { $0.port == port }
-    if !holders.isEmpty { return .taken(holders) }
+    let rows = taken.filter { $0.port == port }
+    if !rows.isEmpty {
+      let holders = rows.filter { !$0.isLastSeen }
+      return holders.isEmpty ? .unknown : .taken(holders)
+    }
     return isComplete ? .free : .unknown
   }
 }

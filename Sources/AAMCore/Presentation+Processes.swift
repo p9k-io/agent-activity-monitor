@@ -79,7 +79,7 @@ extension Reach {
 
 extension TakenPort {
   /// The name of whom its holder belongs to.
-  public var belongsToText: String { holder?.belonging.label ?? "–" }
+  public var belongsToText: String { isLastSeen ? "Last seen" : holder?.belonging.label ?? "–" }
 
   public var clientsText: String { clients.map(String.init) ?? "–" }
 
@@ -94,17 +94,23 @@ extension PortList {
 
   /// The first half of the headline, and all of it when no port is taken.
   public var takenText: String {
-    let ports = Set(taken.map(\.port)).count
+    let confirmed = Set(taken.lazy.filter { !$0.isLastSeen }.map(\.port))
+    let ports = confirmed.count
+    let uncertain = Set(taken.lazy.filter(\.isLastSeen).map(\.port)).subtracting(confirmed).count
     guard ports > 0 else {
+      if uncertain > 0 {
+        return "\(uncertain) \(uncertain == 1 ? "port" : "ports") unconfirmed."
+      }
       return isComplete ? "No port is taken." : "No process of yours holds a port."
     }
     return "\(ports) \(ports == 1 ? "port" : "ports") taken"
       + "\(isAboutAll ? "" : " by processes of yours"),"
+      + (uncertain > 0 ? " \(uncertain) unconfirmed," : "")
   }
 
   /// The second half: how many of them others can reach. Nil when no port is taken.
   public var reachText: String? {
-    guard !taken.isEmpty else { return nil }
+    guard taken.contains(where: { !$0.isLastSeen }) else { return nil }
     return "\(isReachable ? String(reachable) : "none") can be reached from the network."
   }
 
@@ -112,7 +118,7 @@ extension PortList {
   public var isReachable: Bool { reachable > 0 }
 
   private var reachable: Int {
-    Set(taken.lazy.filter { $0.reach == .network }.map(\.port)).count
+    Set(taken.lazy.filter { !$0.isLastSeen && $0.reach == .network }.map(\.port)).count
   }
 
   /// What a person has to know about what the list leaves out. Nil when that is nothing.

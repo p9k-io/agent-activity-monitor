@@ -56,13 +56,16 @@ public struct ForeignListener: Sendable, Equatable {
     case missing
   }
   package var opener: Opener = .unchecked
+  /// The socket was reported between looks but absent from the opener's own table.
+  package var isLastSeen = false
 
-  func matches(_ key: ProcessRecord.Key) -> Bool {
+  package func matches(_ key: ProcessRecord.Key) -> Bool {
     opener == .unchecked || opener == .found(key)
   }
 
   public static func == (lhs: Self, rhs: Self) -> Bool {
     lhs.pid == rhs.pid && lhs.name == rhs.name && lhs.port == rhs.port && lhs.reach == rhs.reach
+      && lhs.isLastSeen == rhs.isLastSeen
   }
   public let pid: Int32
   /// The name of the program, which the system may have cut short.

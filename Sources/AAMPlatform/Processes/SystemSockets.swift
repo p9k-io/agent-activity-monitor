@@ -26,7 +26,12 @@ public struct SystemSockets: SocketSource {
     guard let output = nettop.output(), let listeners = NettopOutput.parse(output) else {
       return nil
     }
-    return Self.identify(listeners, besides: pids) { KernelProcessTable.process($0)?.userID }
+    return Self.identify(
+      listeners, besides: pids,
+      reading: { pid in
+        guard let process = KernelProcessTable.process(pid) else { return (nil, .missing) }
+        return (process.userID, .found(process.key))
+      })
   }
 
   /// A server started after the last look may be gone by the next. Ask once per process
@@ -34,14 +39,20 @@ public struct SystemSockets: SocketSource {
   static func identify(
     _ listeners: [ForeignListener], besides pids: Set<Int32>, user: (Int32) -> UInt32?
   ) -> [ForeignListener] {
-    var users: [Int32: UInt32?] = [:]
+    identify(listeners, besides: pids, reading: { (user($0), .unchecked) })
+  }
+
+  private static func identify(
+    _ listeners: [ForeignListener], besides pids: Set<Int32>,
+    reading: (Int32) -> (UInt32?, ForeignListener.Opener)
+  ) -> [ForeignListener] {
+    var known: [Int32: (UInt32?, ForeignListener.Opener)] = [:]
     return listeners.compactMap { listener in
       guard !pids.contains(listener.pid) else { return nil }
       var result = listener
-      if users[listener.pid] == nil {
-        users.updateValue(user(listener.pid), forKey: listener.pid)
-      }
-      result.userAtReading = users[listener.pid] ?? nil
+      let identity = known[listener.pid] ?? reading(listener.pid)
+      known[listener.pid] = identity
+      (result.userAtReading, result.opener) = identity
       return result
     }
   }
