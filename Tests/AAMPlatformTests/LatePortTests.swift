@@ -113,7 +113,7 @@ struct LatePortTests {
     #expect(lists.map { $0.taken.map(\.pid) } == [[], [201], [], [300, 400], [300, 400]])
   }
 
-  @Test func `a server seen only when the answer comes is gone by the next look`() async {
+  @Test func `the user at answer time alone cannot settle whether a port is free`() async {
     let server = ForeignListener(pid: 201, name: "node", port: 5100, reach: .network)
     let other = ForeignListener(pid: 300, name: "exampled", port: 5200, reach: .network)
     let known = ForeignListener(pid: 100, name: "tool", port: 5300, reach: .network)
@@ -131,7 +131,9 @@ struct LatePortTests {
     await sampler.settle()
     let sample = await sampler.tick(shown)
     let list = PortList(facts: sample.facts, profiles: sample.profiles)
-    #expect(list.state(of: 5100) == .free)
-    #expect(list.taken.map(\.pid) == [300])
+    #expect(list.state(of: 5100) == .unknown)
+    #expect(list.state(of: 5101) == .unknown)
+    #expect(list.taken.map(\.pid) == [201, 201, 300])
+    #expect(list.taken.prefix(2).allSatisfy { $0.belongsToText == "Last seen" && $0.holder == nil })
   }
 }

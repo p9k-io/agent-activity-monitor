@@ -90,7 +90,6 @@ public actor Sampler {
   /// and who else could have held them, including processes whose sockets were unreadable.
   struct PendingPorts {
     private let initial: [Int32: ProcessRecord.Key]
-    private let readable: Set<Int32>
     var own: Set<Int32> = []
     var others: Set<Int32> = []
     var covered: [UInt16: Reach] = [:]
@@ -98,7 +97,6 @@ public actor Sampler {
     init(_ snapshot: Snapshot, sockets: SocketTable?, user: UInt32) {
       initial = Dictionary(
         snapshot.processes.map { ($0.pid, $0.key) }, uniquingKeysWith: { a, _ in a })
-      readable = sockets == nil ? [] : snapshot.pids(of: user, toldBy: sockets)
       record(snapshot, sockets: sockets, user: user)
     }
 
@@ -115,11 +113,9 @@ public actor Sampler {
       }
     }
 
-    func wasReadable(_ pid: Int32) -> Bool { readable.contains(pid) }
-
     func resolve(
       _ listener: ForeignListener, in tree: ProcessTree, user: UInt32,
-      previous: ForeignListener.Opener? = nil
+      previous: ForeignListener.Opener? = nil, delayed: Bool = false
     )
       -> ForeignListener?
     {
@@ -132,21 +128,19 @@ public actor Sampler {
         guard case .found(let key) = previous, key == initial[pid], key == process?.key
         else { return seen ? nil : result }
       }
-      if readable.contains(pid) {
-        // A process present throughout the reading whose sockets never included this
-        // listener may have the old opener's number. Keep the port without a profile.
-        guard !seen, let process, process.key == initial[pid] else { return nil }
+      // Even the start time and user at answer time can belong to a successor. Only
+      // a socket we actually saw can account for the listener in a delayed answer.
+      if own.contains(pid) || listener.userAtReading == user {
+        guard !seen else { return nil }
+        result.isLastSeen = delayed && previous == nil
       } else if others.contains(pid) {
-        guard !own.contains(pid) else { return nil }
         if let process, process.key == initial[pid], process.userID != user,
           process.name == listener.name, listener.matches(process.key),
           listener.userAtReading == nil || listener.userAtReading == process.userID
         {
           result.opener = .found(process.key)
         }
-      } else if let owner = listener.userAtReading {
-        if owner == user { return nil }
-      } else if own.contains(pid) || seen {
+      } else if listener.userAtReading == nil && seen {
         return nil
       }
       return result
@@ -273,13 +267,8 @@ public actor Sampler {
         var current: [Int32: [UInt16: ForeignListener.Opener]] = [:]
         foreign = answer.compactMap { listener in
           let previous = previousOpeners[listener.pid]?[listener.port]
-          var resolved = pendingPorts.resolve(
-            listener, in: observation.tree, user: ownUser, previous: previous)
-          // A socket seen only between two looks may have closed or passed to another
-          // user. A second reading can confirm the port, never the opener's identity.
-          if previous == nil, pendingPorts.wasReadable(listener.pid) {
-            resolved?.isLastSeen = true
-          }
+          let resolved = pendingPorts.resolve(
+            listener, in: observation.tree, user: ownUser, previous: previous, delayed: true)
           // A second holder can hide the row without settling who opened the socket.
           current[listener.pid, default: [:]][listener.port] = resolved?.opener ?? .missing
           return resolved

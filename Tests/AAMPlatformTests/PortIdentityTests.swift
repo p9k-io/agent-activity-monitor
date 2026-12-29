@@ -86,6 +86,54 @@ struct PortIdentityTests {
     try check(monitor.sample(over: 0, detail: shown))
   }
 
+  @Test(arguments: ["example", "starter"], [true, false])
+  func `a new process with the opener's number cannot rule out a handoff`(
+    name: String, keyed: Bool
+  ) async throws {
+    let root = ProcessRecord.make(202, path: "/opt/bin/helper", user: 0)
+    let next = ProcessRecord.make(201, path: "/opt/bin/example", startedAfter: 1)
+    var answer = ForeignListener(pid: 201, name: name, port: 5100, reach: .network)
+    answer.userAtReading = 501
+    if keyed { answer.opener = .found(next.key) }
+    let sockets = DeclaredSockets(foreign: [answer], isSlow: true)
+    let sampler = SamplerDetailTests().sampler(
+      [
+        (0, [root]), (3, [root, next]), (6, [root, next]), (30, [root, next]), (33, [root, next]),
+      ],
+      sockets: sockets)
+    _ = await sampler.tick(shown)
+    _ = await sampler.tick(shown)
+    sockets.letAnswer()
+    await sampler.settle()
+    let first = await sampler.tick(shown)
+    try check(first)
+    let list = PortList(facts: first.facts, profiles: first.profiles)
+    #expect(list.state(of: 5100) == .unknown)
+    #expect(list.taken.first?.belongsToText == "Last seen")
+    _ = await sampler.tick(shown)
+    sockets.letAnswer()
+    await sampler.settle()
+    let second = await sampler.tick(shown)
+    try check(second)
+    let confirmed = PortList(facts: second.facts, profiles: second.profiles)
+    #expect(confirmed.state(of: 5100) == .taken(confirmed.taken))
+  }
+
+  @Test func `the monitor keeps a listener even if only the answer knows the new process`() throws {
+    let root = ProcessRecord.make(202, path: "/opt/bin/helper", user: 0)
+    let next = ProcessRecord.make(201, path: "/opt/bin/example", startedAfter: 1)
+    var answer = ForeignListener(pid: 201, name: "example", port: 5100, reach: .network)
+    answer.userAtReading = 501
+    answer.opener = .found(next.key)
+    let monitor = Monitor(
+      observer: Observer(source: ScriptedSource([.of(root)]), adapters: []),
+      sockets: DeclaredSockets(foreign: [answer]), store: nil, ownUser: 501)
+    let once = monitor.sample(over: 0, detail: shown)
+    try check(once)
+    let list = PortList(facts: once.facts, profiles: once.profiles)
+    #expect(list.state(of: 5100) == .taken(list.taken))
+  }
+
   @Test(arguments: [UInt32(0), 501])
   func `an opener missing from the first answer stays unidentified across readings`(user: UInt32)
     async throws

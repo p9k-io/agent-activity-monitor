@@ -297,7 +297,10 @@ struct SamplerDetailTests {
     await sampler.settle()
     let facts = await sampler.tick([.sockets, .foreignPorts]).facts
 
-    #expect(facts.foreign == [])
+    let list = PortList(facts: facts, profiles: [])
+    #expect(list.state(of: 631) == .unknown)
+    #expect(facts.foreign?.first?.opener == .missing)
+    #expect(list.taken.first?.belongsToText == "Last seen")
   }
 
   /// Its port would be missing from both answers otherwise, and pass for a free one.
