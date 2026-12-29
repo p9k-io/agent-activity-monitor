@@ -46,10 +46,14 @@ extension ProposalCautions {
   }
 
   /// A conversation may be open in a terminal and an editor. Neither tells which server
-  /// leads the work, and the two can both run tools.
+  /// leads the work. Between tool calls only the terminal's service may be listed.
   private func place(of session: Session) -> String? {
     let engines = look.reading.engines.map(\.engine).filter { session.engines.contains($0.root) }
-    return engines.count > 1 ? session.id.harness.label : engines.first?.phrase
+    guard let engine = engines.first else { return nil }
+    if engines.count > 1 || (engine.comesBack && session.mayBeOpenInEditor) {
+      return session.id.harness.label
+    }
+    return engine.phrase
   }
 
   private func commonPlace(_ groups: [SessionInventory]) -> String? {

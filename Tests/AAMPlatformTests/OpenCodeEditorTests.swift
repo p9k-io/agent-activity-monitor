@@ -220,6 +220,38 @@ struct OpenCodeEditorTests {
     #expect(words.contains("goes on working in OpenCode."))
   }
 
+  @Test func `between tool calls neither window tells which server leads the work`() throws {
+    try home.add("ses_a", busy: 900, written: 990, claimed: 900)
+    let window = Scene.window(40, ["--session", "ses_a"])
+    let service = Scene.service(30, below: 40)
+    let tools = [
+      Scene.tool(50, below: 20, for: "ses_a", at: 1001),
+      Scene.tool(51, below: 30, for: "ses_a", at: 1001),
+    ]
+    let looks: [(Double, [ProcessRecord], [ProcessRecord])] = [
+      (1000, Self.running, []), (1001, Self.running, tools),
+      (1002, Self.running, []), (1003, [], []),
+    ]
+    var memory = Memory.empty
+    for (now, editor, running) in looks {
+      let reading = scene.look(
+        [window, service] + editor + running, at: now, remembering: &memory)
+      let session = try #require(reading.inventory.session(owning: window.pid))
+      if running.isEmpty { #expect(session.session.engines == [service.key]) }
+      let proposer = CleanupProposer(
+        reading: reading, planner: CleanupPlanner(ownUser: 501, protected: []), memory: memory,
+        findings: [], groups: [], requests: [],
+        facts: MachineFacts(sockets: SocketTable(), keepAwake: [], mayRunMachines: []))
+      let dialog = try #require(proposer.proposal(for: .session(session.id)))
+      #expect(dialog.targets.map(\.process.pid) == [40])
+      #expect(dialog.staysRunning.map(\.pid).sorted() == running.map(\.pid))
+      let words = dialog.cautions.map(\.text).joined()
+      let place = editor.isEmpty ? "the shared OpenCode service" : "OpenCode"
+      #expect(words.contains("The Session goes on working in \(place)."))
+      #expect(words.contains("Still running in OpenCode:") == !running.isEmpty)
+    }
+  }
+
   /// The editor was opened in a shell of Claude Code, and that Session ended hours ago.
   @Test func `neither it nor its server is Stale while it runs, however quiet`() throws {
     try home.scratch.file(
