@@ -75,6 +75,7 @@ public struct CleanupPlanner: Sendable {
 
   let ownUser: UInt32
   private let protected: Set<Int32>
+  var catalog: ProgramCatalog = .standard
 
   /// - Parameters:
   ///   - ownUser: Only this user's processes may be ended.
@@ -164,7 +165,7 @@ public struct CleanupPlanner: Sendable {
   private func isApplication(_ process: ProcessRecord, in tree: ProcessTree) -> Bool {
     guard process.isInDock || process.executablePath.containsBytes(of: ".app/Contents/MacOS/")
     else { return false }
-    return SystemPlaces.application(startedAs: process, in: tree) != nil
+    return SystemPlaces.application(startedAs: process, in: tree, catalog: catalog) != nil
   }
 
   /// A process with everything a Cleanup of it would end.

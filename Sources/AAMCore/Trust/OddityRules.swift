@@ -177,7 +177,7 @@ public struct OddityRules {
     _ path: String, _ signature: CodeSignature
   ) -> Bool {
     guard case .developer = signature.signer else { return false }
-    return SystemPlaces.application(of: path) != nil
+    return SystemPlaces.application(around: path) != nil
   }
 
   /// The signature is that of the file, so what an interpreter runs does not matter.

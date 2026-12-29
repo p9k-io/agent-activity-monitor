@@ -59,6 +59,7 @@ extension ProgramOddityTests {
   @Test(arguments: [
     ("/Applications/ControlCenter.app/Contents/MacOS/ControlCenter", "com.example.lights", true),
     ("/Users/me/Applications/Example.app/Contents/Helpers/WindowServer", "server", true),
+    ("/Applications/Example.app/Contents/Resources/bin/ControlCenter", "lights", true),
     // It lies in no application.
     ("/Users/me/Library/Example/ControlCenter", "com.example.lights", false),
     ("/Applications/Example/ControlCenter", "com.example.lights", false),

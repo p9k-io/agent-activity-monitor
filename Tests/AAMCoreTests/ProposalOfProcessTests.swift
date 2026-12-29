@@ -25,6 +25,24 @@ struct ProposalOfProcessTests {
 
   // MARK: What ends
 
+  @Test func `a helper below a bundled tool stays a helper after the application quits`() throws {
+    let editor = ProcessRecord.make(300, path: "/Editor.app/Contents/MacOS/Editor")
+    let tool = ProcessRecord.make(301, parent: 300, path: "/Editor.app/Contents/bin/indexer")
+    let helper = ProcessRecord.make(302, parent: 301, path: editor.executablePath)
+    let worker = ProcessRecord.make(303, parent: 302, path: "/opt/bin/worker")
+    var catalog = ProgramCatalog.learned([editor, tool, helper, worker])
+    let mac = Scene(processes: [tool.with(parent: 1), helper, worker])
+    catalog.learn(mac.processes)
+    let cleanup = CleanupProposer(
+      reading: mac.reading, planner: mac.planner, memory: mac.memory, findings: [], groups: [],
+      requests: [], facts: mac.facts, catalog: catalog)
+    let dialog = try #require(cleanup.proposal(for: .process(helper.key, withWhatItStarted: false)))
+
+    #expect(dialog.applications.isEmpty)
+    #expect(dialog.leftToApplications.isEmpty)
+    #expect(dialog.ending.map(\.id) == [helper.key])
+  }
+
   @Test func `a process ends with what it has started`() throws {
     let proposal = try proposal(Self.tree)
 

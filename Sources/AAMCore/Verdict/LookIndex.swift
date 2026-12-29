@@ -43,7 +43,9 @@ final class LookIndex {
     self.reading = reading
     self.memory = memory
     self.facts = facts
-    self.planner = planner
+    var configured = planner
+    configured.catalog = catalog
+    self.planner = configured
     self.now = now
     resolver = projects
     folders = places
