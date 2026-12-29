@@ -28,12 +28,10 @@ extension ProposalMaker {
     }
     let ending = Set(draft.plan.ending.map(\.key))
     for index in draft.parts.indices where draft.parts[index].cause == .choice {
-      let tops = draft.parts[index].tops.filter { ending.contains($0.key) }
-      if !tops.contains(where: judged.isStale),
-        tops.contains(where: { isNoLongerStale($0, since: shown) })
-      {
-        draft.parts[index].cause = .noLongerStale
+      let isStaleNoMore = draft.parts[index].tops.contains {
+        ending.contains($0.key) && isNoLongerStale($0, since: shown)
       }
+      if isStaleNoMore { draft.parts[index].cause = .noLongerStale }
     }
     return draft
   }

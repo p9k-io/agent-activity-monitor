@@ -58,6 +58,8 @@ struct ProposalMaker {
     _ key: ProcessRecord.Key, alone: Bool, id: String
   ) -> CleanupProposal? {
     guard let process = look.running(key), !(alone && look.isMachine(process)) else { return nil }
+    // One that was on show has ended then, whether or not somebody has collected it.
+    if shown != nil, process.isZombie { return nil }
     return proposal(draft(of: look.application(of: process) ?? process, alone: alone, id: id))
   }
 

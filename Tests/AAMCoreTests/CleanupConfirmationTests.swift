@@ -146,6 +146,43 @@ struct CleanupConfirmationTests {
     #expect(now.look.proposer.confirm(again, for: Self.ofVite).confirmed?.signalled == [201, 203])
   }
 
+  /// Nobody has collected it yet, so a machine it has looked after is still given to it.
+  @Test(arguments: [
+    (CleanupSubject.process(key(200), withWhatItStarted: true), [201]),
+    (.processes([key(200), key(300)]), [201, 300]),
+  ])
+  func `what hangs below one that has ended ends all the same`(
+    subject: CleanupSubject, signalled: [Int32]
+  ) throws {
+    func scene(hasEnded: Bool) -> Scene {
+      Scene(
+        processes: [
+          .make(200, path: "/opt/bin/tool", zombie: hasEnded), .make(201, path: "/opt/bin/worker"),
+          .make(300, path: "/opt/bin/other"),
+        ], parents: [201: 200])
+    }
+
+    let answer = try confirm(subject, shown: scene(hasEnded: false), now: scene(hasEnded: true))
+
+    #expect((answer.confirmed?.signalled).map(Set.init) == Set(signalled))
+  }
+
+  @Test func `whoever is asked again still reads who was left alone`() throws {
+    let helper = ProcessRecord.make(400, path: "/opt/bin/helper", user: 0)
+    let more = [ProcessRecord.make(300, path: "/opt/bin/other"), helper]
+    let subject = CleanupSubject.processes([200, 300, 400].map(Self.key))
+    let now = Self.orphaned.with {
+      $0.processes += more
+      $0.keepAwake = [300]
+    }
+
+    let again = try #require(
+      try confirm(subject, shown: Self.tree.with { $0.processes += more }, now: now).askedAgain)
+
+    #expect(Set(again.signalled) == [200, 202, 300])
+    #expect(again.refused == [CleanupPlan.Refusal(process: helper.key, reason: .notYours)])
+  }
+
   // MARK: What an application has left behind
 
   static let example = ProcessRecord.make(
@@ -205,6 +242,73 @@ struct CleanupConfirmationTests {
     #expect(again.sentences.contains { $0.contains("no longer counts as Stale.") })
     // Whoever has read that can say yes.
     #expect(now.look.proposer.confirm(again, for: subject).confirmed?.signalled == [200])
+  }
+
+  /// The newest of three copies has ended, so by now the Session uses the one before it.
+  @Test func `what is no part of its finding any more is asked about by itself`() throws {
+    let before = Scene.session(
+      .idle, active: 2, Rules.mcpServer(200, after: 100), Rules.mcpServer(210, after: 2000),
+      Rules.mcpServer(220, after: 9000))
+    let now = before.with { $0.processes.removeAll { $0.pid == 220 } }
+    let subject = ConfirmedProposalTests.findings(of: before)
+    #expect(before.proposal(for: subject)?.signalled == [200, 210])
+
+    let again = try #require(try confirm(subject, shown: before, now: now).askedAgain)
+
+    #expect(again.keys.filter { $0.hasPrefix("notStale:") }.count == 1)
+    #expect(now.look.proposer.confirm(again, for: subject).confirmed?.signalled == [200, 210])
+  }
+
+  /// The app has said of both that nobody needs them, and says it of one only by now.
+  @Test func `one of a group that is not Stale any more is enough to be asked again`() throws {
+    let pages = [200, 201].map { ProcessRecord.make($0, path: Rules.webContent.executablePath) }
+    let scene = Scene(
+      processes: pages,
+      inducedLoad: [
+        InducedLoad(
+          id: "web-content:example", kind: .webContent(application: "example"),
+          title: "Web content of Example",
+          program: Program(name: "Example", part: "page", recordedName: "Example"),
+          processes: pages.map(\.key))
+      ])
+    let findings = pages.map {
+      StaleFinding(
+        kind: .forgottenInducedLoad, reason: .projectQuiet(since: Scene.ago(hours: 3)),
+        title: "Example", project: nil, session: nil, processes: [$0.key], memoryBytes: 0,
+        canCleanUp: true)
+    }
+    let before = scene.look(finding: findings)
+    let now = scene.look(finding: [findings[0]])
+    let subject = CleanupSubject.group(try #require(before.groups.first).id)
+    let shown = try #require(before.proposer.proposal(for: subject))
+    #expect(shown.signalled == [200, 201])
+
+    let again = try #require(now.proposer.confirm(shown, for: subject).askedAgain)
+
+    #expect(again.keys.contains("notStale:Web content of Example"))
+    #expect(now.proposer.confirm(again, for: subject).confirmed?.signalled == [200, 201])
+  }
+
+  /// One of its windows has closed meanwhile, and nobody has collected that yet.
+  @Test func `what has ended is no reason to ask about the rest again`() throws {
+    func scene(isOpen: Bool) -> Scene {
+      let other = ProcessRecord.make(300, path: "/opt/bin/claude", zombie: !isOpen)
+      return Scene.session(.idle, active: 30).with {
+        $0.processes.append(other)
+        $0.sessions = [
+          .make(
+            "a", root: Scene.window, project: Scene.storefront, title: "Checkout redesign",
+            state: .idle, lastActivity: Scene.ago(hours: 30), otherWindows: [other])
+        ]
+      }
+    }
+    let subject = CleanupSubject.session(scene(isOpen: true).id("a"))
+    #expect(scene(isOpen: true).findings.map(\.kind) == [.idleSession])
+    #expect(scene(isOpen: true).proposal(for: subject)?.signalled == [300, 100])
+
+    let answer = try confirm(subject, shown: scene(isOpen: true), now: scene(isOpen: false))
+
+    #expect(answer.confirmed?.signalled == [100])
   }
 
   // MARK: Nothing of it runs any more
