@@ -121,16 +121,19 @@ extension Memory {
   /// Who used more in it than while doing nothing has worked at some moment, and nobody can tell
   /// when. Everybody else keeps the Idle time it had. What cannot be compared is forgotten, and
   /// so is what no longer runs.
-  public mutating func catchUp(with snapshot: Snapshot) {
+  ///
+  /// - Returns: Whether activity had to start over, invalidating all saved totals.
+  @discardableResult
+  public mutating func catchUp(with snapshot: Snapshot) -> Bool {
     guard let start = activityAsOf, let before = activityAwake, snapshot.awake >= before else {
       // Nothing to compare with, or the Mac was started again meanwhile.
       activity = [:]
       activityAsOf = snapshot.takenAt
       activityAwake = snapshot.awake
-      return
+      return true
     }
     let awake = (snapshot.awake - before).seconds
-    guard awake >= ActivityWatch.shortestWindow else { return }
+    guard awake >= ActivityWatch.shortestWindow else { return false }
     var load: [ProcessRecord.Key: Double] = [:]
     for process in snapshot.processes {
       guard let known = activity[process.key] else { continue }
@@ -147,6 +150,7 @@ extension Memory {
     judge(
       ActivityWatch.Window(start: start, end: snapshot.takenAt, awake: awake, load: load),
       in: snapshot, wasWatched: false)
+    return false
   }
 
   /// Notes who works in the moment the command line tool measures. It is too short to tell

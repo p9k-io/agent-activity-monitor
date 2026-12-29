@@ -64,6 +64,81 @@ struct SamplerGrowthTests {
     #expect(try Store(url: url).loadMemory().activityAsOf == epoch.addingTimeInterval(180))
   }
 
+  @Test(arguments: [false, true])
+  func `why sees growth after the first save failed even across a restart of the Mac`(
+    previousBoot: Bool
+  ) async throws {
+    let scratch = try TemporaryDirectory()
+    let url = scratch.url.appending(path: "example.sqlite")
+    let store = try Store(url: url)
+    let first = look(0, 2, started: -700)
+    let grown = look(10, 4, started: -700)
+    if previousBoot {
+      var old = Memory.empty
+      old.activityAsOf = epoch.addingTimeInterval(-1000)
+      // By the time the write succeeds the Mac has been awake longer than this again.
+      old.activityAwake = first.awake + .seconds(5)
+      old.activity[look(0, 1, started: -2000).processes[0].key] =
+        Memory.Activity(lastBusyAt: epoch.addingTimeInterval(-1000), isExact: true)
+      try store.save(old, now: epoch)
+    }
+    let source = ScriptedSource([first, grown, look(20, 4, started: -700)])
+    let sampler = Sampler(
+      source: source, observer: Observer(source: source, adapters: []),
+      store: store, ownUser: 501)
+    try store.locked { try $0.execute("PRAGMA query_only = 1") }
+    _ = await sampler.tick()
+    try store.locked { try $0.execute("PRAGMA query_only = 0") }
+    let writes = try WriteCounter(url)
+    _ = await sampler.tick()
+    let saved = try Store(url: url).loadMemory()
+    #expect(saved.activityAsOf == grown.takenAt)
+    #expect(saved.activityAwake == grown.awake)
+    #expect(saved.activity.count == 1)
+    #expect(saved.activity[grown.processes[0].key]?.cpu == .seconds(10))
+    let monitor = Monitor(
+      observer: Observer(source: ScriptedSource([grown]), adapters: []),
+      signatures: DeclaredSignatures(), store: try Store(url: url), ownUser: 501)
+    let report = try #require(WhyReport(pid: 200, in: monitor, over: 0))
+    #expect(report.text.contains("4 GB, up from 2 GB 10s ago"))
+    #expect(try writes.take() == ["activity": previousBoot ? 2 : 1, "meta": 2])
+    _ = await sampler.tick()
+    #expect(try writes.take().isEmpty)
+  }
+
+  @Test func `a refused first save leaves a usable clock and unrelated totals together`()
+    async throws
+  {
+    let scratch = try TemporaryDirectory()
+    let url = scratch.url.appending(path: "example.sqlite")
+    let store = try Store(url: url)
+    let first = look(0, 2, started: -700)
+    let other = first.processes[1].key
+    var earlier = Memory.empty
+    earlier.activityAsOf = epoch.addingTimeInterval(-30)
+    earlier.activityAwake = first.awake - .seconds(30)
+    earlier.activity[other] = Memory.Activity(
+      lastBusyAt: epoch.addingTimeInterval(-60), isExact: true)
+    try store.save(earlier, now: epoch)
+    let grown = look(10, 4, started: -700)
+    let source = ScriptedSource([first, grown])
+    let sampler = Sampler(
+      source: source, observer: Observer(source: source, adapters: []),
+      store: store, ownUser: 501)
+    try store.locked { try $0.execute("PRAGMA query_only = 1") }
+    _ = await sampler.tick()
+    try store.locked { try $0.execute("PRAGMA query_only = 0") }
+    let writes = try WriteCounter(url)
+    _ = await sampler.tick()
+    #expect(try writes.take() == ["activity": 1])
+    var saved = try Store(url: url).loadMemory()
+    #expect(saved.activityAsOf == earlier.activityAsOf)
+    #expect(saved.activityAwake == earlier.activityAwake)
+    #expect(saved.activity[other] == earlier.activity[other])
+    saved.catchUp(with: grown)
+    #expect(saved.growth(of: grown.processes[0])?.since == epoch)
+  }
+
   @Test func `a newly seen process gets its settled memory after a refused write`() async throws {
     let scratch = try TemporaryDirectory()
     let url = scratch.url.appending(path: "example.sqlite")

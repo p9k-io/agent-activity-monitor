@@ -61,6 +61,8 @@ public actor Sampler {
   private var index = AttributionIndex(memory: .empty)
   private var meter = UsageMeter(cores: ProcessInfo.processInfo.processorCount)
   private var activityWatch = ActivityWatch()
+  /// Remember a restart until a write succeeds. By then uptime may have caught up again.
+  private var needsActivityReset = false
   private(set) var builder: SampleBuilder
   var cleanup = AutomaticCleanup()
   /// Whether the rules know what did not exit when an earlier run of the app has asked it to.
@@ -295,7 +297,7 @@ public actor Sampler {
   /// judged at the first look, before anything is watched anew.
   private func followActivity(in snapshot: Snapshot, usage: Usage) {
     if last == nil {
-      memory.catchUp(with: snapshot)
+      needsActivityReset = memory.catchUp(with: snapshot)
     }
     memory.watch(snapshot, after: last?.takenAt, ownUser: ownUser)
     if let last, let window = activityWatch.add(usage, from: last, to: snapshot) {
@@ -316,7 +318,14 @@ public actor Sampler {
         growing[key] = memory.activity[key]
       }
     }
-    if !growing.isEmpty { try? store.saveSettledMemory(of: growing) }
+    guard !growing.isEmpty else { return }
+    if needsActivityReset {
+      if (try? store.restartActivity(of: growing, from: memory, now: sample.takenAt)) != nil {
+        needsActivityReset = false
+      }
+    } else {
+      try? store.saveSettledMemory(of: growing)
+    }
   }
 
   /// Measures what the whole Mac did since its figures were read the last time.
@@ -417,7 +426,9 @@ public actor Sampler {
 
   private func saveMemory() {
     guard let last else { return }
-    try? store?.save(memory, now: last.takenAt)
+    if let store, (try? store.save(memory, now: last.takenAt)) != nil {
+      needsActivityReset = false
+    }
   }
 }
 

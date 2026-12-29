@@ -27,16 +27,39 @@ extension Store {
     try locked { database in
       let changes = MemoryChanges(
         from: known ?? .empty, to: memory, includingActivity: includingActivity, now: now)
-      if !changes.isEmpty {
-        try database.transaction(.writing) { try write(changes, to: database) }
-      }
-      // Only now, so that a save that failed is made up for by the next one. Taken out while it
-      // is changed: a second reference would have all of it copied.
-      var saved = known ?? .empty
-      known = nil
-      changes.apply(to: &saved)
-      known = saved
+      try save(changes, in: database)
     }
+  }
+
+  /// If the first save failed, the growing processes may need a new clock. No totals from
+  /// a previous boot can go with it. Sessions and lineage wait for their regular save.
+  func restartActivity(
+    of growing: [ProcessRecord.Key: Memory.Activity], from memory: Memory, now: Date
+  ) throws {
+    try locked { database in
+      var before = Memory.empty
+      before.activity = known?.activity ?? [:]
+      before.activityAsOf = known?.activityAsOf
+      before.activityAwake = known?.activityAwake
+      var restart = Memory.empty
+      restart.activity = growing
+      restart.activityAsOf = memory.activityAsOf
+      restart.activityAwake = memory.activityAwake
+      let changes = MemoryChanges(from: before, to: restart, includingActivity: true, now: now)
+      try save(changes, in: database)
+    }
+  }
+
+  private func save(_ changes: MemoryChanges, in database: Database) throws {
+    if !changes.isEmpty {
+      try database.transaction(.writing) { try write(changes, to: database) }
+    }
+    // Only now, so that a save that failed is made up for by the next one. Taken out while it
+    // is changed: a second reference would have all of it copied.
+    var saved = known ?? .empty
+    known = nil
+    changes.apply(to: &saved)
+    known = saved
   }
 
   /// Keep the totals from the last regular save: that is when the command line tool starts
