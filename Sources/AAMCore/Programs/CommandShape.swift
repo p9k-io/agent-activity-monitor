@@ -4,9 +4,8 @@
 /// Arguments can hold anything, passwords included, so they stay inside. What comes out is the
 /// name of a program, or whether a rule matches.
 ///
-/// There are two readings. A rule only asks whether a word is there, so it takes the first
-/// argument that is no option for the script and may be wrong now and then. A name is shown to a
-/// person, so it is read the way the interpreter itself reads its command line, by `reading`.
+/// Rules and displayed names must agree where the script stands. Otherwise a parameter can
+/// change the recorded name even when it never appears on screen.
 struct CommandShape {
   let process: ProcessRecord
   /// The file name of the executable.
@@ -22,7 +21,6 @@ struct CommandShape {
     "node", "bun", "deno", "python", "python3", "ruby", "tsx", "ts-node", "sh", "bash", "zsh",
   ]
   private static let runners: Set<String> = ["npm", "npx", "pnpm", "yarn", "bunx", "uv", "uvx"]
-  private static let runnerVerbs: Set<String> = ["exec", "run", "dlx", "x", "tool"]
   private static let extensions = [
     ".mjs", ".cjs", ".mts", ".js", ".ts", ".py", ".sh", ".rb", ".exe",
   ]
@@ -78,17 +76,10 @@ struct CommandShape {
     // Skipping every dash can make a private argument look like the program after `--`.
     // Use the same boundary for rules and names, including code, modules and standard input.
     let family = head == "python3" ? "python" : head
-    if let first = trailing.first, let grammar = CommandGrammar.of(family),
-      grammar.expects == .file && grammar.isOption(first)
-        || family == "uv" && trailing.contains("--script")
-    {
-      var search = Search(for: self, in: trailing, ofTitle: false, by: grammar, of: family)
-      return search.script() == nil ? nil : search.arguments.startIndex - 1
-    }
-    return trailing.firstIndex { argument in
-      !argument.hasPrefix("-")
-        && !(Self.runners.contains(head) && Self.runnerVerbs.contains(argument))
-    }
+    guard let first = trailing.first, let grammar = CommandGrammar.of(family) else { return nil }
+    if !grammar.isOption(first), grammar.verbs[first] == nil { return trailing.startIndex }
+    var search = Search(for: self, in: trailing, ofTitle: false, by: grammar, of: family)
+    return search.script() == nil ? nil : search.arguments.startIndex - 1
   }
 
   /// The name of a program as the rules know it: last path component, no version, no extension.

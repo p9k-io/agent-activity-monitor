@@ -96,10 +96,14 @@ extension CommandShapeTests {
   }
 
   @Test(arguments: [
-    (["node", "--example-option", "abc/hunter2", "server.js"], "server.js"),
-    (["uv", "run", "--example-option", "abc/hunter2", "server.py"], "server.py"),
-    (["node", "--example-option", "server.js", "--port", "3000"], "server.js"),
-    (["node", "--example-option", "abc", "--inspect", "server.js"], "server.js"),
+    (["node", "--example-option", "abc/hunter2", "server.js"], "node"),
+    (["node", "--require", "abc/hunter2", "server.js"], "server.js"),
+    (["uv", "run", "--example-option", "abc/hunter2", "server.py"], "uv"),
+    (["uv", "run", "--project", "abc/hunter2", "server.py"], "server.py"),
+    (["node", "--example-option", "server.js", "--port", "3000"], "node"),
+    (["node", "--watch", "server.js", "--port", "3000"], "server.js"),
+    (["node", "--example-option", "abc", "--inspect", "server.js"], "node"),
+    (["node", "--require", "abc", "--inspect", "server.js"], "server.js"),
     (["npx", "--example-option", "--", "vite"], "vite"),
     (["node", "--example-option", "abc/hunter2"], "node"),
     (["npx", "--example-option", "abc/hunter2", "vite"], "npx"),
@@ -110,11 +114,12 @@ extension CommandShapeTests {
     (["node", "--example-option", "abc", "--other-option", "server.js"], "node"),
     (["uv", "run", "--example-option", "abc", "-m", "hunter2"], "uv"),
     (["node", "--example-option", "do 'abc/hunter2.js'"], "node"),
-    // This is how node is told to wait for changes, and what follows can be anything.
-    (["node", "--watch", "server"], "node"),
+    (["node", "--watch", "server"], "server"),
+    (["node", "--watch", "server", "report.js"], "server"),
+    (["node", "--watch-path", "server"], "node"),
     (["dotnet", "-z", "abc/hunter2"], ".NET"), (["dotnet", "-d", "build"], "dotnet build"),
   ])
-  func `behind an unknown option only what ends like a script is one`(
+  func `a script extension cannot resolve an unknown option`(
     arguments: [String], name: String
   ) {
     #expect(self.name(arguments) == name)

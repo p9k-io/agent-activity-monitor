@@ -328,15 +328,6 @@ extension CommandShape {
       && mayBeFile(word)
   }
 
-  /// Whether a word is hardly anything else than a class with its package.
-  static func looksLikeType(_ word: String) -> Bool {
-    let parts = word.split(separator: ".", omittingEmptySubsequences: false)
-    return parts.count > 1 && parts.last?.first?.isUppercase == true
-      && parts.allSatisfy { part in
-        !part.isEmpty && part.allSatisfy { $0.isLetter || $0.isNumber || $0 == "_" || $0 == "$" }
-      }
-  }
-
   /// `https://…`, `data:…`, `me:abc@example.com/…`, `//example.com/…`, `tool.js?key=abc`. A file
   /// can be called like that as well, but nobody can tell the two apart.
   private static func isAddress(_ word: String) -> Bool {

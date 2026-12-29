@@ -37,7 +37,7 @@ extension CommandGrammar {
     --trace-event-file-pattern --trace-require-module --unhandled-rejections --use-largepages
     --v8-pool-size --vfs-load --watch-kill-signal --watch-path
     """)
-  /// Without `--watch`, `--test` and `--bench`. Behind those any number of files can follow.
+  /// Unlike `--test` and `--bench`, `--watch` still starts a single script.
   private static let nodeSwitches = options(
     """
     --abort-on-uncaught-exception --addons --allow-addons --allow-child-process --allow-ffi
@@ -70,10 +70,10 @@ extension CommandGrammar {
     --report-uncaught-exception --require-module --strip-types --test-only
     --throw-deprecation --tls-max-v1.2 --tls-max-v1.3 --tls-min-v1.0 --tls-min-v1.1
     --tls-min-v1.2 --tls-min-v1.3 --trace-deprecation --trace-env --trace-env-js-stack
-    --trace-env-native-stack --trace-exit --trace-promises --trace-sigint --trace-sync-io
+    --trace-env-native-stack --trace-exit --trace-gc --trace-promises --trace-sigint --trace-sync-io
     --trace-tls --trace-uncaught --trace-warnings --track-heap-objects --use-bundled-ca
     --use-env-proxy --use-openssl-ca --use-system-ca --verify-base-objects --warnings
-    --zero-fill-buffers
+    --watch --watch-preserve-output --zero-fill-buffers
     """)
 
   /// What follows `--prof-process` is a recording and no program.
@@ -100,7 +100,14 @@ extension CommandGrammar {
       "--project", "--ignoreDiagnostics", "--ignore-diagnostics", "--ignore", "--transpiler",
       "--scopeDir", "--scope-dir", "--experimentalSpecifierResolution",
       "--experimental-specifier-resolution",
-    ], codeOptions: ["--eval", "--print"], listsAllValues: true)
+    ], codeOptions: ["--eval", "--print"],
+    switches: options(
+      """
+      --cwd-mode --cwdMode --esm --files --help --interactive --log-error --logError
+      --prefer-ts-exts --preferTsExts --pretty --scope --script-mode --scriptMode --showConfig
+      --skip-ignore --skip-project --skipIgnore --skipProject --swc --transpile-only
+      --transpileOnly --type-check --typeCheck --version
+      """))
 
   private static let bun = CommandGrammar(
     expects: .fileOrTask, verbs: ["run": .fileOrTask, "x": .package],
@@ -149,7 +156,7 @@ extension CommandGrammar {
 
   private static let python = CommandGrammar(
     expects: .file, fileAfterDoubleDash: true, valueLetters: "WX", moduleLetters: "m",
-    codeLetters: "c",
+    codeLetters: "c", switchLetters: "bBdEhiIOPqRsStuvVx?",
     valueOptions: ["--check-hash-based-pycs"])
 
   /// `-K`, `-W` and `-T` can stand without a value as well. `e` is one of an encoding, too, but
@@ -175,6 +182,7 @@ extension CommandGrammar {
   /// What comes behind `--rf` and the like is what it shall explain.
   private static let php = CommandGrammar(
     expects: .file, valueLetters: "cdtSz", fileLetters: "fF", codeLetters: "rRBE",
+    switchLetters: "aChilmnqsvwH?",
     valueOptions: [
       "--php-ini", "--define", "--docroot", "--server", "--zend-extension", "--repeat",
     ], fileOptions: ["--file", "--process-file"],
@@ -182,7 +190,7 @@ extension CommandGrammar {
       """
       --run --process-code --process-begin --process-end --rf --rfunction --rc --rclass --re
       --rextension --rz --rzendextension --ri --rextinfo
-      """), listsAllValues: true)
+      """), switches: ["--no-php-ini", "--quiet", "--no-header", "--syntax-check", "--info"])
 
   // MARK: Shells
 
@@ -276,10 +284,17 @@ extension CommandGrammar {
     expects: .nothing, hasLongSingleDash: true,
     valueOptions: [
       "-g", "--encoding", "--max-connections", "--max-ppsize", "--min-nsize", "--min-vsize",
-    ], fileOptions: ["-f", "--file="], codeOptions: ["-e", "--args"], listsAllValues: true)
+    ], fileOptions: ["-f", "--file="], codeOptions: ["-e", "--args"],
+    switches: rSwitches.union(["-q", "-s", "--save", "--restore", "--interactive"]))
+
+  private static let rSwitches = options(
+    """
+    --vanilla --verbose --quiet --silent --slave --no-echo --no-save --no-restore --no-environ
+    --no-site-file --no-init-file --no-restore-data --no-restore-history
+    """)
 
   private static let rscript = CommandGrammar(
-    expects: .file, hasLongSingleDash: true, codeOptions: ["-e"], switchPrefixes: ["--"])
+    expects: .file, hasLongSingleDash: true, codeOptions: ["-e"], switches: rSwitches)
 
   private static let julia = CommandGrammar(
     expects: .file, fileAfterDoubleDash: true, valueLetters: "HLJCtpOg", moduleLetters: "m",

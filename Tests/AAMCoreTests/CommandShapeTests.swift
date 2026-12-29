@@ -98,8 +98,10 @@ struct CommandShapeTests {
     (["node", "--require", "./hook.js", "--import", "./loader.mjs", "report.js"], "report.js"),
     (["node", "--max-old-space-size=4096", "-r", "dotenv/config", "report.js"], "report.js"),
     (["perl", "-i.bak", "-MFile::Find", "convert.pl"], "convert.pl"),
-    // Nobody can list every option. What follows an unknown one counts if it looks like a file.
-    (["node", "--example-option", "value", "report.js"], "report.js"),
+    // Only a known option tells us that `value` cannot itself be the script.
+    (["node", "--example-option", "value", "report.js"], "node"),
+    (["node", "--require", "value", "report.js"], "report.js"),
+    (["node", "--watch", "value", "report.js"], "value"),
     (["python3", "-W", "ignore", "-X", "dev", "train.py"], "train.py"),
     (["python3", "-OOu", "-Wignore", "train.py"], "train.py"),
     (["python3", "-um", "churn.train"], "churn.train"),

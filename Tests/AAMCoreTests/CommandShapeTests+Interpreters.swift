@@ -38,13 +38,21 @@ extension CommandShapeTests {
   }
 
   @Test(arguments: [
-    (["@/work/app/build/args.txt", "com.example.demo.DemoApplication"], "DemoApplication"),
-    (["-ea", "@/work/a.txt", "@/work/b.txt", "com.example.demo.Main", "abc"], "demo.Main"),
+    (["@/work/app/build/args.txt", "com.example.demo.DemoApplication"], "Java"),
+    (["com.example.demo.DemoApplication"], "DemoApplication"),
+    (["-ea", "@/work/a.txt", "@/work/b.txt", "com.example.demo.Main", "abc"], "Java"),
+    (["-ea", "com.example.demo.Main", "abc"], "demo.Main"),
     (
       [
         "@/Users/me/.gradle/.tmp/gradle-worker-classpath1txt", "-Xmx512m", "-Dfile.encoding=UTF-8",
         "-ea", "worker.org.gradle.process.internal.worker.GradleWorkerMain",
         "Gradle Test Executor 1",
+      ], "Java"
+    ),
+    (
+      [
+        "-Xmx512m", "-Dfile.encoding=UTF-8", "-ea",
+        "worker.org.gradle.process.internal.worker.GradleWorkerMain", "Gradle Test Executor 1",
       ], "Gradle · worker"
     ),
     // The file may name the program as well, and what follows are its arguments then.
@@ -56,7 +64,7 @@ extension CommandShapeTests {
     (["@/work/args.txt", "-m", "abc/com.example.Hunter2"], "Java"),
     (["@/work/args.txt", "-jar", "hunter2"], "Java"),
   ])
-  func `behind a file with more arguments only a class is taken for the program`(
+  func `even a class name can be a parameter after a file with more arguments`(
     arguments: [String], name: String
   ) {
     #expect(label("java", ["java"] + arguments) == name)

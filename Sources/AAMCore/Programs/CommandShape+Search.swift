@@ -18,10 +18,6 @@ extension CommandShape {
     /// The runner and its commands, as a person says them: `npm run`.
     private var said: [String]
     private var hasVerb = false
-    /// Whether there was something the grammar does not know. What comes next may belong to that.
-    private var isInDoubt = false
-    /// Whether there was a word since then that may do so, or that may be the program already.
-    private var hasPassed = false
 
     private enum Step {
       case goOn
@@ -51,14 +47,16 @@ extension CommandShape {
     }
 
     private mutating func step(over word: String) -> Step {
+      if word == "-", said.first == "bash", !isTitle { return .end(fileOperand()) }
       if word == "--" {
         if expected == .file, !isTitle {
-          guard grammar.fileAfterDoubleDash, !hasPassed else { return .end(nil) }
+          guard grammar.fileAfterDoubleDash else { return .end(nil) }
           return .end(fileOperand())
         }
-        // Whatever follows is no option any more, and no value of one.
-        isInDoubt = isInDoubt && hasPassed
-        return arguments.first?.hasPrefix("-") == true ? .end(nil) : .goOn
+        guard let operand = arguments.popFirst(), !operand.isEmpty, !grammar.isOption(operand),
+          !grammar.readsArgumentFiles
+        else { return .end(nil) }
+        return .end(script(calledBy: operand))
       }
       if word == "-" || word.isEmpty { return .end(nil) }
       if grammar.isOption(word) {
@@ -68,21 +66,23 @@ extension CommandShape {
       if word.hasPrefix("+"), word == "+" || word == "+-" || word.contains("=") {
         return .end(nil)
       }
-      if !(said.first == "uv" && expected == .file), let next = grammar.verbs[word] {
+      // Only `uv tool run` has two verbs. In `deno run run` the second `run` is a file.
+      if let next = grammar.verbs[word],
+        !hasVerb || (said == ["uv", "tool"] && word == "run" && expected == .task)
+      {
         return step(overVerb: word, before: next)
       }
       if grammar.readsArgumentFiles, word.hasPrefix("@") {
         // The program may be named in there.
-        (isInDoubt, hasPassed) = (true, true)
-        return .goOn
+        return .end(nil)
       }
-      if isInDoubt { return step(overDoubtful: word) }
       return expected == .nothing ? .goOn : .end(script(calledBy: word))
     }
 
     private mutating func step(overOption word: String) -> Step {
       if said.first == "uv", word == "--script" {
         expected = .file
+        hasVerb = true
         return .goOn
       }
       switch grammar.role(of: word) {
@@ -94,14 +94,14 @@ extension CommandShape {
         }
         return .goOn
       case .file(let name):
-        return .end(hasPassed ? nil : (name ?? arguments.popFirst()).flatMap(shape.file))
+        return .end((name ?? arguments.popFirst()).flatMap(shape.file))
       case .module(let name):
-        return .end(hasPassed ? nil : (name ?? arguments.popFirst()).flatMap(CommandShape.module))
+        return .end((name ?? arguments.popFirst()).flatMap(CommandShape.module))
       case .code: return .end(nil)
       case .unknown:
-        isInDoubt = true
-        // Behind a word that may be the program already, it is rather one of its arguments.
-        return hasPassed ? .end(nil) : .goOn
+        // The next operand could be the value or the script. Its parameters cannot tell us
+        // which. Only an immediate end of options leaves no operand in doubt.
+        return arguments.first == "--" ? .goOn : .end(nil)
       }
     }
 
@@ -167,24 +167,6 @@ extension CommandShape {
       guard let name = arguments.popFirst(), !name.isEmpty, !name.hasPrefix("-") else {
         return .end(nil)
       }
-      return .goOn
-    }
-
-    /// Only what is hardly anything else than a program counts now.
-    private mutating func step(overDoubtful word: String) -> Step {
-      switch expected {
-      case .type:
-        if CommandShape.looksLikeType(word) { return .end(CommandShape.type(word)) }
-      case .file, .package, .fileOrTask:
-        if CommandShape.endsLikeScript(word) {
-          // Of two, either can be the program, and the other one something else.
-          let isOnlyOne = !arguments.contains(where: CommandShape.endsLikeScript)
-          return .end(isOnlyOne ? shape.file(word) : nil)
-        }
-      case .task, .nothing, .code: break
-      }
-      if hasPassed { return .end(nil) }
-      hasPassed = true
       return .goOn
     }
 
