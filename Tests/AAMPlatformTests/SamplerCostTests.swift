@@ -11,7 +11,8 @@ import Testing
   .serialized,
   .enabled(if: ProcessInfo.processInfo.environment["AAM_MEASURE"] == "1", "needs a Mac in use"))
 struct SamplerCostTests {
-  /// The CPU time a look may take, in milliseconds.
+  /// The CPU time a look may take while no window is open, in milliseconds. With one it is only
+  /// printed: then the app looks because a person wants to see something.
   private static let limit = 25.0
   private static let looks = 20
   /// Without a window the app looks every ten seconds.
@@ -45,7 +46,9 @@ struct SamplerCostTests {
   init() throws { scratch = try TemporaryDirectory() }
 
   @Test(arguments: Situation.allCases)
-  func `a look takes less than 25 ms of CPU time`(situation: Situation) async throws {
+  func `without a window a look takes less than 25 ms of CPU time`(
+    situation: Situation
+  ) async throws {
     guard Self.isOptimized else {
       Issue.record(
         "Without optimization a look takes several times as long. Run \(Self.command) instead.")
