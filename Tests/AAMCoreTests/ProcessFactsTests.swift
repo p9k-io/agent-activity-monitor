@@ -187,6 +187,18 @@ struct ProcessFactsTests {
         == "\(Format.memory(40_000_000)), with what it shares")
   }
 
+  /// What both the machine and the program around it have written is resident twice. Nobody can tell
+  /// how much that is, so nothing is said about it.
+  @Test func `a virtual machine is not said to share what macOS counts twice`() throws {
+    let machine = ProcessRecord.make(
+      200, path: BelongingTests.machine.executablePath, rss: 24_000_000_000,
+      footprint: 16_000_000_000)
+
+    #expect(
+      try Self.facts(about: 200, in: Scene(processes: [machine]))["Memory"]
+        == Format.memory(16_000_000_000))
+  }
+
   /// Whatever runs has used something, so without anything it was never measured.
   @Test func `what nobody could measure is not told as nothing`() throws {
     let stranger = ProcessRecord.make(300, path: "/usr/libexec/exampled", rss: 0, user: 0)

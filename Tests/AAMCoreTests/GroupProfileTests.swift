@@ -247,6 +247,28 @@ struct GroupProfileTests {
     #expect(fact(3, by: .cpu) == "3 processes")
   }
 
+  /// What uses it says nothing about why it holds so much, and stands in the other lists.
+  @Test func `a virtual machine that has grown says so among those that hold the most memory`()
+    throws
+  {
+    let scene = ProcessProfileTests.commands(using: "Docker Desktop")
+    let machine = try Self.group(scene, of: 200)
+    let grown = LoadGroup(
+      id: machine.id, title: machine.title, kind: machine.kind, project: machine.project,
+      cpuPercent: machine.cpuPercent, memoryBytes: machine.memoryBytes,
+      processes: machine.processes,
+      growth: LoadGroup.Growth(
+        program: Program(name: "Docker Desktop", recordedName: "Docker Desktop"),
+        memory: MemoryGrowth(
+          from: 3 * Self.gigabyte, to: 16 * Self.gigabyte, since: Scene.ago(hours: 5))))
+    func fact(by resource: Resource) -> String {
+      Self.profiler(of: scene).profile(of: grown, by: resource).fact
+    }
+
+    #expect(fact(by: .memory) == "grew from 3 GB to 16 GB in 5h 0m")
+    #expect(fact(by: .cpu) == "docker-compose, docker and 2 more")
+  }
+
   @Test func `a Session that rests says for how long, from an hour on`() throws {
     #expect(
       try Self.profile(.session(.idle, active: 66), of: 100).fact == "no activity for 2d 18h")

@@ -122,9 +122,9 @@ public struct GroupProfiler {
     about group: LoadGroup, _ members: [ProcessProfile], by resource: Resource,
     besides known: [String]
   ) -> String {
-    commands(in: members)
+    (resource == .memory ? growth(of: group) : nil)
+      ?? commands(in: members)
       ?? (resource == .cpu ? work(of: members) : nil)
-      ?? (resource == .memory ? growth(of: group) : nil)
       ?? rest(of: group)
       ?? engine(of: group).map(inventory.detail)
       ?? finding(of: group)?.reason.fact(now: now)

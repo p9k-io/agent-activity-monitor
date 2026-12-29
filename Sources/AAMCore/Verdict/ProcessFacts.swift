@@ -146,8 +146,8 @@ extension ProcessProfile {
     var text = Format.memory(held)
     if process.footprintBytes == nil {
       text += ", with what it shares"
-    } else if process.residentBytes > held, process.residentBytes - held > Self.muchShared {
-      text += " and \(Format.memory(process.residentBytes - held)) it shares or can give back"
+    } else if bytesNotHeld > Self.muchShared {
+      text += " and \(Format.memory(bytesNotHeld)) it shares or can give back"
     }
     if let growth {
       text +=

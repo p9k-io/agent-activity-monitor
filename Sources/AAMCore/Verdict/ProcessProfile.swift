@@ -36,6 +36,17 @@ public struct ProcessProfile: Sendable, Equatable, Identifiable {
   public let commands: [ContainerCommand]
 
   public var id: ProcessRecord.Key { process.key }
+
+  /// What of its memory is still there although it does not hold it: shared with others, or freed and
+  /// not taken back yet.
+  ///
+  /// Nobody can tell that of a virtual machine. What both the machine and the program around it have
+  /// written is resident twice.
+  var bytesNotHeld: UInt64 {
+    let isMachine = kind == .virtualMachine && !ProcessClassifier.keepsMachine(process)
+    guard !isMachine, process.residentBytes > process.memoryBytes else { return 0 }
+    return process.residentBytes - process.memoryBytes
+  }
 }
 
 /// A command on this Mac that uses a virtual machine of containers right now. From outside nobody

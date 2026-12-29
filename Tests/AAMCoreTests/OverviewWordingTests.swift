@@ -244,6 +244,23 @@ struct OverviewWordingTests {
     #expect(program(of: nil) == nil)
   }
 
+  /// More of it is resident than it holds, because macOS counts twice what both the machine and the
+  /// program around it have written.
+  @Test func `a virtual machine is never the one that let go of memory`() {
+    let machine = ProcessRecord.make(
+      1, path: BelongingTests.machine.executablePath, rss: 24 * Self.gigabyte,
+      footprint: 16 * Self.gigabyte)
+    let editor = ProcessRecord.make(
+      2, path: "/opt/bin/editor", rss: 7 * Self.gigabyte, footprint: Self.gigabyte)
+    func program(of freed: UInt64) -> String? {
+      Words.load(freed: freed * Self.gigabyte).memory.mostlyFreed(
+        by: VerdictScene(processes: [machine, editor]).profiler.profiles())
+    }
+
+    #expect(program(of: 15) == nil)
+    #expect(program(of: 11) == "editor")
+  }
+
   // MARK: Cleanup
 
   static func finding(_ megabytes: UInt64) -> StaleFinding {

@@ -192,10 +192,7 @@ extension MachineMemory {
   public func mostlyFreed(by processes: [ProcessProfile]) -> String? {
     guard let freed = muchFreed else { return nil }
     var letGo: [String: UInt64] = [:]
-    for profile in processes where profile.process.residentBytes > profile.process.memoryBytes {
-      letGo[profile.program.name, default: 0] +=
-        profile.process.residentBytes - profile.process.memoryBytes
-    }
+    for profile in processes { letGo[profile.program.name, default: 0] += profile.bytesNotHeld }
     return letGo.first { $0.value > freed / 2 && $0.value == letGo.values.max() }?.key
   }
 
