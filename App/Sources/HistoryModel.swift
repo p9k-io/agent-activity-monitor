@@ -27,7 +27,7 @@ final class HistoryModel {
   private(set) var state = HistoryState()
   /// Whether an answer takes longer than a moment. Before that nothing says so, or it would flash.
   private(set) var isSlow = false
-  /// Whether the window can be seen at all. It cannot when it is minimized or covered.
+  /// Whether anybody can see the window. The model of the app finds that out for everything in it.
   var isVisible = true
   var list = List.programs
   var order = [ProgramOrder(by: .cpuTime)]

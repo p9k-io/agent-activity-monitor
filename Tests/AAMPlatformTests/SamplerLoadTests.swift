@@ -49,7 +49,8 @@ struct SamplerLoadTests {
   /// A look at each of these, ten seconds apart.
   func looks(
     _ count: Int, at processes: (Double) -> [ProcessRecord] = { processes(after: $0) },
-    machine: (Double) -> MachineCounters? = { counters(after: $0) }
+    machine: (Double) -> MachineCounters? = { counters(after: $0) },
+    detail: (Double) -> SampleDetail = { _ in [] }
   ) async -> [Sample] {
     let times = (0..<count).map { Double($0) * 10 }
     let source = ScriptedSource(
@@ -62,7 +63,7 @@ struct SamplerLoadTests {
         linkers: [VirtualMachineLinker(files: DeclaredOpenFiles(byPID: [600: [disk]]))]),
       machine: ScriptedMachine(times.map(machine)), store: nil, ownUser: 501)
     var samples: [Sample] = []
-    for _ in times { samples.append(await sampler.tick()) }
+    for time in times { samples.append(await sampler.tick(detail(time))) }
     return samples
   }
 
@@ -87,6 +88,15 @@ struct SamplerLoadTests {
     // At the first look nothing is measured yet, but everybody already holds memory.
     #expect(first.groups.sorted(by: .memory).first?.title == "Virtual machine of Docker Desktop")
     #expect([first.untracedCPU, first.untracedMemory, first.untracedDisk] == [0, 0, 0])
+  }
+
+  /// The window can stay with such a look for hours, when nobody can see it any more.
+  @Test func `a look tells everything the window shows when it is asked for it, but not the first`()
+    async
+  {
+    let samples = await looks(4, detail: { $0 == 20 ? [] : .profiles })
+
+    #expect(samples.map(\.isComplete) == [false, true, false, true])
   }
 
   @Test func `a group names the program in it that takes more and more memory`() async {

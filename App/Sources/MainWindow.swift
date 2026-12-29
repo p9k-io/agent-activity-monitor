@@ -2,6 +2,13 @@ import AAMCore
 import SwiftUI
 
 struct MainWindow: View {
+  /// What its scene is called, and by that the window as well.
+  static let id = "main"
+
+  /// Says so as well when a window was minimized or hidden, which the phase of a scene does not.
+  private static let windowsCoveredOrNot = NotificationCenter.default.publisher(
+    for: NSWindow.didChangeOcclusionStateNotification)
+
   @Environment(AppModel.self) private var model
 
   var body: some View {
@@ -39,8 +46,11 @@ struct MainWindow: View {
     }
     // Three tiles beside each other, and the columns of Processes with what is chosen beside them.
     .frame(minWidth: 1000, minHeight: 600)
-    .onAppear { model.watch() }
-    .onDisappear { model.unwatch() }
+    .onAppear { model.windowOpened() }
+    .onReceive(Self.windowsCoveredOrNot) { notification in
+      let window = notification.object as? NSWindow
+      if window?.identifier?.rawValue == Self.id { model.windowChanged() }
+    }
   }
 
   private var hasNotice: Binding<Bool> {

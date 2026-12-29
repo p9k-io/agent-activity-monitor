@@ -6,6 +6,9 @@ import SwiftUI
 struct ProcessesView: View {
   @Environment(AppModel.self) private var model
   @FocusState private var isSearching: Bool
+  /// Whether a person has been here since they have chosen the section. A window that is opened
+  /// again has kept its place in the list.
+  @State private var hasAppeared = false
 
   private static let menuOpens = NotificationCenter.default.publisher(
     for: NSMenu.didBeginTrackingNotification)
@@ -35,7 +38,10 @@ struct ProcessesView: View {
       AppKitAccess { $0.nameSearchField("processes.search") }
       ProcessesFollower(processes: processes)
     }
-    .onAppear { processes.appeared() }
+    .onAppear {
+      if !hasAppeared { processes.appeared() }
+      hasAppeared = true
+    }
     .onReceive(Self.menuOpens) { _ in processes.menuOpened() }
     .onReceive(Self.menuCloses) { _ in processes.menuClosed() }
     .modifier(MouseWatch { processes.clicked() })

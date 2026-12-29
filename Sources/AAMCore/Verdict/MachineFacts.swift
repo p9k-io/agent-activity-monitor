@@ -7,7 +7,8 @@ public struct MachineFacts: Sendable, Equatable {
   public var sockets: SocketTable?
   /// The ports of other users.
   public var foreign: [ForeignListener]?
-  /// Whether nobody knows them only because they are being read for the first time.
+  /// Whether the answer to that is still to come. Until then it is the one from when somebody
+  /// wanted to know them the last time, and nil when nobody did.
   public var isReadingForeign: Bool
   /// What launchd runs in the background.
   public var launch: LaunchState?

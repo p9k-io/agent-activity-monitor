@@ -77,9 +77,11 @@ public actor Sampler {
   private var lastCounters: MachineCounters?
   /// What launchd runs, as far as it is known. Nil until launchd has given an answer.
   private(set) var launch: LaunchState?
-  /// The ports of other users, while somebody looks at them.
+  /// The ports of other users, as they were when somebody looked at them the last time.
   private var foreign: [ForeignListener]?
-  /// Whether anybody has answered the question about them, if only that they cannot be read.
+  /// Whether somebody looks at them right now.
+  private var foreignIsWanted = false
+  /// Whether that is answered since they do, if only with that nobody can tell.
   private var foreignIsAnswered = false
   /// What goes on beside the looks right now.
   private var errands: [Errand: Task<Void, Never>] = [:]
@@ -189,15 +191,20 @@ public actor Sampler {
       }
     }
 
-    if !detail.contains(.foreignPorts) {
-      // Outdated by the time somebody looks at them again.
-      foreign = nil
+    forgetWhoHandedOnTheirPort(in: snapshot, sockets: facts.sockets)
+    foreignIsWanted = detail.contains(.foreignPorts)
+    if foreignIsWanted {
+      // Whoever held a port hours ago may have ended, and a process of the user have the number.
+      let own = snapshot.pids(of: ownUser, toldBy: facts.sockets)
+      foreign?.removeAll { own.contains($0.pid) }
+      facts.foreign = foreign
+      facts.isReadingForeign = !foreignIsAnswered
+    } else {
+      // Outdated by the time somebody looks at them again. So they are read at once then, and the
+      // last answer holds only until the new one is there.
       foreignIsAnswered = false
       foreignIsDue = Recurrence(every: .seconds(30))
     }
-    forgetWhoHandedOnTheirPort(in: snapshot, sockets: facts.sockets)
-    facts.foreign = foreign
-    facts.isReadingForeign = detail.contains(.foreignPorts) && !foreignIsAnswered
     facts.launch = launch
     facts.oddities = findOddities(in: observation, index: index)
     let kept = whatIsKept(at: observation)
@@ -268,7 +275,8 @@ public actor Sampler {
   }
 
   private func readForeignPorts(besides own: Set<Int32>) async {
-    defer { foreignIsAnswered = true }
+    // Whoever has asked may not look any more by the time the answer is there.
+    defer { foreignIsAnswered = foreignIsWanted }
     guard let sockets else { return }
     foreign = await Self.aside { sockets.foreignListeners(besides: own) }
   }

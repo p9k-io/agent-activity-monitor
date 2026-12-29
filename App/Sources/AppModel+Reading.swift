@@ -2,9 +2,24 @@ import AAMCore
 import AAMPlatform
 import Foundation
 
-// What the views read.
+// What the views in the window read. It is what the window shows, and that can be hours old while
+// nobody sees it. Whatever the app does goes by `newest`, and the panel in the menu bar shows
+// `inPanel`.
 
 extension AppModel {
+  var sample: Sample? { shown?.sample }
+
+  /// Whether the app knows more by now than the window shows, because nobody could see it.
+  var isBehind: Bool { shown?.sample.takenAt != newest?.sample.takenAt }
+
+  /// Words a Cleanup of what the window shows.
+  var proposer: CleanupProposer? { shown?.proposer }
+
+  /// The same for what the latest look has found. A view that reads it is not drawn again for that.
+  var proposerNow: CleanupProposer? { newest?.proposer }
+
+  var thermalState: ProcessInfo.ThermalState { shown?.thermalState ?? .nominal }
+
   var now: Date { sample?.takenAt ?? mac.now() }
 
   var sessions: [SessionInventory] {

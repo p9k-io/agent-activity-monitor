@@ -6,10 +6,6 @@ import SwiftUI
 struct HistoryView: View {
   @Environment(AppModel.self) private var model
 
-  /// Says so as well when a window was minimized or hidden, which the phase of a scene does not.
-  private static let windowsCoveredOrNot = NotificationCenter.default.publisher(
-    for: NSWindow.didChangeOcclusionStateNotification)
-
   var body: some View {
     let history = model.history
     // Not a group: without anything in it there would be no view that the tasks belong to.
@@ -29,12 +25,6 @@ struct HistoryView: View {
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .toolbar { HistoryPickers(history: history) }
-    .onAppear { history.isVisible = true }
-    .onReceive(Self.windowsCoveredOrNot) { notification in
-      guard let window = notification.object as? NSWindow, window.identifier?.rawValue == "main"
-      else { return }
-      history.isVisible = window.occlusionState.contains(.visible)
-    }
     .task(id: history.question) { await history.keepReading() }
     .task(id: history.state.unanswered) { await history.readChoice() }
   }

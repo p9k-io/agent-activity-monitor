@@ -5,22 +5,35 @@ import AAMUpdates
 import AppKit
 import Observation
 
-/// What the app shows: the latest sample, kept fresh by the Sampler.
+/// What the app knows and what it shows, kept fresh by the Sampler.
 @Observable
 final class AppModel {
-  private(set) var sample: Sample?
-  private(set) var thermalState: ProcessInfo.ThermalState
+  /// What one look has found, with what goes with it.
+  struct Look {
+    let sample: Sample
+    /// Words a Cleanup of what it has found.
+    let proposer: CleanupProposer
+    let thermalState: ProcessInfo.ThermalState
+  }
+
+  /// What the window shows. It stays as it is while nobody can see the window. Nil until somebody
+  /// has opened it.
+  private(set) var shown: Look?
+  /// What the panel in the menu bar shows. It goes on with the looks while the panel is open.
+  private(set) var inPanel: Look?
+  /// What the latest look has found. Whatever the app does goes by it, by itself or for a person.
+  /// It is not observed, or views would be drawn with every look, seen or not.
+  @ObservationIgnored private(set) var newest: Look?
   /// What the icon in the menu bar tells. It is set only when it changes, because macOS then draws
   /// the icon again, and that takes longer than all that has led to it.
   private(set) var menuBarStatus = MenuBarStatus(machine: nil, overload: nil)
+  /// Why the Cleanup rules pause, as far as the latest look could tell. It is set only when it
+  /// changes as well: Settings shows it, and so does a window that nobody can see.
+  private(set) var judgedPause: AutomaticCleanup.Pause?
   /// Cleanup requests, the oldest first.
   private(set) var requests: [CleanupRequest] = []
   /// The Cleanups of the last 30 days, the latest first.
   private(set) var journal: [CleanupRecord] = []
-  /// Words a Cleanup of what the latest sample shows.
-  var proposer: CleanupProposer? { sample == nil ? nil : proposerNow }
-  /// The same for a view that is not to be drawn again with every look.
-  @ObservationIgnored private(set) var proposerNow: CleanupProposer?
   /// The Cleanup a person is looking at, from the question to what became of it.
   var cleanup: CleanupFlow?
   /// The Cleanups that are over while something they have asked to exit still runs.
@@ -68,8 +81,10 @@ final class AppModel {
   private var alerts = LoadAlerts(after: .seconds(900))
   /// Knows when a reminder of what can go is due.
   private let reminders: ReminderSchedule
-  /// How many views are showing live data right now.
-  private var watchers = 0
+  /// Whether the window has had no look yet since it was opened that tells everything it shows.
+  private var isWindowNew = false
+  /// How many panels are open. Debug builds can have a second one.
+  private var openPanels = 0
   /// The look that goes on, or the last one there was.
   private var latest: Task<Sample, Never>?
   /// The settings on their way to the Sampler, or the last ones that were.
@@ -86,7 +101,6 @@ final class AppModel {
 
   init(of mac: WatchedMac) {
     self.mac = mac
-    thermalState = mac.thermalState()
     settings = AppSettings.load(from: mac.defaults)
     reminders = ReminderSchedule(in: mac.defaults)
     #if DEBUG
@@ -205,23 +219,55 @@ final class AppModel {
     }
   }
 
+  // MARK: Who watches
+
+  /// Finds out who watches right now, and tells the history, which is read beside the looks.
+  ///
+  /// The window itself is asked each time. A flag would be wrong for good after a notification that
+  /// never came.
+  private func findWatchers() -> Watchers {
+    let window = NSApp.windows.first { $0.identifier?.rawValue == MainWindow.id }
+    let watchers = Watchers(
+      window: Watchers.Window(
+        needs: section.detail, isOpen: window?.isVisible ?? false,
+        isSeen: window.map(mac.canSee) ?? false, hasDialog: cleanup != nil, isNew: isWindowNew),
+      panel: openPanels > 0 ? MenuPanel.detail : nil)
+    if history.isVisible != watchers.windowFollows { history.isVisible = watchers.windowFollows }
+    return watchers
+  }
+
+  /// Call when the window opens, for the first time or once more. A look with all it shows follows
+  /// at once. macOS says only a moment later that anybody can see it.
+  func windowOpened() {
+    isWindowNew = true
+    // Better than nothing for as long as that look takes.
+    if shown == nil { shown = newest }
+    lookSoon()
+  }
+
+  /// Call when the window may have come into view, or shows something else. A look with all it
+  /// shows follows at once then.
+  ///
+  /// It only comes sooner this way: every look finds out by itself whether anybody can see it.
+  func windowChanged() {
+    if findWatchers().windowFollows { lookSoon() }
+  }
+
+  /// Call when the panel in the menu bar opens.
+  func panelOpened() {
+    openPanels += 1
+    inPanel = newest
+    lookSoon()
+  }
+
+  /// Call when the panel closes.
+  func panelClosed() { openPanels = max(0, openPanels - 1) }
+
+  /// Has the window go on with the latest look, because a person is sent there to see something
+  /// that may be missing from what it shows.
+  func catchUp() { shown = newest }
+
   // MARK: Looking
-
-  /// Looking often costs CPU, so the app looks often only while someone is watching.
-  private var interval: Duration {
-    watchers > 0 ? .seconds(3) : .seconds(10)
-  }
-
-  /// Call when a view with live data appears.
-  func watch() {
-    watchers += 1
-    if watchers == 1 { lookSoon() }
-  }
-
-  /// Call when a view with live data disappears.
-  func unwatch() {
-    watchers = max(0, watchers - 1)
-  }
 
   /// Has the next look taken right away instead of when it is due.
   func lookSoon() {
@@ -234,7 +280,7 @@ final class AppModel {
       isWanted = false
       await look(isRoutine: true)
       // Whoever gets their full speed back is looked after until they surely have it.
-      let rest = await mac.sampler.isEndingSlowdown ? .seconds(1) : interval
+      let rest = await mac.sampler.isEndingSlowdown ? .seconds(1) : findWatchers().interval
       guard !isWanted else { continue }
       let pause = Task { _ = try? await Task.sleep(for: rest) }
       self.pause = pause
@@ -242,12 +288,12 @@ final class AppModel {
     }
   }
 
-  /// Takes a look and shows it.
+  /// Takes a look and shows it to whoever watches.
   ///
   /// Whatever one look has led to is done before the next one is taken, whoever wanted it.
   ///
   /// - Parameters:
-  ///   - detail: What to find out besides what the section on show needs.
+  ///   - detail: What to find out besides what those need who watch.
   ///   - isRoutine: Whether nobody has asked for it. Only such a look leads to what the app does by
   ///     itself: whoever has asked wants to go by what it shows, and that would have ended by then.
   @discardableResult
@@ -262,15 +308,16 @@ final class AppModel {
 
   private func takeLook(_ detail: SampleDetail, isRoutine: Bool) async -> Sample {
     let isReminderDue = isRoutine && isTimeToRemind
-    var detail = detail
-    if watchers > 0 { detail.formUnion(section.detail) }
+    // Asked once for the whole look, so that the window gets only one that tells all it shows.
+    let watchers = findWatchers()
+    var detail = detail.union(watchers.detail)
     if isReminderDue { detail.formUnion([.profiles, .sockets]) }
     let sample = await mac.sampler.tick(detail)
     await mac.control.followUp(on: sample, of: mac.sampler)
     if let found = try? await mac.store?.aside({ try $0.requests() }), found != requests {
       requests = found
     }
-    show(sample)
+    show(sample, to: watchers)
     await followCleanups(in: sample)
     alert(about: sample)
     // After an order what could go has changed. The next look follows at once and reminds of that.
@@ -283,15 +330,22 @@ final class AppModel {
 
   private var isTimeToRemind: Bool {
     reminders.isTime(
-      settings.reminder, canNotify: canNotify, launch: sample?.facts.launch, now: mac.now())
+      settings.reminder, canNotify: canNotify, launch: newest?.sample.facts.launch, now: mac.now())
   }
 
-  private func show(_ sample: Sample) {
-    self.sample = sample
-    thermalState = mac.thermalState()
+  private func show(_ sample: Sample, to watchers: Watchers) {
+    let look = Look(
+      sample: sample, proposer: CleanupProposer(of: sample, requests: requests),
+      thermalState: mac.thermalState())
+    newest = look
+    if watchers.windowFollows {
+      shown = look
+      if sample.isComplete { isWindowNew = false }
+    }
+    if openPanels > 0 { inPanel = look }
     let status = MenuBarStatus(machine: sample.machine, overload: sample.overload)
     if status != menuBarStatus { menuBarStatus = status }
-    proposerNow = CleanupProposer(of: sample, requests: requests)
+    if sample.cleanup.pause != judgedPause { judgedPause = sample.cleanup.pause }
   }
 
   /// Tells about load that has gone on for too long and about an overload, when the person asked

@@ -48,7 +48,7 @@ struct AgentActivityMonitorApp: App {
     }
     .menuBarExtraStyle(.window)
 
-    Window("Agent Activity Monitor", id: "main") {
+    Window("Agent Activity Monitor", id: MainWindow.id) {
       MainWindow()
         .environment(model)
     }
@@ -57,7 +57,7 @@ struct AgentActivityMonitorApp: App {
     // The first request can be older than this scene.
     .onChange(of: model.windowRequests, initial: true) { _, count in
       guard count > 0 else { return }
-      openWindow(id: "main")
+      openWindow(id: MainWindow.id)
       NSApp.activate()
     }
 

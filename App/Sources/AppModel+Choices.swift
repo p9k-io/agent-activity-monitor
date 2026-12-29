@@ -26,7 +26,7 @@ extension AppModel {
   /// Keeps what a finding is about for as long as it runs. The moment tells apart what was kept with
   /// another click, so it is not the one of the latest look.
   func keep(_ finding: StaleFinding) {
-    guard let tree = sample?.observation.tree else { return }
+    guard let tree = newest?.sample.observation.tree else { return }
     let kept = Kept.marks(on: processes(finding.processes), in: tree, since: mac.now())
     change { try $0.keep(kept) }
   }
@@ -39,7 +39,7 @@ extension AppModel {
 
   /// Takes an Oddity off the list, because the person has found it fine.
   func dismiss(_ oddity: Oddity) {
-    let date = now
+    let date = mac.now()
     change { try $0.dismiss(oddity.id, at: date) }
   }
 
@@ -63,13 +63,13 @@ extension AppModel {
   /// Slows something down with everything it has started. Nobody is asked first, because nothing is
   /// lost.
   func slowDown(_ subject: CleanupSubject) {
-    guard let sample, let slowdown = proposer?.slowdown(of: subject) else {
+    guard let newest, let slowdown = newest.proposer.slowdown(of: subject) else {
       sayNothingWasSlowed()
       return
     }
     Task {
       let slowed = await mac.control.slowDown(
-        slowdown, from: sample.observation.snapshot, store: mac.store)
+        slowdown, from: newest.sample.observation.snapshot, store: mac.store)
       if slowed == nil { sayNothingWasSlowed() }
       lookSoon()
     }
@@ -100,6 +100,8 @@ extension AppModel {
   }
 
   func showInProcesses(_ process: ProcessRecord.Key) {
+    // The panel in the menu bar can list one that has started since anybody has seen the window.
+    catchUp()
     processes.show(process, in: processesLook)
     section = .processes
   }
@@ -114,7 +116,7 @@ extension AppModel {
 
   private func processes(_ keys: [ProcessRecord.Key]) -> [ProcessRecord] {
     let wanted = Set(keys)
-    return sample?.observation.snapshot.processes.filter { wanted.contains($0.key) } ?? []
+    return newest?.sample.observation.snapshot.processes.filter { wanted.contains($0.key) } ?? []
   }
 
   /// Changes something in the store and takes a look that goes by it.

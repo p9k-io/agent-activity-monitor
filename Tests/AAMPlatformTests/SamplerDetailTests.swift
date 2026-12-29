@@ -224,8 +224,9 @@ struct SamplerDetailTests {
     let shown: SampleDetail = .foreignPorts
     let looks: [(after: TimeInterval, detail: SampleDetail, known: Bool, timesAsked: Int)] = [
       (0, shown, false, 1), (3, shown, true, 1), (29, shown, true, 1), (30, shown, true, 2),
-      // An hour later they would be long outdated.
-      (33, [], false, 2), (36, shown, false, 3), (39, shown, true, 3),
+      (33, [], false, 2),
+      // Whoever comes back does not wait until it is time again.
+      (43, shown, true, 3), (46, shown, true, 3), (73, shown, true, 4),
     ]
     let sampler = sampler(looks.map { ($0.after, Self.mac) }, sockets: sockets)
 
@@ -233,11 +234,70 @@ struct SamplerDetailTests {
       let sample = await sampler.tick(look.detail)
       await sampler.settle()
       #expect(sample.facts.foreign == (look.known ? [listener] : nil), "after \(look.after)")
-      let isToCome = look.detail == shown && !look.known
-      #expect(sample.facts.isReadingForeign == isToCome, "after \(look.after)")
       #expect(sockets.foreignQuestions.count == look.timesAsked, "after \(look.after)")
     }
     #expect(sockets.foreignQuestions.allSatisfy { $0 == [100, 101] })
+  }
+
+  /// Nobody asks for them while the window cannot be seen, and then the list would be shorter for a
+  /// moment each time somebody uncovers it. When nobody can tell any more, that is an answer too.
+  @Test(arguments: [[632], nil] as [[UInt16]?])
+  func `the last answer about ports of others holds until there is a new one`(
+    new: [UInt16]?
+  ) async {
+    func listeners(_ ports: [UInt16]?) -> [ForeignListener]? {
+      ports?.map { ForeignListener(pid: 300, name: "exampled", port: $0, reach: .network) }
+    }
+    let sockets = DeclaredSockets(foreign: listeners([631]))
+    let sampler = sampler(looks(at: 0, 3, 6, Self.hour, Self.hour + 3), sockets: sockets)
+
+    var known: [[UInt16]?] = []
+    var isReading: [Bool] = []
+    for detail in [.foreignPorts, .foreignPorts, [], .foreignPorts, .foreignPorts] as [SampleDetail]
+    {
+      let facts = await sampler.tick(detail).facts
+      known.append(facts.foreign?.map(\.port))
+      isReading.append(facts.isReadingForeign)
+      await sampler.settle()
+      if detail == [] { sockets.change(foreign: listeners(new)) }
+    }
+
+    #expect(known == [nil, [631], nil, [631], new])
+    #expect(isReading == [true, false, false, true, false])
+  }
+
+  /// Whoever comes back an hour later would take it for a new one, and other ports for free.
+  @Test func `an answer that comes when nobody looks any more is an old one`() async {
+    let listener = ForeignListener(pid: 300, name: "exampled", port: 631, reach: .network)
+    let sockets = DeclaredSockets(foreign: [listener], isSlow: true)
+    let sampler = sampler(looks(at: 0, 3, Self.hour), sockets: sockets)
+
+    _ = await sampler.tick(.foreignPorts)
+    _ = await sampler.tick()
+    sockets.letAnswer()
+    await sampler.settle()
+    let facts = await sampler.tick(.foreignPorts).facts
+    sockets.letAnswer()
+    await sampler.settle()
+
+    #expect(facts.foreign == [listener])
+    #expect(facts.isReadingForeign)
+  }
+
+  /// After an hour the number of somebody who has ended can belong to a process of the person, and
+  /// the port would pass for one of that process.
+  @Test func `a process of the person does not get the port of who had its number before`() async {
+    let listener = ForeignListener(pid: 300, name: "exampled", port: 631, reach: .network)
+    let sockets = DeclaredSockets(foreign: [listener])
+    let sampler = sampler(
+      [(0, Self.mac), (Self.hour, [Self.claude, .make(300, path: "/opt/bin/node")])],
+      sockets: sockets)
+
+    _ = await sampler.tick([.sockets, .foreignPorts])
+    await sampler.settle()
+    let facts = await sampler.tick([.sockets, .foreignPorts]).facts
+
+    #expect(facts.foreign == [])
   }
 
   /// Its port would be missing from both answers otherwise, and pass for a free one.
@@ -286,6 +346,23 @@ struct SamplerDetailTests {
     }
 
     #expect(holders == isThere.map { $0 ? [201] : [] })
+  }
+
+  /// The ports of others are not asked for then, but every look at the processes tells who holds one.
+  @Test func `a port that was handed on while another section was on show is not taken any more`()
+    async
+  {
+    let tunnel = ProcessRecord.make(201, path: "/usr/bin/ssh")
+    let sampler = sampler(
+      [(0, Self.mac), (3, Self.mac + [tunnel]), (6, Self.mac)], sockets: HandedOn())
+
+    _ = await sampler.tick([.sockets, .foreignPorts])
+    await sampler.settle()
+    _ = await sampler.tick(.sockets)
+    let facts = await sampler.tick([.sockets, .foreignPorts]).facts
+
+    #expect(facts.foreign == [])
+    #expect(facts.isReadingForeign)
   }
 
   /// A person waits for an answer that is still to come, and not for one that nobody can give.

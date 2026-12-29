@@ -45,6 +45,8 @@ A release is built, signed and notarized on the maintainer's Mac. CI builds and 
    | Written to the disk | 200 MB a day |
 
    A Mac that is overloaded or short of memory makes the app save more often, so what it writes then does not count.
+
+   Keep the window in view and the screen unlocked while you measure Processes. A window nobody can see costs as much as none, and the figure would say nothing.
 5. Merge the release pull request. That creates the tag and the GitHub Release.
 6. Attach `dist/Agent-Activity-Monitor-<version>.dmg` and `dist/appcast.xml` to the release.
 7. Put the version and the checksum into `Casks/agent-activity-monitor.rb` in [p9k-io/homebrew-tap](https://github.com/p9k-io/homebrew-tap).

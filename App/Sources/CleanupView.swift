@@ -51,9 +51,11 @@ struct CleanupView: View {
     }
   }
 
-  /// The entry a person wants to see, once it is in the journal.
+  /// The entry a person wants to see, once it is in the journal and the rows above are up to date.
+  /// In a window nobody has seen for a while they are about to change, and would push it away.
   private var foundEntry: CleanupRecord.ID? {
-    model.wantedEntry.flatMap { wanted in
+    guard !model.isBehind else { return nil }
+    return model.wantedEntry.flatMap { wanted in
       model.journal.contains { $0.id == wanted } ? wanted : nil
     }
   }

@@ -99,7 +99,7 @@ extension PortList {
       return isComplete ? "No port is taken." : "No process of yours holds a port."
     }
     return "\(ports) \(ports == 1 ? "port" : "ports") taken"
-      + "\(isComplete ? "" : " by processes of yours"),"
+      + "\(isAboutAll ? "" : " by processes of yours"),"
   }
 
   /// The second half: how many of them others can reach. Nil when no port is taken.

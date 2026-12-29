@@ -27,7 +27,7 @@ public struct PortList: Sendable, Equatable {
   /// What a look knows about the ports of other users. They are read beside the looks.
   public enum Foreign: Sendable, Equatable {
     case read
-    /// The answer is still to come.
+    /// The answer is still to come. Until then the list has those from before, when there are any.
     case reading
     /// There was no answer.
     case unread
@@ -36,8 +36,10 @@ public struct PortList: Sendable, Equatable {
   /// From the lowest port.
   public let taken: [TakenPort]
   public let foreign: Foreign
+  /// Whether the ports of every user are in it. Those of others can be from a while ago.
+  public let isAboutAll: Bool
   /// Whether the processes of every user were asked. Otherwise a port that is missing may be taken.
-  public let isComplete: Bool
+  public var isComplete: Bool { isAboutAll && foreign == .read }
 
   /// - Parameters:
   ///   - facts: What a look found out about sockets and about the ports of others.
@@ -69,14 +71,14 @@ public struct PortList: Sendable, Equatable {
       .map { port($0.port, $0.reach, of: $0.pid, called: $0.name, clients: nil) }
     taken = (own + others).sorted { ($0.port, $0.pid) < ($1.port, $1.pid) }
     foreign =
-      if facts.foreign != nil {
-        .read
-      } else if facts.isReadingForeign || !wasAsked {
+      if facts.isReadingForeign {
         .reading
+      } else if facts.foreign != nil {
+        .read
       } else {
-        .unread
+        wasAsked ? .unread : .reading
       }
-    isComplete = facts.sockets != nil && foreign == .read
+    isAboutAll = facts.sockets != nil && facts.foreign != nil
   }
 
   public func state(of port: UInt16) -> State {

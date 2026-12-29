@@ -31,7 +31,7 @@ private struct PortsFollower: View {
       .onAppear {
         ports.appeared(with: model.sample)
         // The looks so far have not asked about the ports of other users.
-        model.lookSoon()
+        model.windowChanged()
       }
       .onChange(of: model.sample?.takenAt) { ports.follow(model.sample) }
   }

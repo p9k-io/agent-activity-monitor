@@ -80,7 +80,7 @@ private enum DialogWindow {
 
   /// Nothing of the dialog may be outside of it, and it is at least 600 points high.
   static var mostHeight: CGFloat {
-    let window = NSApp.windows.first { $0.identifier?.rawValue == "main" }
+    let window = NSApp.windows.first { $0.identifier?.rawValue == MainWindow.id }
     return min(max(560, (window?.frame.height ?? 0) - 80), 800)
   }
 }

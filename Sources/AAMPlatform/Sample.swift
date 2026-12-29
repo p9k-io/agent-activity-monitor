@@ -85,6 +85,10 @@ public struct Sample: Sendable {
 
   public var takenAt: Date { observation.snapshot.takenAt }
 
+  /// Whether it has something to say about everything the main window shows. The first look of all
+  /// has not: what anything uses takes two to tell.
+  public var isComplete: Bool { canGo != nil && machine != nil }
+
   /// What a person may want to look at. `facts` tells the same about each process of a program,
   /// and here it is once.
   public var oddities: [Oddity] {

@@ -27,6 +27,8 @@ struct WatchedMac {
   /// What time it is there.
   let now: () -> Date
   let thermalState: () -> ProcessInfo.ThermalState
+  /// Whether a person can see any part of a window.
+  let canSee: (NSWindow) -> Bool
   /// Brings the terminal of a Session to the front.
   let show: (HostPlace) -> Void
   /// What has to happen before the first look.
@@ -69,7 +71,8 @@ extension WatchedMac {
         source: store,
         mac: MachineSize(cores: process.processorCount, memory: process.physicalMemory)),
       defaults: .app, loginItem: .system, elsewhere: .system, now: { Date() },
-      thermalState: { process.thermalState }, show: bringToFront,
+      thermalState: { process.thermalState },
+      canSee: { $0.occlusionState.contains(.visible) }, show: bringToFront,
       showApplication: bringToFront)
   }
 

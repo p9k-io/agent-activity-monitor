@@ -47,7 +47,8 @@ private struct PendingRow: View {
   var body: some View {
     HStack(spacing: 10) {
       VStack(alignment: .leading, spacing: 2) {
-        Text(verbatim: model.proposer?.origin(of: request) ?? "Cleanup request \(request.id)")
+        // The request can be newer than what the window shows, and so can the Session behind it.
+        Text(verbatim: model.proposerNow?.origin(of: request) ?? "Cleanup request \(request.id)")
           .lineLimit(1)
         Text(verbatim: request.reason.isEmpty ? "No reason was given." : request.reason)
           .font(.caption)

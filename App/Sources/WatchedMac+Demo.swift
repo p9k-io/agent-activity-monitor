@@ -20,7 +20,9 @@
           mac: DemoHistory.mac
         ) { DemoHistory.now },
         defaults: defaults(for: scene), loginItem: loginItem(), elsewhere: elsewhere,
-        now: { parts.mac.now }, thermalState: { scene.heat }, show: { _ in },
+        now: { parts.mac.now }, thermalState: { scene.heat },
+        // Whoever takes pictures of it may do so behind a locked screen.
+        canSee: { _ in true }, show: { _ in },
         prepare: { await parts.begin() })
     }
 

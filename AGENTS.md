@@ -48,8 +48,9 @@ A native macOS app, a command line tool (`aam`) and an MCP server that show what
 - **Harness adapters degrade to unknown** when a file is missing or has an unexpected shape ([ADR 0002](docs/adr/0002-passive-observation-of-harness-files.md)). They never throw into the sampler.
 - **Public system interfaces only** ([ADR 0003](docs/adr/0003-public-apis-only.md)).
 - **The app runs all the time, so a look must stay cheap** ([ADR 0004](docs/adr/0004-always-running-sampler-with-lineage.md)). The budget is 0.5 % of one core without a window and 8 % with Processes open. What does not change is read once and kept; what is expensive is done every few looks. Measure before and after a change to the Sampler or to anything it calls.
+- **Views in the window read `model.sample`, and whatever acts reads `model.newest`.** While nobody can see the window it keeps the look it got last, for hours if need be, and a button that goes by it would act on processes that have long ended. `newest` is not observed, so a view that reads it does not follow it. The panel in the menu bar reads `model.inPanel`.
 - **No look waits for somebody who may hang.** Start other programs with `ToolRunner`, which gives up on them after a while. What may take seconds is done beside the looks, and the last answer holds until then.
-- Check a change to the app by looking at it: run it, capture the window, compare what it shows with `aam … --json`.
+- Check a change to the app by looking at it: run it, capture the window, compare what it shows with `aam … --json`. Keep the window in view meanwhile: one that is covered, or behind the lock screen, stays as it was. In demo mode it always goes on.
 - **Cells of a `Table` get what they show handed to them** and never read `AppModel` from the environment. SwiftUI draws the cells of a line once more after the line has gone, without the environment, and the app crashes.
 - **Work out what a menu offers when it opens** and hand it on as values. SwiftUI keeps every menu that was ever open and asks it again with every look.
 - Write the failing test first. Tests finish within 5 seconds each.

@@ -16,7 +16,7 @@ final class PortsModel {
   var search = "" { didSet { prepare() } }
   var order = PortOrder(by: .port) { didSet { prepare() } }
   var selection: PortRow.ID?
-  /// Nil until a look has asked who holds a port. Those of a closed window do not.
+  /// Nil until a look has asked who holds a port.
   private(set) var listing: PortListing?
 
   @ObservationIgnored private var look: Look?
@@ -26,11 +26,10 @@ final class PortsModel {
   /// The look that waits until the lines may change.
   @ObservationIgnored private var waiting: Task<Void, Never>?
 
-  /// Call when the section comes on show.
+  /// Call when the section comes on show, also with a window that was closed for a while. What it
+  /// has shown then stays until there is something new.
   func appeared(with sample: Sample?) {
     looks = 0
-    // From when the window was open the last time.
-    listing = nil
     show(sample)
   }
 

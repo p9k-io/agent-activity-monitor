@@ -6,8 +6,9 @@ import AAMPlatform
 extension AppModel {
   /// What the section goes by. Nil until a look has told about each process.
   var processesLook: ProcessesModel.Look? {
-    guard let sample, let proposer, !sample.profiles.isEmpty else { return nil }
-    return ProcessesModel.Look(sample: sample, proposer: proposer, cannotRemember: cannotRemember)
+    guard let shown, !shown.sample.profiles.isEmpty else { return nil }
+    return ProcessesModel.Look(
+      sample: shown.sample, proposer: shown.proposer, cannotRemember: cannotRemember)
   }
 
   /// Where the terminal is that the Session of a process lives in, when its Host could be told.

@@ -192,6 +192,26 @@ struct PortListTests {
     #expect(list.gap == "The ports of other users are being read.")
   }
 
+  /// They are those from when somebody has seen the list the last time.
+  @Test func `ports of others from before stay in the list while they are read again`() {
+    func list(_ foreign: [ForeignListener]) -> PortList {
+      Self.list(
+        of: MachineFacts(
+          sockets: SocketTable(listeners: [Listener(pid: 200, port: 3000, reach: .thisMac)]),
+          foreign: foreign, isReadingForeign: true))
+    }
+    let some = list([ForeignListener(pid: 300, name: "exampled", port: 631, reach: .network)])
+
+    #expect(some.taken.map(\.port) == [631, 3000])
+    #expect(some.headline == "2 ports taken, 1 can be reached from the network.")
+    #expect(some.foreign == .reading)
+    #expect(some.foreignText == "The ports of other users are being read.")
+    #expect(some.state(of: 631) == .taken([some.taken[0]]))
+    // Somebody may have taken it since.
+    #expect(some.state(of: 8080) == .unknown)
+    #expect(list([]).headline == "1 port taken, none can be reached from the network.")
+  }
+
   /// The look that is on show when somebody comes to see the ports was taken for something else.
   @Test func `a look that was not asked about the ports of others knows of no failure`() {
     let facts = MachineFacts(sockets: SocketTable())

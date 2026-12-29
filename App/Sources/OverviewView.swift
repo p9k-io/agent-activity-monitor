@@ -34,7 +34,7 @@ private struct OverloadFollower: View {
     Color.clear
       // Before the first look there was nothing on show that could turn.
       .onChange(of: model.sample == nil, initial: true) {
-        model.overview.follow(model.sample?.overload)
+        model.overview.follow(model.newest?.sample.overload)
       }
   }
 }

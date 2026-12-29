@@ -1,4 +1,5 @@
 import AAMCore
+import AAMPlatform
 import SwiftUI
 
 /// The icon in the menu bar. It is a view of its own, so that new data that does not change it leaves
@@ -17,14 +18,21 @@ struct MenuBarIcon: View {
 }
 
 /// The panel under the menu bar icon: how much the Mac does, who takes most of it, and what can go.
+///
+/// It has a look of its own, because the window can stay with an older one while the panel is open.
 struct MenuPanel: View {
+  /// What a look has to find out while it is open.
+  static let detail: SampleDetail = [.profiles, .sockets]
+
   @Environment(AppModel.self) private var model
   @Environment(\.openSettings) private var openSettings
   @Environment(\.dismiss) private var dismiss
 
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
-      if let overload = model.sample?.overload { OverloadStrip(overload: overload) }
+      if let sample = model.inPanel?.sample, let overload = sample.overload {
+        OverloadStrip(overload: overload, now: sample.takenAt)
+      }
       HStack(spacing: 8) {
         ForEach(Resource.allCases, id: \.self) { ResourceButton(resource: $0) }
       }
@@ -43,10 +51,10 @@ struct MenuPanel: View {
     .padding(14)
     .frame(width: 380)
     .onAppear {
-      model.overview.follow(model.sample?.overload)
-      model.watch()
+      model.overview.follow(model.newest?.sample.overload)
+      model.panelOpened()
     }
-    .onDisappear { model.unwatch() }
+    .onDisappear { model.panelClosed() }
     // It would stay above the window that a person has asked for with it.
     .onChange(of: model.windowRequests) { dismiss() }
   }
@@ -79,8 +87,8 @@ struct MenuPanel: View {
 
 /// Stands above everything else for as long as the Mac cannot keep up.
 private struct OverloadStrip: View {
-  @Environment(AppModel.self) private var model
   let overload: Overload
+  let now: Date
 
   var body: some View {
     HStack(spacing: 10) {
@@ -89,7 +97,7 @@ private struct OverloadStrip: View {
         .foregroundStyle(.orange)
         .accessibilityLabel("Warning")
       VStack(alignment: .leading, spacing: 1) {
-        Text(verbatim: overload.shortHeadline(now: model.now))
+        Text(verbatim: overload.shortHeadline(now: now))
           .fontWeight(.semibold)
         if let programs = overload.programsText() {
           Text(verbatim: programs)
@@ -115,9 +123,11 @@ private struct ResourceButton: View {
   private var isChosen: Bool { model.overview.resource == resource }
 
   var body: some View {
-    let machine = model.sample?.machine
+    let look = model.inPanel
+    let machine = look?.sample.machine
     let value = machine?.valueText(of: resource) ?? "–"
-    let detail = machine?.detail(of: resource, heat: model.thermalState.label) ?? "Measuring…"
+    let heat = look?.thermalState ?? .nominal
+    let detail = machine?.detail(of: resource, heat: heat.label) ?? "Measuring…"
     Button {
       model.overview.resource = resource
     } label: {
@@ -159,7 +169,7 @@ private struct HeaviestGroups: View {
     VStack(alignment: .leading, spacing: 8) {
       Text(resource.listTitle)
         .fontWeight(.semibold)
-      if let sample = model.sample, let machine = sample.machine {
+      if let sample = model.inPanel?.sample, let machine = sample.machine {
         let list = LoadList(
           of: sample.groups, by: resource, on: machine, atMost: 5, slowed: sample.facts.slowed)
         let profiler = sample.groupProfiler
@@ -212,7 +222,8 @@ private struct CanGoRow: View {
   @Environment(AppModel.self) private var model
 
   var body: some View {
-    let canGo = model.sample?.canGo
+    let sample = model.inPanel?.sample
+    let canGo = sample?.canGo
     VStack(alignment: .leading, spacing: 4) {
       HStack {
         // Until a look has found out, nobody can say that nothing can go.
@@ -225,7 +236,7 @@ private struct CanGoRow: View {
         }
       }
       if let last = model.journal.first {
-        Text(verbatim: last.text(now: model.now))
+        Text(verbatim: last.text(now: sample?.takenAt ?? model.mac.now()))
           .font(.callout)
           .foregroundStyle(.secondary)
           .lineLimit(1)

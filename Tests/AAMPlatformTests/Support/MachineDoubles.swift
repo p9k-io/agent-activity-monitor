@@ -12,12 +12,24 @@ final class DeclaredSockets: SocketSource {
 
   private let asked = Mutex(Asked())
   private let table: SocketTable
-  private let foreign: [ForeignListener]?
+  private let foreign: Mutex<[ForeignListener]?>
+  /// Nil when nobody has to wait for the ports of others.
+  private let mayAnswer: DispatchSemaphore?
 
-  init(_ table: SocketTable = SocketTable(), foreign: [ForeignListener]? = nil) {
+  /// - Parameter isSlow: Whether the ports of others are told only after `letAnswer()`, or after a
+  ///   while, so that nobody who waits for them hangs.
+  init(
+    _ table: SocketTable = SocketTable(), foreign: [ForeignListener]? = nil, isSlow: Bool = false
+  ) {
     self.table = table
-    self.foreign = foreign
+    self.foreign = Mutex(foreign)
+    mayAnswer = isSlow ? DispatchSemaphore(value: 0) : nil
   }
+
+  /// Has others hold these ports from now on.
+  func change(foreign ports: [ForeignListener]?) { foreign.withLock { $0 = ports } }
+
+  func letAnswer() { mayAnswer?.signal() }
 
   /// The processes of each question about sockets.
   var tables: [[Int32]] { asked.withLock { $0.tables } }
@@ -31,7 +43,8 @@ final class DeclaredSockets: SocketSource {
 
   func foreignListeners(besides pids: Set<Int32>) -> [ForeignListener]? {
     asked.withLock { $0.foreign.append(pids) }
-    return foreign
+    _ = mayAnswer?.wait(timeout: .now() + 3)
+    return foreign.withLock { $0 }
   }
 }
 

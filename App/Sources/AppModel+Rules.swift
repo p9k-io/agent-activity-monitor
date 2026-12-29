@@ -28,7 +28,7 @@ extension AppModel {
   var rulesPause: AutomaticCleanup.Pause? {
     settings.cleanupRules.pause(
       canNotify: canNotify, isOverdue: isAnswerOverdue, hasData: mac.store != nil,
-      judged: sample?.cleanup.pause)
+      judged: judgedPause)
   }
 
   /// What stands below the switch of a rule. Nil for one that is off, and before the first look.
