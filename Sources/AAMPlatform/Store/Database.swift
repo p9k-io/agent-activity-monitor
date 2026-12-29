@@ -4,6 +4,8 @@ import SQLite3
 /// What went wrong with a database, in SQLite's own words.
 public struct StoreError: Error, CustomStringConvertible {
   public let description: String
+  /// The number SQLite has for it. Nil for what the app itself has found out.
+  var code: Int32?
 }
 
 /// One connection to a SQLite file.
@@ -102,7 +104,7 @@ final class Database {
     guard status == SQLITE_OK, let opened else {
       let message = opened.map { String(cString: sqlite3_errmsg($0)) } ?? "cannot open"
       sqlite3_close_v2(opened)
-      throw StoreError(description: "\(url.path): \(message)")
+      throw StoreError(description: "\(url.path): \(message)", code: status)
     }
     connection = opened
     self.patience = patience
@@ -236,6 +238,7 @@ final class Database {
   }
 
   private func failure() -> StoreError {
-    StoreError(description: String(cString: sqlite3_errmsg(connection)))
+    StoreError(
+      description: String(cString: sqlite3_errmsg(connection)), code: sqlite3_errcode(connection))
   }
 }

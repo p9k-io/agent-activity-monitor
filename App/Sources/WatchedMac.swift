@@ -12,7 +12,8 @@ struct WatchedMac {
   let sampler: Sampler
   /// What the app remembers. Nil when it cannot be opened.
   let store: Store?
-  /// Why it cannot be opened. Nil when it is open.
+  /// Why it cannot be opened and what a person can do about it, in whole sentences. Nil when it is
+  /// open.
   let storeProblem: String?
   /// What is done to the processes.
   let control: any ProcessControl
@@ -58,7 +59,7 @@ extension WatchedMac {
     do {
       store = try Store(url: Store.defaultURL, upgrading: true)
     } catch {
-      problem = StoreError.reason(of: error)
+      problem = StoreError.explanation(of: error, opening: Store.defaultURL)
     }
     let process = ProcessInfo.processInfo
     return WatchedMac(

@@ -15,9 +15,12 @@ struct HistoryView: View {
     // Not a group: without anything in it there would be no view that the tasks belong to.
     ZStack {
       if history.state.isUnavailable {
-        ContentUnavailableView(
-          "No history", systemImage: MainSection.history.symbol,
-          description: Text("The app cannot open its data, so there is no history."))
+        ContentUnavailableView {
+          Label("No history", systemImage: MainSection.history.symbol)
+        } description: {
+          Text("The app cannot open its data, so there is no history.")
+          if let problem = model.mac.storeProblem { StoreProblemText(problem: problem) }
+        }
       } else if let reading = history.state.reading {
         HistoryContent(history: history, reading: reading)
       } else if history.isSlow {

@@ -96,16 +96,3 @@ extension View {
       }
   }
 }
-
-extension StaleFinding.Kind {
-  /// The kind as a heading over several findings.
-  var heading: String {
-    switch self {
-    case .idleSession: "Idle sessions"
-    case .ownerlessLeftover: "Ownerless leftovers"
-    case .forgottenInducedLoad: "Forgotten induced load"
-    case .idleDevServer: "Idle dev servers"
-    case .idleHelper: "Idle helpers"
-    }
-  }
-}

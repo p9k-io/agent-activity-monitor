@@ -44,9 +44,7 @@ enum StoreSchema {
   /// The version of the tables in a file: 0 in a new one.
   private static func found(in database: Database, upgrading: Bool) throws -> Int64 {
     let found = try database.rows("PRAGMA user_version") { $0.integer(0) }.first ?? 0
-    guard found <= version else {
-      throw StoreError(description: "a newer version of the app has written it")
-    }
+    guard found <= version else { throw StoreError.isOfNewerVersion }
     guard upgrading || found == 0 || found == version else {
       throw StoreError(
         description: "an older version of the app has written it. "

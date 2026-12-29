@@ -23,9 +23,10 @@ struct Notice: Equatable {
 extension AppModel {
   // MARK: Keep
 
-  /// Keeps what a finding is about for as long as it runs.
+  /// Keeps what a finding is about for as long as it runs. The moment tells apart what was kept with
+  /// another click, so it is not the one of the latest look.
   func keep(_ finding: StaleFinding) {
-    let since = now
+    let since = mac.now()
     let kept = processes(finding.processes).map {
       Kept(key: $0.key, name: ProgramCatalog.standard.program(of: $0).recordedName, since: since)
     }
