@@ -19,19 +19,22 @@ public struct GroupVerdicts {
   /// one of them that must stay is enough for a person to look twice.
   ///
   /// A Session with a window has the one of its root, since ending that is what ends a Session.
-  public func verdict(on group: LoadGroup) -> Verdict.Kind {
+  public func verdict(on group: LoadGroup) -> Verdict.Kind { fullVerdict(on: group).kind }
+
+  /// The same with why: what is said about the process it comes from.
+  public func fullVerdict(on group: LoadGroup) -> Verdict {
     var session: Session?
     if case .session(let id) = group.kind { session = sessions[id] }
-    if let session, session.ownsRoot, let root = profiles[session.root] {
-      return root.verdict.kind
-    }
+    if let session, session.ownsRoot, let root = profiles[session.root] { return root.verdict }
     let members = group.processes.compactMap { profiles[$0] }
     // What has ended already cannot be ended, and would make everything look as if it had to stay.
     let running = members.filter { !$0.process.isZombie }
-    let verdicts = (running.isEmpty ? members : running).lazy.map(\.verdict.kind)
-    if let mostCareful = verdicts.max(by: { $0.care < $1.care }) { return mostCareful }
+    let verdicts = (running.isEmpty ? members : running).lazy.map(\.verdict)
+    if let mostCareful = verdicts.max(by: { $0.kind.care < $1.kind.care }) { return mostCareful }
     // A Session without a window may have nothing of its own that runs.
-    return session?.state == .working ? .inUse : .yourCall
+    return session?.state == .working
+      ? Verdict(.inUse, "It is working right now.")
+      : Verdict(.yourCall, "Nothing of its own runs.")
   }
 }
 

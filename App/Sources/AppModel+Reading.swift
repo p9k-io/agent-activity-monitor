@@ -11,8 +11,6 @@ extension AppModel {
     sample?.observation.inventory.projects.flatMap(\.sessions) ?? []
   }
 
-  var culprits: [TrackedCulprit] { sample?.culprits ?? [] }
-
   var findings: [StaleFinding] { sample?.findings ?? [] }
 
   /// The findings nothing speaks against. Empty as well until a look has found out.
@@ -31,10 +29,6 @@ extension AppModel {
   /// Why nothing can be kept, dismissed or slowed down. Nil when it can.
   var cannotRemember: String? { mac.store == nil ? Slowdown.needsData : nil }
 
-  var culpritCPU: Double {
-    culprits.reduce(0) { $0 + $1.culprit.cpuPercent }
-  }
-
   func cpu(of processes: [AttributedProcess]) -> Double {
     guard let usage = sample?.usage else { return 0 }
     return processes.reduce(0) { $0 + usage.cpuPercent(of: $1.process.key) }
@@ -47,18 +41,6 @@ extension AppModel {
   /// Where a Session's terminal lives, when its Host could be told.
   func place(of session: SessionID) -> HostPlace? {
     sample?.observation.places[session]
-  }
-
-  /// A symbol for the menu bar that fills up as Culprits use more of the machine.
-  var gaugeSymbol: String {
-    let share = culpritCPU / Double(ProcessInfo.processInfo.activeProcessorCount * 100)
-    return switch share {
-    case ..<0.1: "gauge.with.dots.needle.0percent"
-    case ..<0.3: "gauge.with.dots.needle.33percent"
-    case ..<0.55: "gauge.with.dots.needle.50percent"
-    case ..<0.8: "gauge.with.dots.needle.67percent"
-    default: "gauge.with.dots.needle.100percent"
-    }
   }
 }
 

@@ -46,23 +46,40 @@ extension AppModel {
 
   // MARK: Speed
 
-  func canSlowDown(_ subject: CleanupSubject) -> Bool {
-    mac.store != nil && proposer?.slowdown(of: subject) != nil
+  /// What a person can do about something right now. It works out a whole proposal, so do not ask for
+  /// every row of a list. Nil before the first look.
+  ///
+  /// - Parameter verdict: The one that is on show with it.
+  func choices(for subject: CleanupSubject, verdict: Verdict? = nil) -> CleanupChoices? {
+    proposer?.choices(for: subject, verdict: verdict, cannotRemember: cannotRemember)
+  }
+
+  /// The same for the items of a menu. They change when a person opens a menu, and not while they
+  /// read it.
+  func choicesNow(for subject: CleanupSubject, verdict: Verdict?) -> CleanupChoices? {
+    _ = menuOpenings.count
+    return proposerNow?.choices(for: subject, verdict: verdict, cannotRemember: cannotRemember)
   }
 
   /// Slows something down with everything it has started. Nobody is asked first, because nothing is
   /// lost.
   func slowDown(_ subject: CleanupSubject) {
     guard let sample, let slowdown = proposer?.slowdown(of: subject) else {
-      notice = .notSlowed
+      sayNothingWasSlowed()
       return
     }
     Task {
       let slowed = await mac.control.slowDown(
         slowdown, from: sample.observation.snapshot, store: mac.store)
-      if slowed == nil { notice = .notSlowed }
+      if slowed == nil { sayNothingWasSlowed() }
       lookSoon()
     }
+  }
+
+  /// The window says it, and the person may have asked in the menu bar.
+  private func sayNothingWasSlowed() {
+    notice = .notSlowed
+    openWindow()
   }
 
   /// Gives these their full speed back, with everything that was slowed down together with them.

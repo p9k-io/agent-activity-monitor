@@ -29,7 +29,7 @@ A native macOS app, a command line tool (`aam`) and an MCP server that show whic
   - `-showWindow YES` opens the main window at launch, `-section projects` or `-section stale` chooses what it shows.
   - `-showPanel YES` (debug builds only) shows the menu bar panel in an ordinary window.
   - `-demo YES` (debug builds only) shows a made-up Mac on an ordinary busy evening instead of the machine. Nothing real is read, and a Cleanup confirmed in this mode ends only what is made up. Use it to look at Cleanup dialogs and to take screenshots.
-  - `-scene <name>[,<name>…]` makes the demo another Mac: `bare` shows every empty state, `cases` everything a Cleanup dialog can say, `overloaded` a CPU that is almost full. `DemoData.Name` lists them all.
+  - `-scene <name>[,<name>…]` makes the demo another Mac: `bare` shows every empty state, `cases` everything a Cleanup dialog can say, `overloaded` a CPU that is almost full, `first-day` the card a new person sees. `DemoData.Name` lists them all.
   - `kill -USR1 <pid>` of a demo takes the next step of its scene, to see what a dialog does when something changes while it is open. The terminal says what has happened.
 
 ## Rules

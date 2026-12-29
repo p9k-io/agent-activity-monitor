@@ -10,12 +10,17 @@ import Observation
 final class AppModel {
   private(set) var sample: Sample?
   private(set) var thermalState: ProcessInfo.ThermalState
+  /// What the icon in the menu bar tells. It is set only when it changes, because macOS then draws
+  /// the icon again, and that takes longer than all that has led to it.
+  private(set) var menuBarStatus = MenuBarStatus(machine: nil, overload: nil)
   /// Cleanup requests, the oldest first.
   private(set) var requests: [CleanupRequest] = []
   /// The Cleanups of the last 30 days, the latest first.
   private(set) var journal: [CleanupRecord] = []
   /// Words a Cleanup of what the latest sample shows.
-  private(set) var proposer: CleanupProposer?
+  var proposer: CleanupProposer? { sample == nil ? nil : proposerNow }
+  /// The same for a view that is not to be drawn again with every look.
+  @ObservationIgnored private(set) var proposerNow: CleanupProposer?
   /// The Cleanup a person is looking at, from the question to what became of it.
   var cleanup: CleanupFlow?
   /// Why nothing came of what a person has just asked for. Nil when there is nothing to say.
@@ -45,8 +50,12 @@ final class AppModel {
   }
 
   let mac: WatchedMac
+  /// What a person has chosen in the section Overview and in the menu bar.
+  let overview = OverviewModel()
   /// What a person has chosen in the section Processes.
   let processes = ProcessesModel()
+  /// Tells the items of a menu when to go by the latest look.
+  let menuOpenings = MenuOpenings()
   /// Looks for a newer version of the app. Left out of debug builds.
   let updater: Updater
 
@@ -131,6 +140,12 @@ final class AppModel {
 
   /// Opens the window and brings it to the front.
   func openWindow() { windowRequests += 1 }
+
+  /// Opens the window with a section.
+  func open(_ section: MainSection) {
+    self.section = section
+    openWindow()
+  }
 
   /// Shows what a notification was about.
   func show(_ destination: NotificationDestination) {
@@ -227,7 +242,7 @@ final class AppModel {
     if isReminderDue { detail.formUnion([.profiles, .sockets]) }
     let sample = await mac.sampler.tick(detail)
     await mac.control.followUp(on: sample, of: mac.sampler)
-    if let found = try? await mac.store?.aside({ try $0.requests() }) {
+    if let found = try? await mac.store?.aside({ try $0.requests() }), found != requests {
       requests = found
     }
     show(sample)
@@ -240,7 +255,9 @@ final class AppModel {
   private func show(_ sample: Sample) {
     self.sample = sample
     thermalState = mac.thermalState()
-    proposer = CleanupProposer(of: sample, requests: requests)
+    let status = MenuBarStatus(machine: sample.machine, overload: sample.overload)
+    if status != menuBarStatus { menuBarStatus = status }
+    proposerNow = CleanupProposer(of: sample, requests: requests)
     followCleanup(in: sample)
   }
 

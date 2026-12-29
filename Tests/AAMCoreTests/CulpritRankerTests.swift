@@ -283,8 +283,7 @@ struct CulpritRankerTests {
     #expect(culprits[1].project == nil)
     #expect(culprits[1].processes == [service.key, search.key])
     #expect(Set(culprits.map(\.id)).count == 4)
-    // A Session can be ended as long as it has a window.
-    #expect(culprits.map(\.cleanupCommand) == [nil, nil, nil, "End Session…"])
+    #expect(culprits.map(\.isWindowless) == [true, false, false, false])
   }
 
   @Test func `Culprits are listed from the heaviest`() {

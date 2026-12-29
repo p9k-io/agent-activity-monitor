@@ -47,7 +47,8 @@
     /// It listens for as long as somebody holds it.
     private static var stepSource: (any DispatchSourceSignal)?
 
-    /// What the person has chosen. Whoever has a journal has switched the rules on some time ago.
+    /// What the person has chosen. Whoever has a journal has switched the rules on some time ago, and
+    /// has closed the card with that.
     private static func defaults(for scene: DemoScene) -> UserDefaults {
       let suite = "io.p9k.agent-activity-monitor.demo"
       let defaults = UserDefaults(suiteName: suite) ?? .standard
@@ -56,6 +57,7 @@
       if !scene.past.journal.isEmpty {
         settings.cleanupRules.enabled = Set(CleanupRule.allCases)
         settings.overloadAlertEnabled = true
+        settings.isTidyCardClosed = true
       }
       settings.save(to: defaults)
       return defaults

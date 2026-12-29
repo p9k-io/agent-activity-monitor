@@ -59,18 +59,24 @@ extension MachineMemory {
       + (swapUsed > 0 ? " · \(Format.memory(swapUsed)) swap" : "")
   }
 
-  /// Why programs hold more than is used, as a sentence. Nil when that is not much.
-  public var packedText: String? {
-    guard held > used, held - used > Self.much else { return nil }
-    return "\(Format.memory(held - used)) of it is compressed or on the disk."
-  }
+  /// How much of what is held is compressed or on the disk. Nil when that is not much.
+  public var packed: UInt64? { held > used && held - used > Self.much ? held - used : nil }
 
   /// What macOS counts as used and can have back at once. Nil when that is not much, and when
   /// nobody can tell.
+  var muchFreed: UInt64? { freed.flatMap { $0 > Self.much ? $0 : nil } }
+
+  /// Why programs hold more than is used, as a sentence.
+  public var packedText: String? {
+    packed.map { "\(Format.memory($0)) of it is compressed or on the disk." }
+  }
+
+  /// What is freed, as a sentence.
   public var freedText: String? {
-    guard let freed, freed > Self.much else { return nil }
-    return "\(Format.memory(freed)) more is freed, but not taken back yet. "
-      + "macOS takes it as soon as something needs it."
+    muchFreed.map {
+      "\(Format.memory($0)) more is freed, but not taken back yet. "
+        + "macOS takes it as soon as something needs it."
+    }
   }
 }
 
@@ -89,11 +95,14 @@ extension Format {
 }
 
 extension ProgramTotal {
+  /// What the Mac did and nobody can tell for whom.
+  static let untracedLabel = "Not traced to a program"
+
   /// What a person reads: its name, or what one of the rests is about.
   public var label: String {
     switch program {
     case Self.others: "Other programs"
-    case Self.untraced: "Not traced to a program"
+    case Self.untraced: Self.untracedLabel
     default: program
     }
   }

@@ -16,6 +16,9 @@
       case tidy
       /// No Sessions either, and nothing has been cleaned up yet.
       case bare
+      /// The ordinary evening of somebody who has the app for the first time: nothing is switched on
+      /// or slowed down, and nothing has been cleaned up yet.
+      case firstDay = "first-day"
       /// Everything a Cleanup can have to say that would clutter the ordinary scene.
       case cases
       /// The store cannot be opened.
@@ -38,7 +41,8 @@
       var scene = DemoScene()
       for part in [mac, browser, docker, terminal] { scene.add(part) }
       if !names.contains(.bare) {
-        for part in [sessions, openCode, work, journal] { scene.add(part) }
+        for part in [sessions, openCode, work] { scene.add(part) }
+        if names.contains(.firstDay) { scene.slowed = nil } else { scene.add(journal) }
       }
       if names.isDisjoint(with: [.bare, .tidy]) {
         for part in [stale, odd, requests] { scene.add(part) }

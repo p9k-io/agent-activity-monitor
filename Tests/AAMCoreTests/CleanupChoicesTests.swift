@@ -1,0 +1,304 @@
+import AAMCore
+import Foundation
+import Testing
+
+/// What the menu of something on show offers, and why it does not offer the rest.
+struct CleanupChoicesTests {
+  typealias Scene = VerdictScene
+  typealias Choice = CleanupChoices.Choice
+
+  static let leaveIt = Verdict(.leaveIt, "It belongs to macOS, not to you.")
+
+  /// The choices for the group a process is in, with the Verdict that is on show there.
+  static func choices(
+    _ scene: Scene, with pid: Int32 = 200, cannotRemember: String? = nil
+  ) throws -> CleanupChoices {
+    let look = scene.look
+    let group = try #require(look.groups.first { $0.processes.contains { $0.pid == pid } })
+    let verdict = GroupProfileTests.profiler(of: scene).profile(of: group, by: .cpu).verdict
+    return look.proposer.choices(
+      for: .group(group.id), verdict: verdict, cannotRemember: cannotRemember)
+  }
+
+  static func example(
+    _ pid: Int32 = 200, parent: Int32 = 1, user: UInt32 = 501, zombie: Bool = false
+  ) -> ProcessRecord {
+    .make(pid, parent: parent, path: "/opt/bin/example", user: user, zombie: zombie)
+  }
+
+  // MARK: What it is called
+
+  @Test func `a Session ends as a Session, and slows down with everything below its window`()
+    throws
+  {
+    let choices = try Self.choices(SlowdownProposalTests.building, with: 100)
+
+    #expect(choices.end == Choice("End Session…"))
+    #expect(choices.slowDown == Choice("Slow Down"))
+    #expect(choices.slowed.isEmpty)
+    #expect(choices.shown == Scene.window.key)
+  }
+
+  @Test func `an application is asked to quit`() throws {
+    let scene = Scene(processes: [ProposalOfGroupTests.helper, Scene.browser])
+
+    let choices = try Self.choices(scene, with: 70)
+
+    #expect(choices.end == Choice("Quit…"))
+    #expect(choices.slowDown == Choice("Slow Down"))
+    #expect(choices.shown == Scene.browser.key)
+  }
+
+  @Test func `anything else ends`() throws {
+    let program = try Self.choices(ProposalOfProcessTests.tree)
+    let engine = try Self.choices(ProposalOfEngineTests.service(.working))
+    let pages = try Self.choices(GroupProfileTests.browserPages)
+
+    for choices in [program, engine, pages] {
+      #expect(choices.end == Choice("End…"))
+      #expect(choices.slowDown == Choice("Slow Down"))
+      #expect(choices.shown?.pid == 200)
+    }
+  }
+
+  /// What would end is what decides, and not what the group is called.
+  @Test func `a virtual machine ends with its application, or by itself`() throws {
+    let docker = try Self.choices(ProposalOfMachineTests.docker)
+    let colima = try Self.choices(ProposalOfMachineTests.colima)
+
+    #expect(docker.end == Choice("Quit…"))
+    // Quitting the application ends the machine. It is the machine that a person wants to see.
+    #expect(docker.shown == ProposalOfMachineTests.machine.key)
+    #expect(colima.end == Choice("End…"))
+  }
+
+  static func simulator(_ device: String?) -> Scene {
+    Scene(processes: [VerdictRulesTests.simulator]).with {
+      $0.inducedLoad = [
+        BelongingTests.load(
+          .simulator(device: device), of: "Simulator", VerdictRulesTests.simulator)
+      ]
+    }
+  }
+
+  @Test func `a simulator is shut down, when it is known which one it is`() throws {
+    let known = try Self.choices(Self.simulator("X"))
+    let unknown = try Self.choices(Self.simulator(nil))
+
+    #expect(known.end == Choice("Shut Down…"))
+    #expect(
+      unknown.end == Choice("Shut Down…", obstacle: "Which simulator it is cannot be told."))
+    #expect(unknown.slowDown == Choice("Slow Down"))
+  }
+
+  // MARK: Several things
+
+  @Test func `of several things that only share a name a person has to choose`() throws {
+    let choices = try Self.choices(Scene(processes: [Self.example(200), Self.example(201)]))
+
+    #expect(choices.isSeveralThings)
+    #expect(choices.end == nil)
+    #expect(choices.slowDown == nil)
+    #expect(try !Self.choices(Scene(processes: [Self.example()])).isSeveralThings)
+  }
+
+  @Test func `the one of them that holds the most memory is what there is to see`() throws {
+    let scene = Scene(
+      processes: [201, 202, 203].map { pid in
+        .make(pid, path: "/opt/bin/example", footprint: pid == 202 ? 900 : 100)
+      })
+
+    #expect(try Self.choices(scene, with: 201).shown?.pid == 202)
+  }
+
+  @Test func `there is nothing to see of what has ended`() {
+    let gone = Self.example(200)
+    let proposer = look(Scene(processes: [Self.example(201)]))
+
+    #expect(proposer.choices(for: .process(gone.key, withWhatItStarted: true)).shown == nil)
+    #expect(proposer.choices(for: .group("none")).shown == nil)
+  }
+
+  @Test func `one of them that is slowed down can get its speed back from here`() throws {
+    let scene = Scene(processes: [Self.example(200), Self.example(201)]).with {
+      $0.slowed = [Self.example(201).key]
+    }
+
+    #expect(try Self.choices(scene).isSeveralThings)
+    #expect(try Self.choices(scene).slowed == [Self.example(201).key])
+  }
+
+  // MARK: What is not possible
+
+  @Test func `what has to stay says why, in the words of its Verdict`() throws {
+    let scene = Scene(processes: [
+      .make(200, path: "/usr/libexec/exampled"), .make(201, path: "/usr/libexec/exampled", user: 0),
+    ])
+
+    let choices = try Self.choices(scene)
+
+    // It is several things as well. But choosing among them would lead nowhere.
+    #expect(!choices.isSeveralThings)
+    #expect(choices.end == Choice("End…", obstacle: Self.leaveIt.reason))
+    #expect(choices.slowDown == Choice("Slow Down", obstacle: Self.leaveIt.reason))
+  }
+
+  @Test func `an application that has to stay cannot be asked to quit`() throws {
+    let app = ProcessRecord.make(200, path: VerdictRulesTests.app)
+    let choices = try Self.choices(Scene(processes: [app]).with { $0.protected = [200] })
+
+    let itself = "This is Agent Activity Monitor itself."
+    #expect(choices.end == Choice("Quit…", obstacle: itself))
+    #expect(choices.slowDown == Choice("Slow Down", obstacle: itself))
+  }
+
+  @Test func `a Session without a window says why it can be neither ended nor slowed down`() throws
+  {
+    let tool = ProcessRecord.make(201, parent: 200, path: "/bin/zsh")
+    let session = Session.make(
+      "w", root: VerdictRulesTests.opencode, harness: .openCode, title: "Import job",
+      ownsRoot: false, branches: [tool], engines: [VerdictRulesTests.opencode])
+    let scene = VerdictRulesTests.engine(runs: 0, tool).with { $0.sessions = [session] }
+
+    let choices = try Self.choices(scene, with: 201)
+
+    #expect(
+      choices.end
+        == Choice(
+          "End Session…",
+          obstacle: "It has no window to close. Its processes can be ended one by one."))
+    #expect(
+      choices.slowDown
+        == Choice(
+          "Slow Down",
+          obstacle: "Its work runs in the shared OpenCode service. "
+            + "Slow down its processes one by one."))
+    #expect(!choices.isSeveralThings)
+    #expect(choices == look(scene).choices(for: .session(session.id)))
+  }
+
+  private func look(_ scene: Scene) -> CleanupProposer { scene.look.proposer }
+
+  @Test func `a window of the shared service can be closed, and its work not slowed down`() throws {
+    let choices = try Self.choices(SlowdownProposalTests.served)
+
+    #expect(choices.end == Choice("End Session…"))
+    #expect(choices.slowDown?.obstacle?.hasPrefix("Its work runs in the shared") == true)
+  }
+
+  @Test func `without its data the app slows nothing down, and still ends everything`() throws {
+    let choices = try Self.choices(
+      SlowdownProposalTests.building, with: 100, cannotRemember: Slowdown.needsData)
+
+    #expect(choices.end == Choice("End Session…"))
+    #expect(choices.slowDown == Choice("Slow Down", obstacle: Slowdown.needsData))
+  }
+
+  @Test func `what has ended meanwhile says so`() {
+    let gone = Self.example(200)
+    let ended = "It has ended already."
+    let proposer = look(Scene(processes: [Self.example(201)]))
+
+    for subject in [
+      CleanupSubject.process(gone.key, withWhatItStarted: true), .group("machine:name:gone"),
+    ] {
+      let choices = proposer.choices(for: subject)
+      #expect(choices.end == Choice("End…", obstacle: ended))
+      #expect(choices.slowDown == Choice("Slow Down", obstacle: ended))
+      #expect(!choices.isSeveralThings)
+    }
+  }
+
+  @Test func `a program of which nothing is left but to collect it is not several things`() throws {
+    let scene = Scene(processes: [
+      .make(300, path: "/opt/bin/other"), Self.example(200, parent: 300, zombie: true),
+    ])
+
+    let choices = try Self.choices(scene)
+
+    let reason = "It has ended already and waits for other to collect it."
+    #expect(choices.end == Choice("End…", obstacle: reason))
+    #expect(!choices.isSeveralThings)
+    #expect(choices.shown?.pid == 200)
+  }
+
+  // MARK: One process
+
+  @Test func `one process has the same choices, without a Verdict as well`() {
+    let scene = SlowdownProposalTests.building
+    let foreign = Self.example(300, user: 502)
+    let proposer = look(scene.with { $0.processes.append(foreign) })
+    let script = SlowdownProposalTests.script.key
+
+    let tree = proposer.choices(for: .process(script, withWhatItStarted: true))
+    let alone = proposer.choices(for: .process(script, withWhatItStarted: false))
+    let other = proposer.choices(for: .process(foreign.key, withWhatItStarted: true))
+
+    #expect(tree.end == Choice("End…"))
+    #expect(tree.slowDown == Choice("Slow Down"))
+    #expect(tree.shown == script)
+    #expect(alone.end == Choice("End…"))
+    // Whatever it starts from then on would be slow as well.
+    #expect(alone.slowDown == nil)
+    #expect(other.end == Choice("End…", obstacle: "It belongs to another user."))
+    #expect(other.slowDown == Choice("Slow Down", obstacle: "It belongs to another user."))
+  }
+
+  // MARK: What is slow
+
+  @Test func `what is slowed down gets its speed back, also when only a part of it is`() throws {
+    let worker = SlowdownProposalTests.worker.key
+    let scene = SlowdownProposalTests.building.with { $0.slowed = [worker] }
+    let session = try Self.choices(scene, with: 100)
+    let proposer = look(scene)
+
+    #expect(session.slowed == [worker])
+    #expect(session.slowDown == nil)
+    #expect(session.end == Choice("End Session…"))
+    #expect(proposer.choices(for: .session(scene.id("a"))).slowed == [worker])
+    #expect(proposer.choices(for: .process(worker, withWhatItStarted: true)).slowed == [worker])
+    // Whoever has started it runs at full speed and can be slowed down with the rest.
+    let script = proposer.choices(
+      for: .process(SlowdownProposalTests.script.key, withWhatItStarted: true))
+    #expect(script.slowed.isEmpty)
+    #expect(script.slowDown == Choice("Slow Down"))
+  }
+
+  /// Nobody may be left slow because something else has changed since.
+  @Test func `what has to stay by now, or cannot be written down, gets its speed back as well`()
+    throws
+  {
+    let scene = Scene(processes: [Self.example(200), Self.example(201, parent: 200, user: 0)])
+      .with { $0.slowed = [Self.example(200).key] }
+
+    let choices = try Self.choices(scene, cannotRemember: Slowdown.needsData)
+
+    #expect(choices.end?.obstacle != nil)
+    #expect(choices.slowed == [Self.example(200).key])
+    #expect(choices.slowDown == nil)
+  }
+
+  // MARK: Words in a menu
+
+  /// A menu is as wide as its longest line.
+  @Test func `a long reason is told in short lines, and no word is cut`() {
+    func lines(_ obstacle: String?) -> [String] {
+      CleanupChoices.Choice("End…", obstacle: obstacle).obstacleLines
+    }
+
+    #expect(lines(nil).isEmpty)
+    #expect(lines("It belongs to macOS, not to you.") == ["It belongs to macOS, not to you."])
+    #expect(
+      lines(
+        "It is open in the OpenCode app, together with other conversations. Its processes can be "
+          + "ended one by one.")
+        == [
+          "It is open in the OpenCode app, together with",
+          "other conversations. Its processes can be ended",
+          "one by one.",
+        ])
+    // A name of somebody's own can be longer than a line.
+    let name = String(repeating: "x", count: 60)
+    #expect(lines("It is \(name) now.") == ["It is", name, "now."])
+  }
+}

@@ -97,7 +97,7 @@ private struct ReportRow: View {
           .lineLimit(1)
       }
       Spacer()
-      ProgressView(value: row.cpuSeconds, total: max(heaviest, 1))
+      PartBar(length: row.cpuSeconds / max(heaviest, 1), color: .accentColor)
         .frame(width: 160)
         .accessibilityHidden(true)
       Text(Format.cpuTime(row.cpuSeconds))

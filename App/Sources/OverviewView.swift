@@ -1,74 +1,108 @@
 import AAMCore
 import SwiftUI
 
-/// The summary and the Culprits.
+/// What the Mac is busy with: how much it does, who takes most of it, and what can go.
 struct OverviewView: View {
   @Environment(AppModel.self) private var model
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 16) {
-      summary
-      Text("Using CPU now")
-        .font(.headline)
-      if model.culprits.isEmpty {
-        ContentUnavailableView(
-          model.sample == nil ? "Measuring…" : "Nothing is working hard",
-          systemImage: "gauge.with.dots.needle.0percent",
-          description: Text("Whatever uses more than a quarter of one core shows up here."))
-      } else {
-        Table(model.culprits) {
-          TableColumn("What") { tracked in
-            VStack(alignment: .leading, spacing: 1) {
-              Text(tracked.culprit.title)
-              Text(tracked.culprit.ownerLabel)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            }
+    VStack(spacing: 0) {
+      ScrollView {
+        VStack(alignment: .leading, spacing: 16) {
+          OverloadBanner()
+          if !model.settings.isTidyCardClosed { TidyCard() }
+          HStack(spacing: 12) {
+            ForEach(Resource.allCases, id: \.self) { ResourceTile(resource: $0) }
           }
-          TableColumn("CPU") { Text(Format.cpu($0.culprit.cpuPercent)).monospacedDigit() }
-            .width(80)
-          TableColumn("Memory") { Text(Format.memory($0.culprit.memoryBytes)).monospacedDigit() }
-            .width(90)
-          TableColumn("Processes") { Text("\($0.culprit.processes.count)").monospacedDigit() }
-            .width(80)
-          TableColumn("For") { Text(Format.span(from: $0.hotSince, to: model.now)) }
-            .width(80)
-          TableColumn("") { tracked in
-            // Only what can be cleaned up gets a command. The rest is shown, nothing more.
-            if let command = tracked.culprit.cleanupCommand {
-              Button(command) { model.propose(.group(tracked.culprit.id)) }
-                .buttonStyle(.link)
-                .accessibilityIdentifier("culprit.clean-up")
-            }
-          }
-          .width(110)
+          UsageList()
+        }
+        .padding(16)
+      }
+      Divider()
+      OverviewFooter()
+    }
+    .background { OverloadFollower() }
+  }
+}
+
+/// Turns the list to what the Mac is short of when the section appears. It is a view of its own, so
+/// that new data leaves the section around it alone.
+private struct OverloadFollower: View {
+  @Environment(AppModel.self) private var model
+
+  var body: some View {
+    Color.clear
+      // Before the first look there was nothing on show that could turn.
+      .onChange(of: model.sample == nil, initial: true) {
+        model.overview.follow(model.sample?.overload)
+      }
+  }
+}
+
+/// Stands above everything else for as long as the Mac cannot keep up.
+private struct OverloadBanner: View {
+  @Environment(AppModel.self) private var model
+
+  var body: some View {
+    if let overload = model.sample?.overload { banner(about: overload) }
+  }
+
+  private func banner(about overload: Overload) -> some View {
+    HStack(spacing: 12) {
+      Image(systemName: "exclamationmark.triangle.fill")
+        .font(.title2)
+        .foregroundStyle(.orange)
+        .accessibilityLabel("Warning")
+      VStack(alignment: .leading, spacing: 2) {
+        Text(verbatim: overload.headline(now: model.now))
+          .fontWeight(.semibold)
+        if let programs = overload.programsText() {
+          Text(verbatim: "Most of it: \(programs).")
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .help(programs)
+        }
+      }
+      .monospacedDigit()
+      Spacer()
+      Button("Show Processes") { model.showInProcesses(searching: "") }
+        .accessibilityIdentifier("overview.overload.show")
+    }
+    .padding(12)
+    .warningBackground()
+    .accessibilityElement(children: .contain)
+    .accessibilityIdentifier("overview.overload")
+  }
+}
+
+/// What can be cleaned up now, and what was lately.
+private struct OverviewFooter: View {
+  @Environment(AppModel.self) private var model
+
+  var body: some View {
+    HStack(spacing: 12) {
+      // Until a look has found out, nobody can say that nothing can go.
+      if let canGo = model.sample?.canGo {
+        Text(verbatim: Format.canGo(canGo))
+          .fontWeight(canGo.isEmpty ? .regular : .semibold)
+          .foregroundStyle(canGo.isEmpty ? .secondary : .primary)
+          .accessibilityIdentifier("overview.can-go")
+        if !canGo.isEmpty {
+          Button("Review…") { model.section = .cleanup }
+            .accessibilityIdentifier("overview.review")
+        }
+        Spacer()
+        if model.cannotRemember == nil {
+          Text(verbatim: model.cleanedUpLately.lastDaysText)
+            .foregroundStyle(.secondary)
+            .accessibilityIdentifier("overview.cleaned-up")
         }
       }
     }
-    .padding(16)
-  }
-
-  private var summary: some View {
-    let sessions = model.sessions
-    let working = sessions.count { $0.session.state == .working }
-    let waiting = sessions.count { $0.session.state == .waiting }
-    let memory = sessions.reduce(UInt64(0)) { $0 + $1.memoryBytes }
-    let processes = sessions.reduce(0) { $0 + $1.processes.count }
-    return HStack(spacing: 12) {
-      Tile(
-        title: "Sessions", value: "\(sessions.count)",
-        detail: "\(working) working · \(waiting) waiting for you")
-      Tile(
-        title: "In Sessions", value: Format.memory(memory),
-        detail: "\(processes) processes")
-      Tile(
-        title: "Culprits", value: Format.cpu(model.culpritCPU),
-        detail:
-          "\(model.culprits.count) using CPU · machine is \(model.thermalState.label.lowercased())"
-      )
-      Tile(
-        title: "Can go", value: Format.memory(model.canGoBytes),
-        detail: "\(model.canGo.count) of \(model.findings.count) findings")
-    }
+    .monospacedDigit()
+    .lineLimit(1)
+    .frame(maxWidth: .infinity, minHeight: 28)
+    .padding(.horizontal, 16)
+    .padding(.vertical, 8)
   }
 }

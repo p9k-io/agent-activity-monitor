@@ -24,37 +24,76 @@ struct StateBadge: View {
   }
 }
 
-/// A number with its caption, for the summary at the top of the overview.
-struct Tile: View {
-  let title: String
-  let value: String
-  let detail: String
+/// A name in one line, whole for whoever points at it, with a sign when it runs slowly.
+struct NameLine: View {
+  let name: String
+  let isSlowed: Bool
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 4) {
-      Text(title)
-        .font(.caption)
-        .foregroundStyle(.secondary)
-      Text(value)
-        .font(.title2.weight(.semibold))
-        .monospacedDigit()
-      Text(detail)
-        .font(.caption)
-        .foregroundStyle(.secondary)
+    HStack(spacing: 5) {
+      Text(verbatim: name)
         .lineLimit(1)
+        .truncationMode(.middle)
+        .help(name)
+      if isSlowed { SlowedSign() }
     }
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .padding(12)
-    .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
   }
 }
 
-extension LoadGroup {
-  /// Whom it belongs to, in a few words.
-  var ownerLabel: String {
-    guard let project else { return "Not from a Session" }
-    if case .session(let id) = kind { return "\(id.harness.label) in \(project.name)" }
-    return "Project \(project.name)"
+/// Says that a person has slowed something down. Nobody could tell afterwards without it.
+struct SlowedSign: View {
+  var body: some View {
+    Image(systemName: "tortoise")
+      .foregroundStyle(.secondary)
+      .help("Slowed down")
+      .accessibilityLabel("Slowed down")
+  }
+}
+
+/// How large a part of something is. The bar of the system looks the same from nothing to a twentieth,
+/// and most of what there is to tell apart here is smaller than that.
+struct PartBar: View {
+  /// From 0 to 1.
+  let length: Double
+  let color: Color
+
+  var body: some View {
+    Filled(length: length)
+      .fill(color)
+      .background(.quaternary)
+      .clipShape(.capsule)
+      .frame(height: 6)
+  }
+
+  private nonisolated struct Filled: Shape {
+    let length: Double
+
+    func path(in rect: CGRect) -> Path {
+      Path(CGRect(x: rect.minX, y: rect.minY, width: rect.width * length, height: rect.height))
+    }
+  }
+}
+
+extension View {
+  /// The ground for something that belongs together.
+  ///
+  /// - Parameter isChosen: Whether it is the one a person has chosen among several.
+  func cardBackground(isChosen: Bool = false) -> some View {
+    background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 10))
+      .overlay {
+        if isChosen {
+          RoundedRectangle(cornerRadius: 10).strokeBorder(Color.accentColor, lineWidth: 2)
+        }
+      }
+      .contentShape(.rect)
+  }
+
+  /// The ground for something a person should see first.
+  func warningBackground() -> some View {
+    background(.orange.opacity(0.12), in: .rect(cornerRadius: 10))
+      .overlay {
+        RoundedRectangle(cornerRadius: 10).strokeBorder(.orange.opacity(0.4))
+      }
   }
 }
 

@@ -3,13 +3,13 @@
 /// Nothing is ended here. A proposal says what a Cleanup would do; carrying it out is up to the
 /// app, after a person has confirmed it.
 public struct CleanupProposer: Sendable {
-  private let reading: Reading
+  let reading: Reading
+  let groups: [LoadGroup]
+  let facts: MachineFacts
   private let planner: CleanupPlanner
   private let memory: Memory
   private let findings: [StaleFinding]
-  private let groups: [LoadGroup]
   private let requests: [CleanupRequest]
-  private let facts: MachineFacts
   private let catalog: ProgramCatalog
 
   /// - Parameters:
@@ -56,7 +56,15 @@ public struct CleanupProposer: Sendable {
   /// It always takes along what a process has started. Whatever that starts from now on is slow in
   /// any case.
   public func slowdown(of subject: CleanupSubject) -> Slowdown? {
-    let asked = slowable(subject)
+    slowdown(of: subject, as: proposal(for: subject))
+  }
+
+  /// - Parameter proposal: What ending it would come to. That tells whom a person means, and it is
+  ///   worked out only when nothing else does.
+  func slowdown(
+    of subject: CleanupSubject, as proposal: @autoclosure () -> CleanupProposal?
+  ) -> Slowdown? {
+    let asked = slowable(subject) { proposal()?.asked ?? [] }
     let members = planner.plan(for: asked, in: reading.tree).ending.filter {
       planner.mayEnd($0) && !facts.slowed.contains($0.key)
     }
@@ -69,20 +77,22 @@ public struct CleanupProposer: Sendable {
   }
 
   /// The processes a person means when they slow something down. Empty for what is no single thing.
-  private func slowable(_ subject: CleanupSubject) -> [ProcessRecord.Key] {
+  private func slowable(
+    _ subject: CleanupSubject, asked: () -> [ProcessRecord.Key]
+  ) -> [ProcessRecord.Key] {
     switch subject {
     case .process(let key, withWhatItStarted: true): return [key]
     case .session(let id):
       let session = reading.sessions.first { $0.id == id }
       guard let session, session.cannotSlowDownReason == nil else { return [] }
-      return proposal(for: subject)?.asked ?? []
+      return asked()
     case .group(let id):
       guard let group = groups.first(where: { $0.id == id }) else { return [] }
       switch group.kind {
-      case .session(let session): return slowable(.session(session))
+      case .session(let session): return slowable(.session(session), asked: asked)
       // A person may be asked to quit an application to end these. That one is not what is busy.
       case .virtualMachine, .simulator, .pages: return group.processes
-      case .engine, .application, .program: return proposal(for: subject)?.asked ?? []
+      case .engine, .application, .program: return asked()
       }
     case .process, .processes, .findings, .request: return []
     }
@@ -106,17 +116,5 @@ extension Reading {
     }
     return "Asked for by the Session \"\(session.displayTitle)\", "
       + "\(session.id.harness.label) in \(session.project.name)."
-  }
-}
-
-extension LoadGroup {
-  /// The command that proposes a Cleanup of this group, or nil when it can only be shown.
-  public var cleanupCommand: String? {
-    switch kind {
-    case .session: isWindowless ? nil : "End Session…"
-    case .pages: "End…"
-    case .simulator(.some): "Shut Down…"
-    case .simulator(nil), .virtualMachine, .engine, .application, .program: nil
-    }
   }
 }

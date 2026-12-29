@@ -315,7 +315,6 @@ struct CleanupProposerTests {
 
     let proposal = try #require(ending(culprit, among: [helper, bystander]))
 
-    #expect(culprit.cleanupCommand == "End…")
     #expect(proposal.title == "End \"Web content of Example\"?")
     #expect(proposal.means == .endProcesses)
     #expect(proposal.targets.map(\.process.pid) == [700])
@@ -339,7 +338,6 @@ struct CleanupProposerTests {
 
     let proposal = try #require(ending(culprit, among: [launchd]))
 
-    #expect(culprit.cleanupCommand == "Shut Down…")
     #expect(proposal.title == "Shut down \"iOS Simulator · Phone 99\"?")
     #expect(proposal.means == .shutDownSimulator(device: device))
     #expect(proposal.targets.map(\.process.pid) == [800])
@@ -351,7 +349,6 @@ struct CleanupProposerTests {
       id: "machine:x", title: "something", kind: .simulator(device: nil), project: nil,
       cpuPercent: 300, memoryBytes: 0, processes: [process.key])
 
-    #expect(culprit.cleanupCommand == nil)
     #expect(ending(culprit, among: [process]) == nil)
   }
 
@@ -362,7 +359,6 @@ struct CleanupProposerTests {
       cpuPercent: 200, memoryBytes: 0, processes: [root.key, server.key])
     let proposer = proposer([root, server, worker], sessions: [busy], groups: [culprit])
 
-    #expect(culprit.cleanupCommand == "End Session…")
     let asSession = try #require(proposer.proposal(for: .session(busy.id)))
     #expect(proposer.proposal(for: .group(culprit.id)) == asSession)
   }

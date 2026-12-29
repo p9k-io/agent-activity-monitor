@@ -43,12 +43,8 @@ struct AgentActivityMonitorApp: App {
       MenuPanel()
         .environment(model)
     } label: {
-      Image(systemName: model.gaugeSymbol)
-        .accessibilityLabel("Agent Activity Monitor")
-      // Cleanup requests that wait for a decision are counted next to the gauge.
-      if !model.pendingRequests.isEmpty {
-        Text("\(model.pendingRequests.count)")
-      }
+      MenuBarIcon()
+        .environment(model)
     }
     .menuBarExtraStyle(.window)
 

@@ -8,8 +8,7 @@ struct MainWindow: View {
     @Bindable var model = model
     NavigationSplitView {
       List(MainSection.allCases, selection: $model.section) { section in
-        Label(section.rawValue, systemImage: section.symbol)
-          .badge(badge(of: section))
+        SectionRow(section: section)
           .tag(section)
       }
       .navigationSplitViewColumnWidth(min: 160, ideal: 180)
@@ -38,6 +37,8 @@ struct MainWindow: View {
     } message: { notice in
       Text(verbatim: notice.text)
     }
+    // Three tiles beside each other, and the columns of Processes with what is chosen beside them.
+    .frame(minWidth: 1000, minHeight: 600)
     .onAppear { model.watch() }
     .onDisappear { model.unwatch() }
   }
@@ -45,8 +46,21 @@ struct MainWindow: View {
   private var hasNotice: Binding<Bool> {
     Binding(get: { model.notice != nil }, set: { if !$0 { model.notice = nil } })
   }
+}
 
-  private func badge(of section: MainSection) -> Int {
+/// A section in the sidebar, with how much waits for the person there. It is a view of its own, so
+/// that new data leaves the window around it alone.
+private struct SectionRow: View {
+  @Environment(AppModel.self) private var model
+  let section: MainSection
+
+  var body: some View {
+    Label(section.rawValue, systemImage: section.symbol)
+      .badge(waiting)
+      .accessibilityIdentifier("section.\(section)")
+  }
+
+  private var waiting: Int {
     switch section {
     case .cleanup: model.canGo.count
     case .requests: model.pendingRequests.count
