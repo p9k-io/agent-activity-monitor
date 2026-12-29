@@ -128,8 +128,12 @@ extension CommandShape {
         }
         if flags.contains("b") { break }
       }
-      guard !stdin, let file = arguments.popFirst(), !file.isEmpty, !grammar.isOption(file)
-      else { return nil }
+      guard !stdin, let file = arguments.popFirst(), !file.isEmpty else { return nil }
+      // A sign can reach here only after options ended. A second marker is ambiguous.
+      if grammar.isOption(file) {
+        guard !["-", "+", "--", "+-"].contains(file), !file.contains("=") else { return nil }
+        return shape.file(file, afterOptions: true)
+      }
       return script(calledBy: file)
     }
 

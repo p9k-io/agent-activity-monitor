@@ -106,7 +106,11 @@ extension CommandShape {
   ]
 
   func file(_ word: String) -> Script? {
-    guard Self.mayBeFile(word) else { return nil }
+    file(word, afterOptions: false)
+  }
+
+  func file(_ word: String, afterOptions: Bool) -> Script? {
+    guard Self.mayBeFile(word, afterOptions: afterOptions) else { return nil }
     let path = path(to: word)
     var folders = Self.parts(of: path ?? word)
     guard let file = folders.popLast().map({ String($0).withoutPackaging }), Self.isName(file)
@@ -249,8 +253,8 @@ extension CommandShape {
 
   /// Whether a word can be the path of a file. One with a space in it may be code just as well,
   /// so there has to be more to it.
-  private static func mayBeFile(_ word: String) -> Bool {
-    guard !word.hasPrefix("-"), !isAddress(word), !isVariable(word),
+  private static func mayBeFile(_ word: String, afterOptions: Bool = false) -> Bool {
+    guard afterOptions || !word.hasPrefix("-"), !isAddress(word), !isVariable(word),
       !word.unicodeScalars.contains(where: { $0.properties.generalCategory == .control })
     else { return false }
     return !word.contains(where: \.isWhitespace) || isPath(word)

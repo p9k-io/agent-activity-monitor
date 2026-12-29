@@ -16,6 +16,25 @@ struct CommandShapeTests {
 
   // MARK: Scripts
 
+  @Test(arguments: ["--", "-b", "-x-"], ["-batch.zsh", "+batch.zsh", "-task", "+task"])
+  func `zsh takes the first word after options as a file unless reading standard input`(
+    end: String, file: String
+  ) {
+    let tail = [end, file, "private.sh"]
+    let script = program("/bin/zsh", ["zsh", "-f"] + tail)
+    #expect(script.label == file)
+    #expect(script.recordedName == "zsh")
+    let stdin = program("/bin/zsh", ["zsh", "-fs"] + tail)
+    #expect(stdin.label == "zsh")
+    #expect(stdin.recordedName == "zsh")
+  }
+
+  @Test(arguments: ["-", "+", "--", "+-", "-token=value", "+job?key=private", "-host:private"])
+  func `zsh shows neither stacked markers nor sensitive operands as scripts`(word: String) {
+    let shell = program("/bin/zsh", ["zsh", "-b", word, "private.sh"])
+    #expect(shell.label == "zsh")
+  }
+
   @Test(arguments: [
     ["--shinstdin"], ["--SHIN_STDIN"], ["-o", "Shin_Stdin"], ["-oSHINSTDIN"],
     ["+o", "NO_SHIN_STDIN"], ["+xoNo_ShinStdin"], ["+-no-shin-stdin"],
