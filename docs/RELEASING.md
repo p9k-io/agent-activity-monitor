@@ -32,11 +32,24 @@ A release is built, signed and notarized on the maintainer's Mac. CI builds and 
 
    The script archives the app, adds the command line tool, signs everything from the inside out, has Apple notarize the app and the disk image, staples both, and writes the update feed. It ends with the path of the disk image and its checksum. `--no-notarize` stops short of Apple, for a dry run.
 3. Open the disk image on a clean account or another Mac and try the app.
-4. Merge the release pull request. That creates the tag and the GitHub Release.
-5. Attach `dist/Agent-Activity-Monitor-<version>.dmg` and `dist/appcast.xml` to the release.
-6. Put the version and the checksum into `Casks/agent-activity-monitor.rb` in [p9k-io/homebrew-tap](https://github.com/p9k-io/homebrew-tap).
+4. Measure what it uses while the Mac does its ordinary work:
 
-Steps 4 to 6 are the ones other people see. Everything before them can be repeated.
+   ```sh
+   scripts/measure-usage.sh <pid of the app> 30
+   ```
+
+   | What | Limit |
+   | --- | --- |
+   | Processor, no window open | 0.5 % of one core |
+   | Processor, Processes open | 8 % of one core |
+   | Written to the disk | 200 MB a day |
+
+   A Mac that is overloaded or short of memory makes the app save more often, so what it writes then does not count.
+5. Merge the release pull request. That creates the tag and the GitHub Release.
+6. Attach `dist/Agent-Activity-Monitor-<version>.dmg` and `dist/appcast.xml` to the release.
+7. Put the version and the checksum into `Casks/agent-activity-monitor.rb` in [p9k-io/homebrew-tap](https://github.com/p9k-io/homebrew-tap).
+
+Steps 5 to 7 are the ones other people see. Everything before them can be repeated.
 
 ## Checking a build by hand
 
