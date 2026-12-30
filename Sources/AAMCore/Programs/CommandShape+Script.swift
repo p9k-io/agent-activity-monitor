@@ -42,13 +42,11 @@ extension CommandShape {
     var script: Script?
     var stoppedAtArgumentFile = false
     fileprivate var runsInlineCode = false
-    fileprivate var nodeWatches = false
+    fileprivate(set) var nodeWatches = false
 
-    /// Node can watch the script itself. Only arguments past the script can also ask it
-    /// to watch: an option value or a line of code may say the very same thing.
-    func watchesInNode(matching matches: (String) -> Bool) -> Bool? {
-      if nodeWatches { return true }
-      guard interpreter == "node" else { return nil }
+    /// Only arguments passed to a script or inline code describe its job. In test mode
+    /// even the positional arguments are patterns, and there is no single script.
+    func nodeArgumentsMatch(_ matches: (String) -> Bool) -> Bool {
       if runsInlineCode, options.last?.contains("=") == false {
         return arguments.dropFirst().contains(where: matches)
       }

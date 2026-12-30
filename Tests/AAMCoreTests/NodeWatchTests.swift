@@ -3,6 +3,91 @@ import Testing
 @testable import AAMCore
 
 struct NodeWatchTests {
+  private static let patterns = [
+    ["--test", "--test-name-pattern=lsp-proxy"],
+    ["--test", "--test-name-pattern", "lsp-proxy"],
+    ["--test", "lsp-proxy"],
+  ]
+
+  @Test(arguments: [
+    ["--test-name-pattern=sample"], ["--test-name-pattern", "sample"], ["sample"],
+  ])
+  func `custom argument rules see only arguments passed to a script`(words: [String]) {
+    var rule = ProcessClassifier.Rule(.testRunner)
+    rule.argumentsRequireProgram = ["node"]
+    rule.arguments = ["sample"]
+    rule.argumentPrefixes = ["--test-name-pattern="]
+    let classifier = ProcessClassifier(rules: [rule])
+    #expect(classifier.kind(of: Self.process(["node", "--test"] + words)) == .other)
+    #expect(classifier.kind(of: Self.process(["node", "tools/run.js"] + words)) == .testRunner)
+  }
+
+  @Test(
+    arguments: patterns + [
+      ["--test-name-pattern", "__run_server", "--test", "spec/*.js"],
+      ["--test", "--", "--type=renderer"],
+      ["--bench", "--bench-name-pattern", "__run_server"],
+      ["--test", "--test-reporter", "lsp-proxy"],
+      ["--require", "lsp-proxy"], ["--import", "__run_server"],
+      ["--eval", "lsp-proxy"], ["--test", "spec/*.js", "__run_server"],
+    ])
+  func `Node options and patterns cannot classify a program`(options: [String]) {
+    for prefix in [["node"], ["node", "/opt/bin/npx", "node"], ["pnpm", "exec", "node"]] {
+      for watch in [[], ["--watch"]] {
+        let process = Self.process(prefix + watch + options)
+        let facts = ProgramCatalog.standard.facts(about: process)
+        #expect(facts.kind == (watch.isEmpty ? .other : .devServer))
+        #expect(facts.program.label == "node")
+        #expect(facts.program.recordedName == "node")
+      }
+    }
+  }
+
+  @Test(arguments: [
+    (["--test", "--test-name-pattern", "__run_server", "--watch"], ProcessKind.devServer),
+    (["--watch", "tools/run.js", "lsp-proxy"], .languageServer),
+    (["--watch", "tools/run.js", "--type=renderer"], .browserContent),
+    (["--watch", "--eval", "run()", "__run_server"], .languageServer),
+    (["--watch", "--eval=run()", "lsp-proxy"], .languageServer),
+    (["--require", "lsp-proxy", "--watch", "tools/run.js"], .devServer),
+    (["--watch", "node_modules/.bin/vitest", "--test"], .testRunner),
+  ])
+  func `only the program and its own arguments can outrank watching`(
+    words: [String], kind: ProcessKind
+  ) {
+    for prefix in [["node"], ["node", "/opt/bin/npx", "node"]] {
+      #expect(ProcessClassifier.standard.kind(of: Self.process(prefix + words)) == kind)
+    }
+  }
+
+  @Test(arguments: [SocketTable()] + listeners, rules)
+  func `equivalent test patterns select the same rule and protect unresolved listeners`(
+    sockets: SocketTable, enabled: Set<CleanupRule>
+  ) {
+    for options in Self.patterns {
+      let process = Self.process(["node", "--watch"] + options)
+      let facts = ProgramCatalog.standard.facts(about: process)
+      if case .unresolved = facts.resolution {} else { Issue.record("Expected no script") }
+      var mac = WatchedMac(process)
+      mac.sockets = sockets
+      mac.offer = .whatCanGo
+      mac.rules.enabled = enabled
+      let judgement = mac.rest(minutes: 481)
+      if !enabled.contains(.idleDevServers) {
+        #expect(judgement.order == nil)
+        #expect(judgement.held.isEmpty)
+      } else if sockets.listeners.isEmpty && sockets.unixListeners.isEmpty {
+        #expect(judgement.ending == [200])
+        #expect(judgement.order?.findings.keys.first == .idleDevServers)
+        #expect(mac.watched == 480 * 60)
+      } else {
+        #expect(judgement.order == nil)
+        #expect(judgement.held.first?.rule == .idleDevServers)
+        #expect(judgement.obstacles(to: 200) == [.mayBeDatabase])
+      }
+    }
+  }
+
   @Test(arguments: [
     ["--test"], ["--bench"], ["--trace-opt"], ["--trace-deopt"],
     ["--test", "--test-reporter", "spec", "--test-only"],

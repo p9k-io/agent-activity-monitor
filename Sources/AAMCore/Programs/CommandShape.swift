@@ -122,16 +122,14 @@ struct CommandShape {
       rule.arguments.contains(argument) || rule.argumentPrefixes.contains(where: argument.hasPrefix)
     }
     let matchesArgument = trailing.contains(where: matches)
-    if rule.checksNodeWatch, matchesArgument || process.arguments.dropFirst().contains("--watch"),
-      let watches = reading.watchesInNode(matching: matches)
-    {
-      return watches
-    }
+    guard
+      matchesArgument || (rule.checksNodeWatch && process.arguments.dropFirst().contains("--watch"))
+    else { return false }
+    let reading = reading
+    if rule.checksNodeWatch && reading.nodeWatches { return true }
+    if reading.interpreter == "node" { return reading.nodeArgumentsMatch(matches) }
     // A switch after an argument file may belong to a program named inside the file.
-    guard matchesArgument, trailing.contains(where: Self.hasArgumentFileMarker) else {
-      return matchesArgument
-    }
-    return !reading.stoppedAtArgumentFile
+    return matchesArgument && !reading.stoppedAtArgumentFile
   }
 
   /// Java reads the first byte even when the next mark joins the at sign in one character.
