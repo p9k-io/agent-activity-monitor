@@ -125,8 +125,7 @@ public struct ProgramCatalog: Sendable {
         kind, called: [process.name] + (script.map { [$0.name] + $0.keys } ?? [])),
       application: application,
       interpreter: identity.reading?.interpreter, script: script?.path,
-      hasAmbiguousProgram: identity.reading?.stoppedAtArgumentFile == true
-        || identity.reading?.stoppedAtUnknownOption == true,
+      resolution: identity.reading?.resolution ?? .executable,
       isForMacOS: SystemPlaces.isForMacOS(process))
   }
 

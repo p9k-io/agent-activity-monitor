@@ -13,13 +13,26 @@ extension CommandShape {
     var path: String?
   }
 
+  /// What the command establishes, without keeping any of its words.
+  enum Resolution: Sendable {
+    case executable
+    case script(hasKeys: Bool)
+    case inlineCode
+    case unresolved
+  }
+
   struct Reading {
     /// The innermost interpreter or package runner, by its family: `python` for
     /// `uv run python3.14 train.py`.
     var interpreter: String?
     var script: Script?
     var stoppedAtArgumentFile = false
-    var stoppedAtUnknownOption = false
+    fileprivate var runsInlineCode = false
+    var resolution: Resolution {
+      guard interpreter != nil else { return .executable }
+      if let script { return .script(hasKeys: !script.keys.isEmpty) }
+      return runsInlineCode ? .inlineCode : .unresolved
+    }
     /// The arguments of the program itself.
     fileprivate var arguments: ArraySlice<String>
     /// What stands before it: the options of whatever runs it.
@@ -67,7 +80,6 @@ extension CommandShape {
       var search = Search(
         for: self, in: reading.arguments, ofTitle: start.isTitle, by: grammar, of: family)
       let script = search.script()
-      reading.stoppedAtUnknownOption = search.stoppedAtUnknownOption
       // The search can stop before Java reaches a file that supplies the main class.
       if search.stoppedAtArgumentFile
         || (script == nil && grammar.readsArgumentFiles
@@ -78,7 +90,10 @@ extension CommandShape {
         return reading
       }
       reading.arguments = search.arguments
-      guard var script else { break }
+      guard var script else {
+        reading.runsInlineCode = search.runsInlineCode
+        break
+      }
       let next = script.keys.lazy.map(CommandGrammar.family).first { CommandGrammar.of($0) != nil }
       guard let next, search.runsCommand else {
         // A file named `node` is neither another interpreter nor its catalogue entry.
@@ -174,7 +189,7 @@ extension CommandShape {
   }
 
   func file(_ word: String, afterOptions: Bool) -> Script? {
-    guard Self.mayBeFile(word, afterOptions: afterOptions) else { return nil }
+    guard !word.isEmpty, Self.mayBeFile(word, afterOptions: afterOptions) else { return nil }
     let path = path(to: word)
     var folders = Self.parts(of: path ?? word)
     guard let file = folders.popLast().map({ String($0).withoutPackaging }), Self.isName(file)

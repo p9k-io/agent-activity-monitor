@@ -274,18 +274,18 @@ struct CandidateIndex {
   /// server of theirs, and it begins anew each time they start it.
   private func isUnknown(_ process: ProcessRecord, in project: Project?) -> Bool {
     let facts = catalog.facts(about: process)
-    // Knowing the interpreter or that it watches files says nothing about the listener.
-    if facts.hasAmbiguousProgram { return true }
-    guard facts.note == nil, kind(of: process) == .other else { return false }
-    guard facts.interpreter == nil else {
+    let needsOrigin = facts.note == nil && kind(of: process) == .other
+    switch facts.resolution {
+    case .executable:
+      return needsOrigin && !SystemPlaces.isPartOfMacOS(process.executablePath)
+        && !isMade(process.executablePath, in: project)
+    case .script(let hasKeys):
       // A script without a key is a file of somebody's own, wherever it lies.
-      guard let script = CommandShape(process).reading.script, !script.keys.isEmpty else {
-        return false
-      }
-      return !(script.path.map { isMade($0, in: project) } ?? false)
+      return needsOrigin && hasKeys && !(facts.script.map { isMade($0, in: project) } ?? false)
+    case .inlineCode: return false
+    // Knowing the interpreter or that it watches files says nothing about the listener.
+    case .unresolved: return true
     }
-    return !SystemPlaces.isPartOfMacOS(process.executablePath)
-      && !isMade(process.executablePath, in: project)
   }
 
   /// Whether a file was made in the Project and did not come with a package. `go run` builds into

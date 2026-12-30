@@ -12,8 +12,7 @@ final class ProgramFacts: Sendable {
   let interpreter: String?
   /// The path of the script it was asked to run, when the command line gives one.
   let script: String?
-  /// An option or argument file may hide what the interpreter runs.
-  let hasAmbiguousProgram: Bool
+  let resolution: CommandShape.Resolution
   /// Whether macOS has the program for itself.
   let isForMacOS: Bool
 
@@ -22,7 +21,7 @@ final class ProgramFacts: Sendable {
   init(
     _ process: ProcessRecord, program: Program, note: ProgramNote?, kind: ProcessKind,
     soundsLikeDatabase: Bool, application: String?, interpreter: String?, script: String?,
-    hasAmbiguousProgram: Bool, isForMacOS: Bool
+    resolution: CommandShape.Resolution, isForMacOS: Bool
   ) {
     self.program = program
     self.note = note
@@ -31,7 +30,7 @@ final class ProgramFacts: Sendable {
     self.application = application
     self.interpreter = interpreter
     self.script = script
-    self.hasAmbiguousProgram = hasAmbiguousProgram
+    self.resolution = resolution
     self.isForMacOS = isForMacOS
     origin = process.origin
   }

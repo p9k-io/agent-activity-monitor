@@ -166,11 +166,30 @@ struct SmallWorkTests {
     #expect(!request.isWork)
   }
 
-  /// Both rest, although together they do more than one is allowed to.
-  @Test func `the noise of several servers is not added up`() {
+  private static func pythonServer(_ pid: Int32) -> ProcessRecord {
+    .make(
+      pid, parent: 200, path: "/opt/bin/python3",
+      arguments: ["python3", "/work/storefront/tools/orders.py"])
+  }
+
+  @Test func `even at rest a listener known only as Python keeps the whole finding`() {
     var mac = Self.server.with {
       $0.processes.append(.make(201, parent: 200, path: "/opt/bin/python3"))
       $0.processes.append(.make(202, parent: 200, path: "/opt/bin/python3"))
+      $0.sockets = Self.listening(200, 201, 202)
+    }
+    let judgement = mac.rest(minutes: 31, every: 10) {
+      for pid: Int32 in [200, 201, 202] { $0.use(pid, calls: 20) }
+    }
+    #expect(judgement.order == nil)
+    #expect(judgement.obstacles(to: 200) == [.mayBeDatabase])
+  }
+
+  /// Both rest, although together they do more than one is allowed to.
+  @Test func `the noise of several servers is not added up`() {
+    var mac = Self.server.with {
+      $0.processes.append(Self.pythonServer(201))
+      $0.processes.append(Self.pythonServer(202))
       $0.sockets = Self.listening(200, 201, 202)
     }
     let judgement = mac.rest(minutes: 30, every: 10) {
@@ -183,7 +202,7 @@ struct SmallWorkTests {
   /// One does a little less for once, just when somebody asks the other one.
   @Test func `the noise of one does not hide a request to another`() {
     var mac = Self.server.with {
-      $0.processes.append(.make(201, parent: 200, path: "/opt/bin/python3"))
+      $0.processes.append(Self.pythonServer(201))
       $0.sockets = Self.listening(200, 201)
     }
     let rest = { (mac: inout Mac) in mac.use(201, calls: 20) }
@@ -230,7 +249,7 @@ struct SmallWorkTests {
   /// Every ten seconds it does as much as the other one all the time.
   @Test func `how quiet one can be says nothing about another`() {
     var mac = Self.server.with {
-      $0.processes.append(.make(201, parent: 200, path: "/opt/bin/python3"))
+      $0.processes.append(Self.pythonServer(201))
       $0.sockets = Self.listening(200, 201)
     }
     mac.rest(minutes: 25, every: 10) {

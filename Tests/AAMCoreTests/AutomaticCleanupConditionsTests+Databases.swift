@@ -162,7 +162,51 @@ extension AutomaticCleanupConditionsTests {
     ("/opt/jdk/bin/java", ["java", "--future-option", "@args", "--watch"]),
     ("/opt/jdk/bin/java", ["java", "-d", "example.module", "@args", "--watch"]),
     ("/opt/bin/node", ["node", "--future-option", "/work/storefront/node_modules/.bin/emulate"]),
+    ("/opt/bin/node", ["npm exec --future-option emulate"]),
+    ("/opt/bin/node", ["node --future-option /work/storefront/node_modules/.bin/emulate"]),
+    ("/opt/bin/node", ["npm exec --package objects emulate"]),
+    ("/opt/bin/node", ["npm exec --package pouchdb-server pouchdb-server"]),
+    ("/opt/jdk/bin/java", ["java", "-cp", "-lib", "org.example.Unknown"]),
+    ("/opt/jdk/bin/java", ["java", "--future-option", "--", "org.example.Unknown"]),
+    ("/opt/jdk/bin/java", ["java", "-cp", "-lib", "org.elasticsearch.launcher.CliToolLauncher"]),
+    ("/opt/bin/node", ["node"]),
+    ("/opt/bin/node", ["node", "--", "--", "job"]),
+    ("/opt/bin/node", ["node", ""]),
+    ("/opt/bin/node", ["node", "https://example.invalid/job"]),
+    ("/opt/bin/node", ["node", "-e"]),
+    ("/opt/bin/node", ["node", "--eval="]),
+    ("/opt/bin/node", ["node", "-e", "--"]),
+    ("/opt/bin/node", ["node", "--run", "job"]),
+    ("/opt/bin/node", ["node", "/opt/lib/node_modules/npm/bin/npm-cli.js", "exec", "--"]),
+    ("/opt/bin/node", ["npm exec npx npx npx node serve.js"]),
+    ("/opt/bin/node", ["npm run invalid?task"]),
+    ("/opt/bin/zsh", ["zsh", "--emulate", "unknown", "job"]),
+    ("/opt/bin/python3", ["python3", "-m", ""]),
+    ("/opt/jdk/bin/java", ["java", "-jar", ""]),
+    ("/opt/jdk/bin/java", ["java", "--describe-module", "example.module"]),
   ]
+
+  @Test(arguments: listening)
+  func `a clearly named database keeps its own reason`(sockets: SocketTable) {
+    var package = WatchedMac(Self.left(WatchedMac.node, ["npm exec pouchdb-server"]))
+    var launcher = WatchedMac(
+      Self.left(
+        "/opt/jdk/bin/java", ["java", "-cp", "lib", "org.elasticsearch.launcher.CliToolLauncher"]))
+    package.sockets = sockets
+    launcher.sockets = sockets
+    package.offer = .whatCanGo
+    launcher.offer = .whatCanGo
+    #expect(package.rest(minutes: 481).obstacles(to: 200) == [.mayBeDatabase])
+    #expect(launcher.rest(minutes: 481).obstacles(to: 200) == [.kind(.database)])
+  }
+
+  @Test(arguments: hiddenPrograms, listening)
+  func `a hidden listener keeps the dev server that started it`(
+    server: (path: String, arguments: [String]), sockets: SocketTable
+  ) {
+    checkListener(server, sockets, parent: 199, rules: [.idleDevServers], dev: true)
+    checkListener(server, sockets, parent: 199, rules: [.leftovers, .idleDevServers], dev: true)
+  }
 
   @Test(arguments: hiddenPrograms, listening)
   func `the leftovers rule leaves a hidden listener alone`(
@@ -194,7 +238,7 @@ extension AutomaticCleanupConditionsTests {
 
   private func checkListener(
     _ server: (path: String, arguments: [String]), _ sockets: SocketTable, parent: Int32,
-    rules: Set<CleanupRule>
+    rules: Set<CleanupRule>, dev: Bool = false
   ) {
     var mac = WatchedMac(
       .make(
@@ -203,7 +247,8 @@ extension AutomaticCleanupConditionsTests {
     if parent == 199 {
       mac.processes.append(
         .make(
-          199, path: WatchedMac.node, arguments: ["node", "jobs/import.mjs"],
+          199, path: WatchedMac.node,
+          arguments: ["node", dev ? "scripts/dev.mjs" : "jobs/import.mjs"],
           cwd: Scene.storefront, markers: Scene.markerOfGone))
     }
     mac.offer = .whatCanGo
@@ -240,6 +285,19 @@ extension AutomaticCleanupConditionsTests {
     #expect(judgement.obstacles(to: 200) == [.mayBeDatabase])
   }
 
+  @Test(arguments: listening)
+  func `the server rule leaves an unresolved watcher alone`(sockets: SocketTable) {
+    checkListener(
+      (WatchedMac.node, ["node", "--watch", "--", "--"]), sockets, parent: 1,
+      rules: [.idleDevServers])
+  }
+
+  @Test(arguments: listening)
+  func `blank code does not establish what is listening`(sockets: SocketTable) {
+    checkListener(
+      (WatchedMac.node, ["node", "--eval", "  "]), sockets, parent: 1, rules: [.leftovers])
+  }
+
   @Test(arguments: unknownServers, listening)
   func `a server nobody knows may be a database, whatever it is called`(
     server: (path: String, arguments: [String]), sockets: SocketTable
@@ -251,6 +309,24 @@ extension AutomaticCleanupConditionsTests {
 
     #expect(judgement.order == nil)
     #expect(judgement.obstacles(to: 200) == [.mayBeDatabase])
+  }
+
+  @Test(
+    arguments: [
+      ["node", "--eval=serve()"], ["node", "-e", "serve()"],
+      ["node", "--", "server.js"], ["node", "/opt/bin/npx", "tsx", "serve.ts"],
+      ["python3", "-c", "serve()"], ["bash", "-c", "serve"], ["zsh", "-c", "serve"],
+      ["java", "-cp", "lib", "org.example.Batch", "@args", "--watch"],
+      ["node", "/work/storefront/node_modules/.bin/vite"],
+    ], listening)
+  func `inline code and resolved servers still go after eight hours`(
+    words: [String], sockets: SocketTable
+  ) {
+    var mac = WatchedMac(Self.left("/opt/bin/" + words[0], words))
+    mac.offer = .whatCanGo
+    mac.sockets = sockets
+    #expect(mac.rest(minutes: 481).ending == [200])
+    #expect(mac.watched == 480 * 60)
   }
 
   /// Then it has nothing that others could come back for.

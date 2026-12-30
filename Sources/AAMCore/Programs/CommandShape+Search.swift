@@ -9,7 +9,7 @@ extension CommandShape {
     /// Only a command takes another command line. A module or class can have the same name.
     private(set) var runsCommand = false
     private(set) var stoppedAtArgumentFile = false
-    private(set) var stoppedAtUnknownOption = false
+    private(set) var runsInlineCode = false
 
     private let shape: CommandShape
     private let grammar: CommandGrammar
@@ -106,6 +106,7 @@ extension CommandShape {
       case .module(let name):
         return .end((name ?? nextWord()).flatMap(CommandShape.module))
       case .code:
+        runsInlineCode = hasInlineCode(after: word)
         // Java can take the name of the module to describe from an argument file.
         if grammar.readsArgumentFiles, grammar.codeOptions.contains(word) { _ = nextWord() }
         return .end(nil)
@@ -113,8 +114,28 @@ extension CommandShape {
         // The next operand could be the value or the script. Its parameters cannot tell us
         // which. Only an immediate end of options leaves no operand in doubt.
         if arguments.first == "--" { return .goOn }
-        stoppedAtUnknownOption = true
         return .end(nil)
+      }
+    }
+
+    /// The grammar also stops at standard input, module descriptions and possible abbreviations.
+    /// Only a definite request with a body tells us the caller supplied the program itself.
+    private func hasInlineCode(after word: String) -> Bool {
+      let option = String(word.prefix { $0 != "=" })
+      let attached = word.dropFirst(option.count)
+      guard attached.isEmpty || option.hasPrefix("--") else { return false }
+      let body = attached.isEmpty ? arguments.first : String(attached.dropFirst())
+      guard let body, !body.hasPrefix("-"), body.contains(where: { !$0.isWhitespace }) else {
+        return false
+      }
+      switch option {
+      case "--eval", "--print", "--command", "-e", "-p", "-E", "-r", "-R", "-B":
+        return true
+      case "-c":
+        return grammar.isShell || said.first == "python" || said.first == "fish"
+      case "eval":
+        return said.first == "deno"
+      default: return false
       }
     }
 
@@ -136,7 +157,10 @@ extension CommandShape {
         // rest of that word as its name, or the next word if nothing follows it.
         let long = body.first == "-"
         let flags = long ? body.prefix(0) : body.prefix { $0 != "o" }
-        if flags.contains("c") || flags.contains("+") { return nil }
+        if flags.contains("c") || flags.contains("+") {
+          runsInlineCode = hasInlineCode(after: word)
+          return nil
+        }
         if flags.contains("s") { stdin = enable }
         if flags.last == "-" { break }
         if flags.contains("-") { return nil }
@@ -171,7 +195,10 @@ extension CommandShape {
 
     private mutating func step(overVerb word: String, before next: CommandGrammar.Expected) -> Step
     {
-      if next == .code { return .end(nil) }
+      if next == .code {
+        runsInlineCode = !isTitle && hasInlineCode(after: word)
+        return .end(nil)
+      }
       if !grammar.silentVerbs.contains(word) { said.append(word) }
       guard next == .nothing else {
         (expected, hasVerb) = (next, true)
