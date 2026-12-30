@@ -274,6 +274,8 @@ struct CandidateIndex {
   /// server of theirs, and it begins anew each time they start it.
   private func isUnknown(_ process: ProcessRecord, in project: Project?) -> Bool {
     let facts = catalog.facts(about: process)
+    // Knowing the interpreter or that it watches files says nothing about the listener.
+    if facts.hasAmbiguousProgram { return true }
     guard facts.note == nil, kind(of: process) == .other else { return false }
     guard facts.interpreter == nil else {
       // A script without a key is a file of somebody's own, wherever it lies.

@@ -58,6 +58,7 @@ struct ParameterTests {
   @Test(arguments: [
     [], ["-cp"], ["-classpath"], ["--class-path"], ["-p"], ["--module-path"], ["--source"],
     ["-ea", "-cp", "lib", "--add-modules"], ["-jar"], ["-m"], ["--module"],
+    ["--future-option"], ["-d", "example.module"],
   ])
   func `an argument file can supply more than the operand being read`(options: [String]) {
     let prefix = ["java"] + options + ["@args"]
@@ -87,7 +88,7 @@ struct ParameterTests {
     }
   }
 
-  @Test(arguments: ["lib", "lib@args", "@\u{301}args", "@\u{FE0F}args"])
+  @Test(arguments: ["lib", "lib@args", "@args", "@\u{301}args", "@\u{FE0F}args"])
   func `an explicit Java class keeps its arguments`(argument: String) {
     let words = ["java", "-cp", "lib@args", "org.example.Batch", argument, "--watch"]
     let process = ProcessRecord.make(1, path: "/bin/java", arguments: words)

@@ -9,6 +9,7 @@ extension CommandShape {
     /// Only a command takes another command line. A module or class can have the same name.
     private(set) var runsCommand = false
     private(set) var stoppedAtArgumentFile = false
+    private(set) var stoppedAtUnknownOption = false
 
     private let shape: CommandShape
     private let grammar: CommandGrammar
@@ -111,7 +112,9 @@ extension CommandShape {
       case .unknown:
         // The next operand could be the value or the script. Its parameters cannot tell us
         // which. Only an immediate end of options leaves no operand in doubt.
-        return arguments.first == "--" ? .goOn : .end(nil)
+        if arguments.first == "--" { return .goOn }
+        stoppedAtUnknownOption = true
+        return .end(nil)
       }
     }
 

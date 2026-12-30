@@ -19,6 +19,7 @@ extension CommandShape {
     var interpreter: String?
     var script: Script?
     var stoppedAtArgumentFile = false
+    var stoppedAtUnknownOption = false
     /// The arguments of the program itself.
     fileprivate var arguments: ArraySlice<String>
     /// What stands before it: the options of whatever runs it.
@@ -66,7 +67,12 @@ extension CommandShape {
       var search = Search(
         for: self, in: reading.arguments, ofTitle: start.isTitle, by: grammar, of: family)
       let script = search.script()
-      if search.stoppedAtArgumentFile {
+      reading.stoppedAtUnknownOption = search.stoppedAtUnknownOption
+      // The search can stop before Java reaches a file that supplies the main class.
+      if search.stoppedAtArgumentFile
+        || (script == nil && grammar.readsArgumentFiles
+          && search.arguments.contains(where: Self.hasArgumentFileMarker))
+      {
         reading.stoppedAtArgumentFile = true
         reading.arguments = []
         return reading

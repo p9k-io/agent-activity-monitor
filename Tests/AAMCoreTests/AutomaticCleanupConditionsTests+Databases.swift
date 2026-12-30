@@ -155,6 +155,91 @@ extension AutomaticCleanupConditionsTests {
     SocketTable(unixListeners: [200]),
   ]
 
+  static let hiddenPrograms: [(path: String, arguments: [String])] = [
+    ("/opt/jdk/bin/java", ["java", "@args"]),
+    ("/opt/jdk/bin/java", ["java", "-cp", "@args", "HiddenValue.js", "--watch"]),
+    ("/opt/jdk/bin/java", ["java", "-jar", "@\u{301}args", "HiddenValue.js", "--watch"]),
+    ("/opt/jdk/bin/java", ["java", "--future-option", "@args", "--watch"]),
+    ("/opt/jdk/bin/java", ["java", "-d", "example.module", "@args", "--watch"]),
+    ("/opt/bin/node", ["node", "--future-option", "/work/storefront/node_modules/.bin/emulate"]),
+  ]
+
+  @Test(arguments: hiddenPrograms, listening)
+  func `the leftovers rule leaves a hidden listener alone`(
+    server: (path: String, arguments: [String]), sockets: SocketTable
+  ) {
+    checkListener(server, sockets, parent: 1, rules: [.leftovers])
+  }
+
+  @Test(arguments: hiddenPrograms, listening)
+  func `both rules leave a hidden listener alone`(
+    server: (path: String, arguments: [String]), sockets: SocketTable
+  ) {
+    checkListener(server, sockets, parent: 1, rules: [.leftovers, .idleDevServers])
+  }
+
+  @Test(arguments: hiddenPrograms, listening)
+  func `a hidden listener keeps its parent when only leftovers go`(
+    server: (path: String, arguments: [String]), sockets: SocketTable
+  ) {
+    checkListener(server, sockets, parent: 199, rules: [.leftovers])
+  }
+
+  @Test(arguments: hiddenPrograms, listening)
+  func `a hidden listener keeps its parent with both rules on`(
+    server: (path: String, arguments: [String]), sockets: SocketTable
+  ) {
+    checkListener(server, sockets, parent: 199, rules: [.leftovers, .idleDevServers])
+  }
+
+  private func checkListener(
+    _ server: (path: String, arguments: [String]), _ sockets: SocketTable, parent: Int32,
+    rules: Set<CleanupRule>
+  ) {
+    var mac = WatchedMac(
+      .make(
+        200, parent: parent, path: server.path, arguments: server.arguments,
+        cwd: Scene.storefront, markers: Scene.markerOfGone))
+    if parent == 199 {
+      mac.processes.append(
+        .make(
+          199, path: WatchedMac.node, arguments: ["node", "jobs/import.mjs"],
+          cwd: Scene.storefront, markers: Scene.markerOfGone))
+    }
+    mac.offer = .whatCanGo
+    mac.rules.enabled = rules
+    mac.sockets = sockets
+
+    let judgement = mac.rest(minutes: 481)
+
+    #expect(judgement.order == nil)
+    #expect(judgement.obstacles(to: 200) == [.mayBeDatabase])
+    if parent == 199 { #expect(judgement.obstacles(to: 199) == [.mayBeDatabase]) }
+  }
+
+  @Test(arguments: hiddenPrograms)
+  func `a hidden program without a listener is an ordinary leftover`(
+    path: String, arguments: [String]
+  ) {
+    var mac = WatchedMac(Self.left(path, arguments))
+    mac.offer = .whatCanGo
+    var servers = mac
+    servers.rules.enabled = [.idleDevServers]
+    let judgement = servers.rest(minutes: 481)
+    #expect(judgement.order == nil)
+    #expect(judgement.held.isEmpty)
+    #expect(mac.rest(minutes: 31).ending == [200])
+  }
+
+  @Test func `watching files does not identify a listener behind an unknown option`() {
+    var mac = WatchedMac(Self.left(WatchedMac.node, ["node", "--watch", "--future-option", "job"]))
+    mac.offer = .whatCanGo
+    mac.sockets = Self.listening[0]
+    let judgement = mac.rest(minutes: 481)
+    #expect(judgement.order == nil)
+    #expect(judgement.obstacles(to: 200) == [.mayBeDatabase])
+  }
+
   @Test(arguments: unknownServers, listening)
   func `a server nobody knows may be a database, whatever it is called`(
     server: (path: String, arguments: [String]), sockets: SocketTable
