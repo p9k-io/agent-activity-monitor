@@ -11,6 +11,7 @@ extension CommandShape {
     private(set) var stoppedAtArgumentFile = false
     private(set) var runsInlineCode = false
     private(set) var nodeWatches = false
+    private var readingNodeMode = false
 
     private let shape: CommandShape
     private let grammar: CommandGrammar
@@ -60,6 +61,7 @@ extension CommandShape {
     }
 
     private mutating func step(over word: String) -> Step {
+      if readingNodeMode, word == "--" || !grammar.isOption(word) { return .end(nil) }
       if word == "-", said.first == "bash", !isTitle { return .end(fileOperand()) }
       if word == "--" {
         if expected == .file, !isTitle {
@@ -89,6 +91,10 @@ extension CommandShape {
     }
 
     private mutating func step(overOption word: String) -> Step {
+      if said.first == "node", CommandGrammar.nodeModes.contains(word) {
+        readingNodeMode = true
+        return .goOn
+      }
       if said.first == "uv", word == "--script" {
         expected = .file
         hasVerb = true
@@ -109,7 +115,7 @@ extension CommandShape {
       case .module(let name):
         return .end((name ?? nextWord()).flatMap(CommandShape.module))
       case .code:
-        runsInlineCode = hasInlineCode(after: word)
+        runsInlineCode = !readingNodeMode && hasInlineCode(after: word)
         // Java can take the name of the module to describe from an argument file.
         if grammar.readsArgumentFiles, grammar.codeOptions.contains(word) { _ = nextWord() }
         return .end(nil)

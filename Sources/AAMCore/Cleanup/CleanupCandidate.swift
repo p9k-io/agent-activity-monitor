@@ -274,7 +274,9 @@ struct CandidateIndex {
   /// server of theirs, and it begins anew each time they start it.
   private func isUnknown(_ process: ProcessRecord, in project: Project?) -> Bool {
     let facts = catalog.facts(about: process)
-    let needsOrigin = facts.note == nil && kind(of: process) == .other
+    // A named Java class has no file origin to check. A jar does, as do installed scripts.
+    let watchesFile = facts.watchOnly && (facts.interpreter != "java" || facts.script != nil)
+    let needsOrigin = facts.note == nil && (kind(of: process) == .other || watchesFile)
     switch facts.resolution {
     case .executable:
       return needsOrigin && !SystemPlaces.isPartOfMacOS(process.executablePath)

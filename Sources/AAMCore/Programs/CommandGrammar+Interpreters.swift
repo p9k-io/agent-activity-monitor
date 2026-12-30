@@ -37,6 +37,14 @@ extension CommandGrammar {
     --trace-event-file-pattern --trace-require-module --unhandled-rejections --use-largepages
     --v8-pool-size --vfs-load --watch-kill-signal --watch-path
     """)
+  /// These take no value, but what follows need not name a single script. Keep reading
+  /// switches for watch mode without using a test pattern or a V8 argument as a name.
+  static let nodeModes = options(
+    """
+    --test --bench --trace-opt --trace-deopt --trace-opt-verbose --trace-deopt-verbose
+    --trace-turbo-inlining --trace-gc-verbose --trace-gc-nvp
+    """)
+
   /// Unlike `--test` and `--bench`, `--watch` still starts a single script.
   private static let nodeSwitches = options(
     """

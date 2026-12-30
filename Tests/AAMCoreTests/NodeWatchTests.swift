@@ -3,6 +3,80 @@ import Testing
 @testable import AAMCore
 
 struct NodeWatchTests {
+  @Test(arguments: [
+    ["--test"], ["--bench"], ["--trace-opt"], ["--trace-deopt"],
+    ["--test", "--test-reporter", "spec", "--test-only"],
+    ["--test-reporter=spec", "--test", "--test-reporter-destination", "report.js"],
+    ["--test", "--import", "setup.js", "--test-name-pattern", "private.js"],
+  ])
+  func `mode switches preserve watching without naming a pattern`(options: [String]) {
+    for prefix in [["node"], ["node", "/opt/bin/npx", "node"], ["pnpm", "exec", "node"]] {
+      for flags in [options + ["--watch"], ["--watch"] + options] {
+        let process = Self.process(prefix + flags + ["tools/private.js"])
+        let facts = ProgramCatalog.standard.facts(about: process)
+        #expect(facts.kind == .devServer)
+        #expect(facts.program.label == "node")
+        #expect(facts.program.recordedName == "node")
+        if case .unresolved = facts.resolution {} else { Issue.record("Expected no script") }
+      }
+    }
+  }
+
+  @Test(arguments: [
+    ["--test", "--", "--watch"], ["--test", "pattern.js", "--watch"],
+    ["--test", "--test-reporter", "--watch"], ["--test", "--test-name-pattern=--watch"],
+    ["--test", "--future-option", "--watch"], ["--future-option", "--watch"],
+    ["--test", "-e", "--watch"], ["--bench", "--", "private.js"],
+  ])
+  func `watch detection stops at values and ambiguous boundaries`(options: [String]) {
+    let facts = ProgramCatalog.standard.facts(about: Self.process(["node"] + options))
+    #expect(facts.kind == .other)
+    #expect(facts.program.label == "node")
+    if case .unresolved = facts.resolution {} else { Issue.record("Expected no script") }
+  }
+
+  @Test(arguments: rules)
+  func `a test watcher without sockets waits for the server rule`(enabled: Set<CleanupRule>) {
+    for flags in [["--test", "--watch"], ["--watch", "--test"]] {
+      var mac = WatchedMac(Self.process(["node"] + flags))
+      mac.offer = .whatCanGo
+      mac.rules.enabled = enabled
+      let judgement = mac.rest(minutes: 481)
+      if enabled.contains(.idleDevServers) {
+        #expect(judgement.ending == [200])
+        #expect(mac.watched == 480 * 60)
+      } else {
+        #expect(judgement.order == nil)
+        #expect(judgement.held.isEmpty)
+      }
+    }
+  }
+
+  @Test(
+    arguments: [
+      ("node_modules/.bin/emulate", true), ("/opt/bin/emulate", true),
+      ("node_modules/.bin/vite", false), ("bin/emulate", false), ("tools/orders.js", false),
+    ], listeners)
+  func `watching alone cannot identify an installed listener`(
+    sample: (String, Bool), sockets: SocketTable
+  ) {
+    let (script, needsReview) = sample
+    for words in [["node", "--watch", script], ["node", script, "--watch"]] {
+      var mac = WatchedMac(Self.process(words))
+      mac.offer = .whatCanGo
+      mac.rules.enabled = [.idleDevServers]
+      mac.sockets = sockets
+      let judgement = mac.rest(minutes: 481)
+      if needsReview {
+        #expect(judgement.order == nil)
+        #expect(judgement.obstacles(to: 200) == [.mayBeDatabase])
+      } else {
+        #expect(judgement.ending == [200])
+        #expect(mac.watched == 480 * 60)
+      }
+    }
+  }
+
   private static func process(_ words: [String]) -> ProcessRecord {
     .make(
       200, path: WatchedMac.node, arguments: words, cwd: VerdictScene.storefront,

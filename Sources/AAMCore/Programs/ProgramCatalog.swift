@@ -117,10 +117,10 @@ public struct ProgramCatalog: Sendable {
   /// - Parameter application: The path of the application it is a part of.
   private func facts(about process: ProcessRecord, in application: String?) -> ProgramFacts {
     let identity = identify(process, in: application)
-    let kind = ProcessClassifier.standard.kind(of: process)
+    let (kind, watchOnly) = ProcessClassifier.standard.classification(of: process)
     let script = identity.reading?.script
     return ProgramFacts(
-      process, program: identity.program, note: identity.note, kind: kind,
+      process, program: identity.program, note: identity.note, kind: kind, watchOnly: watchOnly,
       soundsLikeDatabase: ProcessClassifier.soundsLikeDatabase(
         kind, called: [process.name] + (script.map { [$0.name] + $0.keys } ?? [])),
       application: application,

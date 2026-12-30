@@ -71,10 +71,23 @@ public struct ProcessClassifier: Sendable {
   }
 
   public func kind(of process: ProcessRecord) -> ProcessKind {
+    classification(of: process).kind
+  }
+
+  /// A watch switch decides how long to wait, but says nothing about what is listening.
+  func classification(of process: ProcessRecord) -> (kind: ProcessKind, watchOnly: Bool) {
     let shape = CommandShape(process)
-    return rules.first {
-      $0.hasVirtualMachines && VirtualMachineProgram(process) != nil || shape.matches($0)
-    }?.kind ?? .other
+    var watches = false
+    for rule in rules {
+      guard rule.hasVirtualMachines && VirtualMachineProgram(process) != nil || shape.matches(rule)
+      else { continue }
+      if rule.checksNodeWatch {
+        watches = true
+        continue
+      }
+      return watches ? (.devServer, rule.kind == .other) : (rule.kind, false)
+    }
+    return watches ? (.devServer, true) : (.other, false)
   }
 }
 

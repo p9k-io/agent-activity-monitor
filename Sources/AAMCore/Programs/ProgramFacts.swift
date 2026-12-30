@@ -4,6 +4,7 @@ final class ProgramFacts: Sendable {
   let program: Program
   let note: ProgramNote?
   let kind: ProcessKind
+  let watchOnly: Bool
   /// Whether it is called like a database without being one the app knows.
   let soundsLikeDatabase: Bool
   /// The path of the application the file is part of.
@@ -20,12 +21,14 @@ final class ProgramFacts: Sendable {
 
   init(
     _ process: ProcessRecord, program: Program, note: ProgramNote?, kind: ProcessKind,
-    soundsLikeDatabase: Bool, application: String?, interpreter: String?, script: String?,
+    watchOnly: Bool, soundsLikeDatabase: Bool, application: String?, interpreter: String?,
+    script: String?,
     resolution: CommandShape.Resolution, isForMacOS: Bool
   ) {
     self.program = program
     self.note = note
     self.kind = kind
+    self.watchOnly = watchOnly
     self.soundsLikeDatabase = soundsLikeDatabase
     self.application = application
     self.interpreter = interpreter
