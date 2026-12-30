@@ -15,13 +15,17 @@ enum SystemJobs {
   /// The label of each process launchd runs for the whole Mac, whatever account it runs under, and
   /// how each of its items ended. What describes the items is not in the answer.
   static func domain() -> LaunchState.Domain? {
+    domain(includeWaiting: false)
+  }
+
+  static func domain(includeWaiting: Bool) -> LaunchState.Domain? {
     guard let framework = dlopen(library, RTLD_LAZY),
       let function = dlsym(framework, "SMCopyAllJobDictionaries"),
       let name = dlsym(framework, "kSMDomainSystemLaunchd")
     else { return nil }
     let copyAll = unsafeBitCast(function, to: CopyAll.self)
     let system = name.assumingMemoryBound(to: CFString.self).pointee
-    return domain(in: copyAll(system)?.takeRetainedValue())
+    return domain(in: copyAll(system)?.takeRetainedValue(), includeWaiting: includeWaiting)
   }
 
   /// Reads nothing but the labels, the processes and how they ended: the command lines are in there
@@ -30,20 +34,28 @@ enum SystemJobs {
   /// - Returns: Nil when there is anything about a process in the answer that is not understood. That
   ///   one would pass for one that nobody keeps an eye on. An empty answer is none either, because
   ///   launchd always runs something for the whole Mac.
-  static func domain(in jobs: CFArray?) -> LaunchState.Domain? {
+  static func domain(in jobs: CFArray?, includeWaiting: Bool = false) -> LaunchState.Domain? {
     guard let jobs = jobs as? [[String: Any]], !jobs.isEmpty else { return nil }
     var labels: [Int32: String] = [:]
     var lastExit: [String: Int32] = [:]
+    var waiting: Set<String> = []
     for job in jobs {
       guard let label = job["Label"] as? String else { return nil }
       if let status = job["LastExitStatus"] as? NSNumber {
         lastExit[label] = exit(status.int64Value)
       }
-      guard let process = job["PID"] else { continue }
-      guard let pid = (process as? NSNumber)?.int32Value else { return nil }
-      if pid > 0 { labels[pid] = label }
+      if let process = job["PID"] {
+        guard let pid = (process as? NSNumber)?.int32Value else { return nil }
+        if pid > 0 {
+          labels[pid] = label
+          continue
+        }
+      }
+      if includeWaiting && lastExit[label] == nil { waiting.insert(label) }
     }
-    return LaunchState.Domain(labelByPID: labels, lastExit: lastExit)
+    var domain = LaunchState.Domain(labelByPID: labels, lastExit: lastExit)
+    domain.waitingLabels = waiting
+    return domain
   }
 
   /// How a job ended the last time, the way `launchctl list` puts it: with this code, or by the

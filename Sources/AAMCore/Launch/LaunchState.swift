@@ -130,6 +130,8 @@ public struct LaunchState: Sendable, Equatable {
     public let lastExit: [String: Int32]
     /// Every item there is a readable file for, by its label, whether it runs or not.
     public let items: [String: LaunchItem]
+    /// Only requested by Startup. Some jobs have neither a PID nor an exit status.
+    package var waitingLabels: Set<String> = []
 
     public init(
       labelByPID: [Int32: String] = [:], lastExit: [String: Int32] = [:],

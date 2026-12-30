@@ -13,6 +13,7 @@ public final class LaunchdItems: LaunchItemSource {
   private let user: String
   private let tool: ToolRunner
   private let systemJobs: @Sendable () -> LaunchState.Domain?
+  private let inventoryJobs: @Sendable () -> LaunchState.Domain?
   /// What the folders held the last time, by their paths.
   private let known = Mutex<[String: Contents]>([:])
 
@@ -25,7 +26,8 @@ public final class LaunchdItems: LaunchItemSource {
     tool: ToolRunner = LaunchdItems.list
   ) {
     self.init(
-      root: root, home: home, user: NSUserName(), tool: tool, systemJobs: SystemJobs.domain)
+      root: root, home: home, user: NSUserName(), tool: tool, systemJobs: SystemJobs.domain,
+      inventoryJobs: { SystemJobs.domain(includeWaiting: true) })
   }
 
   /// - Parameters:
@@ -33,13 +35,68 @@ public final class LaunchdItems: LaunchItemSource {
   ///   - systemJobs: Tells what launchd runs for the whole Mac, without what describes it.
   init(
     root: URL, home: URL, user: String, tool: ToolRunner,
-    systemJobs: @escaping @Sendable () -> LaunchState.Domain?
+    systemJobs: @escaping @Sendable () -> LaunchState.Domain?,
+    inventoryJobs: (@Sendable () -> LaunchState.Domain?)? = nil
   ) {
     self.root = root.path == "/" ? "" : root.path
     self.home = home.path
     self.user = user
     self.tool = tool
     self.systemJobs = systemJobs
+    self.inventoryJobs = inventoryJobs ?? systemJobs
+  }
+
+  /// For Startup only. Ask off the main thread, independently of the sampler.
+  public func inventory() -> LaunchInventory {
+    let readAt = Date.now
+    return inventory(readAt: readAt, listing: tool.output()) {
+      let table = KernelProcessTable.read()
+      guard !table.isEmpty else { return nil }
+      return table.compactMap { $0.isZombie ? nil : $0.key }
+    }
+  }
+
+  func inventory(
+    readAt: Date, listing: String?, processes: [ProcessRecord.Key]?
+  ) -> LaunchInventory {
+    inventory(readAt: readAt, listing: listing) { processes }
+  }
+
+  private func inventory(
+    readAt: Date, listing: String?, keys: () -> [ProcessRecord.Key]?
+  ) -> LaunchInventory {
+    let person = listing.flatMap(LaunchctlOutput.parse).map {
+      LaunchState.Domain(labelByPID: $0.labelByPID, lastExit: $0.lastExit)
+    }
+    let system = inventoryJobs()
+    // Read after both listings so a PID reused since either cannot supply a start.
+    let processes = keys()
+    var incomplete = false
+    var items: [LaunchItem] = []
+    let folders = places(onFailure: { incomplete = true })
+    for folder in folders {
+      let names = Self.names(
+        in: folder.path, endingWith: ".plist", onFailure: { incomplete = true })
+      for name in names {
+        let path = folder.path + "/" + name
+        guard let data = FileManager.default.contents(atPath: path),
+          let fields = try? PropertyListDecoder().decode(StartupPropertyList.self, from: data),
+          !fields.label.isEmpty
+        else {
+          incomplete = true
+          continue
+        }
+        items.append(
+          LaunchItem(
+            label: fields.label, file: path, program: nil, restart: fields.restart,
+            everySeconds: fields.everySeconds, hasSchedule: fields.hasSchedule,
+            triggers: fields.triggers, isApple: folder.isApple, isSystemWide: folder.isSystemWide,
+            runsWithoutDesktop: fields.runsWithoutDesktop))
+      }
+    }
+    return LaunchInventory(
+      readAt: readAt, person: person, system: system, files: items, keys: processes,
+      incompleteFiles: incomplete)
   }
 
   /// This takes milliseconds, unless launchd does not answer. Then it takes until the tool runs
@@ -124,8 +181,10 @@ public final class LaunchdItems: LaunchItemSource {
 
   /// When two items of one domain have the same label, the one from the later folder counts. What
   /// macOS came with comes before the rest, because nobody may hide behind its labels.
-  private var places: [Place] {
-    let applications = Self.names(in: root + "/Applications", endingWith: ".app").map {
+  private func places(onFailure: () -> Void = {}) -> [Place] {
+    let applications = Self.names(
+      in: root + "/Applications", endingWith: ".app", onFailure: onFailure
+    ).map {
       root + "/Applications/" + $0
     }
     return [
@@ -150,9 +209,18 @@ public final class LaunchdItems: LaunchItemSource {
       ]
   }
 
-  private static func names(in folder: String, endingWith ending: String) -> [String] {
-    let names = (try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? []
-    return names.filter { $0.hasSuffix(ending) }.sorted()
+  private static func names(
+    in folder: String, endingWith ending: String, onFailure: () -> Void = {}
+  ) -> [String] {
+    do {
+      let names = try FileManager.default.contentsOfDirectory(atPath: folder)
+      return names.filter { $0.hasSuffix(ending) }.sorted()
+    } catch CocoaError.fileReadNoSuchFile {
+      return []
+    } catch {
+      onFailure()
+      return []
+    }
   }
 
   /// Every file that describes an item. There are about a thousand and hardly any ever changes,
@@ -161,7 +229,7 @@ public final class LaunchdItems: LaunchItemSource {
     known.withLock { known in
       var files: [File] = []
       var found: [String: Contents] = [:]
-      for place in places {
+      for place in places() {
         guard let stamp = FileStamp(path: place.path) else { continue }
         var contents =
           known[place.path].flatMap { $0.stamp == stamp ? $0 : nil }
@@ -240,7 +308,7 @@ public final class LaunchdItems: LaunchItemSource {
     return values?.attributeModificationDate
   }
 
-  private static func restart(_ fields: [String: Any]) -> LaunchItem.Restart {
+  static func restart(_ fields: [String: Any]) -> LaunchItem.Restart {
     if let conditions = fields["KeepAlive"] as? [String: Any] {
       // Any one that holds is enough, so the one that holds most often is what counts.
       if conditions["SuccessfulExit"] as? Bool == false { return .unlessCleanExit }

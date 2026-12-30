@@ -1,5 +1,6 @@
 import AAMCore
 import AAMPlatform
+import Darwin
 import Foundation
 import Testing
 
@@ -7,30 +8,39 @@ import Testing
 struct SystemMachineSourceTests {
   let source = SystemMachineSource()
 
+  private func kernelTime(_ name: String) throws -> Date? {
+    var time = timeval()
+    var size = MemoryLayout<timeval>.size
+    let result = sysctlbyname(name, &time, &size, nil, 0)
+    try #require(result == 0)
+    try #require(size == MemoryLayout<timeval>.size)
+    if time.tv_sec == 0 && time.tv_usec == 0 { return nil }
+    return Date(timeIntervalSince1970: Double(time.tv_sec) + Double(time.tv_usec) / 1_000_000)
+  }
+
   @Test func `a reading says when it was taken, by the clock and by the time awake`() throws {
     let before = Date()
+    // Wall time since boot and raw uptime can differ even before the first sleep.
+    let awakeBefore = Duration.seconds(ProcessInfo.processInfo.systemUptime)
 
     let counters = try #require(source.counters())
+    let awakeAfter = Duration.seconds(ProcessInfo.processInfo.systemUptime)
+    let after = Date()
 
-    #expect((before...Date()).contains(counters.takenAt))
+    #expect((before...after).contains(counters.takenAt))
+    let boot = try #require(try kernelTime("kern.boottime"))
+    #expect(counters.startedAt == boot)
     #expect(counters.startedAt < counters.takenAt)
-    // The clock goes on while the Mac sleeps, so it cannot have been awake for longer than it
-    // has been on. A second is there to spare.
-    let on = counters.takenAt.timeIntervalSince(counters.startedAt)
     #expect(counters.awake > .zero)
-    #expect(counters.awake < .seconds(on + 1))
+    #expect((awakeBefore...awakeAfter).contains(counters.awake))
   }
 
   @Test func `a Mac that has slept woke up after its start and before now`() throws {
     let counters = try #require(source.counters())
-    let on = counters.takenAt.timeIntervalSince(counters.startedAt)
-    // What it was not awake for, it slept. Below a minute, a clock that was set explains it.
-    let slept = on - counters.awake / .seconds(1)
-
-    guard let woke = SystemMachineSource.wokeAt() else {
-      #expect(slept < 60)
-      return
-    }
+    let wokeAt = SystemMachineSource.wokeAt()
+    let kernelWake = try kernelTime("kern.waketime")
+    #expect(wokeAt == kernelWake)
+    guard let woke = wokeAt else { return }
     #expect(woke > counters.startedAt)
     #expect(woke <= Date())
   }
