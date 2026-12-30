@@ -8,15 +8,15 @@ The app runs as the current user, is not sandboxed, and can end and slow down th
 
 - Anything that lets a Cleanup run without a person's approval. A person approves one by confirming what the dialog lists, or by switching on a Cleanup rule. A rule that is on is consent for what that rule covers and for nothing else, so a rule that ends anything beyond that is in scope too.
 - Anything that makes `aam` or the MCP server end or slow down a process.
-- Anything that makes the app store or reveal command lines, environment values or conversation content.
+- Anything that makes the app store or reveal command lines, environment values (except Session identifiers) or conversation content.
 - Anything that lets another user of the Mac read what the app keeps, or sends any of it elsewhere.
 
 ## What the app keeps
 
-One SQLite file, `~/Library/Application Support/io.p9k.agent-activity-monitor/aam.sqlite`, with those SQLite keeps beside it. Only the current user can read them. They hold:
+The default SQLite file is `~/Library/Application Support/io.p9k.agent-activity-monitor/aam.sqlite`. The app requests owner-only access for a new folder and tries to restrict the file to its owner. Choose a private folder for `AAM_STORE` and check permissions on the database and SQLite's companion files. Stored data includes:
 
 - the identifiers and titles of Sessions and the paths of their Projects,
-- the names of Programs, with when they ran and what they used, for 30 days,
+- 30 days of usage history. Session records omit groups of the same process kind below 1 % of one core. Up to 40 Programs per minute appear by name; the rest share a total. Program data older than three days is grouped by hour,
 - the reasons given in Cleanup requests, and the names of Programs that Cleanups have ended,
 - the paths of Background items, and of Programs that a person has found fine,
 - the names of what a person keeps or has slowed down.

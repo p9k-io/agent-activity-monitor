@@ -30,7 +30,7 @@ A release is built, signed and notarized on the maintainer's Mac. CI builds and 
    scripts/release.sh
    ```
 
-   The script archives the app, adds the command line tool, signs everything from the inside out, has Apple notarize the app and the disk image, staples both, and writes the update feed. It ends with the path of the disk image and its checksum. `--no-notarize` stops short of Apple, for a dry run.
+   The script archives the app, adds the command line tool, signs everything from the inside out, has Apple notarize the app and the disk image, staples both, and writes the update feed. It ends with the path of the disk image and its checksum. `--no-notarize` skips notarization and stapling for a dry run. Signing still requests a timestamp.
 3. Open the disk image on a clean account or another Mac and try the app.
 4. Start it on your own Mac [beside the installed app](#beside-the-installed-app), over a copy of your data. What the installed app shows has to be there as well. Then measure what it uses while the Mac does its ordinary work:
 
@@ -44,10 +44,10 @@ A release is built, signed and notarized on the maintainer's Mac. CI builds and 
    | Processor, Processes open | 8 % of one core |
    | Written to the disk | 200 MB a day |
 
-   A Mac that is overloaded or short of memory makes the app save more often, so what it writes then does not count.
+   Record whether Cleanup rules are on. CPU includes completed child processes. The disk figure projects the observed rate over 24 hours. Overload and memory pressure make the app save more often, so only use runs under normal load to check the disk budget.
 
-   Keep the window in view and the screen unlocked while you measure Processes. A window nobody can see costs as much as none, and the figure would say nothing.
-5. Merge the release pull request. That creates the tag and the GitHub Release.
+   To measure CPU use with Processes visible, keep the window unobscured and the screen unlocked for the entire run. Close the menu bar panel and any Cleanup dialog first. With the window fully covered, CPU use can drop to about the same level as with no window open.
+5. Make and verify a [rollback backup](#going-back) before merging the release pull request. The merge creates the tag and the GitHub Release.
 6. Attach `dist/Agent-Activity-Monitor-<version>.dmg` and `dist/appcast.xml` to the release.
 7. Put the version and the checksum into `Casks/agent-activity-monitor.rb` in [p9k-io/homebrew-tap](https://github.com/p9k-io/homebrew-tap).
 
@@ -55,39 +55,56 @@ Steps 5 to 7 are the ones other people see. Everything before them can be repeat
 
 ## Beside the installed app
 
-A build has the identifier of the app you use. Opened like any other app, it takes the same database, and when it brings new tables, it changes the file. From then on the installed app saves nothing. So start the build from a terminal, with a copy of the database:
+A release build shares the installed app's identifier. Opening it normally can upgrade the installed database and prevent the old app from saving. Use two disposable copies of one snapshot. Keep the rollback backup separate. Run these commands from the repository root in the same shell. Stop on any error.
 
 ```sh
-copy=$(mktemp -d)/aam.sqlite
-sqlite3 "file:$HOME/Library/Application Support/io.p9k.agent-activity-monitor/aam.sqlite?mode=ro" \
-  "VACUUM INTO '$copy'"
+store="$HOME/Library/Application Support/io.p9k.agent-activity-monitor/aam.sqlite"
+scratch=$(mktemp -d) &&
+  (cd "$scratch" && sqlite3 -readonly "$store" "VACUUM INTO 'before.sqlite'") &&
+  copy="$scratch/after.sqlite" &&
+  cp "$scratch/before.sqlite" "$copy"
 swift build --product aam-test-helper
-AAM_STORE=$copy AAM_ONLY_END=$PWD/.build/debug/aam-test-helper \
-  "dist/Agent Activity Monitor.app/Contents/MacOS/Agent Activity Monitor" \
-  -showWindow YES -SUEnableAutomaticChecks NO -NSQuitAlwaysKeepsWindows NO &
 ```
 
-With `AAM_STORE` the build has settings of its own too; only the layout of its windows is saved among those of the installed app. `AAM_ONLY_END` names the only program it may end.
-
-`aam report` of both versions has to begin with the same lines, apart from what has happened since the copy was made:
+Check that both copies exist and that `sqlite3 -readonly "$copy" 'PRAGMA integrity_check'` prints `ok`. Then launch the build:
 
 ```sh
-aam report --days 30 | head -20
-AAM_STORE=$copy "dist/Agent Activity Monitor.app/Contents/Helpers/aam" report --days 30 | head -20
+test -s "${copy:?Missing scratch path}" &&
+  AAM_STORE="$copy" AAM_ONLY_END="$PWD/.build/debug/aam-test-helper" \
+  "dist/Agent Activity Monitor.app/Contents/MacOS/Agent Activity Monitor" \
+  -showWindow YES &
 ```
 
-Quit the build when you are done and delete the copy. It holds the names of your Projects and Sessions.
+`AAM_STORE` selects a shared scratch suite for monitor preferences. The release builds still share an identity for login, window restoration and updates. Leave those settings alone. Use a separate account to check Sparkle and window restoration. `AAM_ONLY_END` restricts process actions to the helper's executable path and disables simulator shutdown. Never confirm a Cleanup of real work.
+
+After the new app opens its copy, quit that build. Compare the installed and candidate reports. Check that recent Projects and Sessions carried over. New samples, retention cutoffs and formatting can change the totals and row order.
+
+```sh
+AAM_STORE="$scratch/before.sqlite" "/Applications/Agent Activity Monitor.app/Contents/Helpers/aam" report --days 30
+AAM_STORE="$copy" "dist/Agent Activity Monitor.app/Contents/Helpers/aam" report --days 30
+```
+
+Remove the disposable folder after the checks. The copies contain Project paths and Session titles.
 
 ## Going back
 
-A version that has changed the database is not undone by installing the one before. That one refuses the file, runs without it and saves nothing. So copy the database with `VACUUM INTO`, as above, to a folder that stays, and do it before step 5: once the release is public, the installed app may update itself. Copying `aam.sqlite` alone would leave out what is still in its log.
+Before publishing, make a snapshot with the old version still installed. Use a new private folder outside temporary storage. A file copy of a live `aam.sqlite` can miss committed changes in the write-ahead log.
+
+```sh
+store="$HOME/Library/Application Support/io.p9k.agent-activity-monitor/aam.sqlite"
+backup=$(mktemp -d "$HOME/aam-backup.XXXXXXXX") &&
+  (cd "$backup" && sqlite3 -readonly "$store" "VACUUM INTO 'aam.sqlite'") &&
+  sqlite3 -readonly "$backup/aam.sqlite" 'PRAGMA integrity_check'
+```
+
+Stop on any error. Require `ok`, record the backup location and version, and check that a disposable copy opens with the old version. This snapshot covers the database only. Restoring it loses later changes, including History, requests and Keep decisions. Installing an older app alone leaves it unable to save to a newer schema.
 
 To go back:
 
-1. Mark the release as a pre-release on GitHub. The one before is then the latest again. Otherwise the older app would soon update itself once more.
-2. Quit the app and install the version before from its release.
-3. Delete `aam.sqlite`, `aam.sqlite-wal` and `aam.sqlite-shm`. All three have to go: what the newer version has left in the log would get into the copy and damage it.
-4. Put the copy there as `aam.sqlite` and open the app.
+1. Mark the affected release as a pre-release on GitHub. Verify that the latest stable release and its update feed point to the intended version.
+2. Quit both apps and close all `aam` and MCP connections to the store. Install the previous version without opening it.
+3. Move the current `aam.sqlite` and any `aam.sqlite-wal` and `aam.sqlite-shm` files together to a different private folder. Keep them for recovery. Never pair a snapshot with another database's log or shared memory file.
+4. Copy the verified snapshot into the original folder as `aam.sqlite`. Restrict it to your account (`chmod 600 "$store"` after setting `store` as above). Open the old version, check its usage report and confirm that it saves new samples. Review any Cleanup rules and kept processes before allowing unattended Cleanup.
 
 ## Checking a build by hand
 
@@ -97,4 +114,4 @@ spctl --assess --verbose=2 "dist/Agent Activity Monitor.app"
 xcrun stapler validate dist/Agent-Activity-Monitor-*.dmg
 ```
 
-After `--no-notarize` the last two say no, because Apple has not seen the build.
+Record each result for the exact build. A `--no-notarize` run skips submission and stapling for both the app and disk image. Gatekeeper's assessment depends on the system. Repeat the checks on the notarized artifacts before distribution.

@@ -56,7 +56,7 @@ What the app remembers of which process ran in which Session. It still tells who
 _Avoid_: ancestry, history
 
 **Evidence**:
-Why an Attribution holds. Tree: a descendant. Tagged: carries the Session's Marker. Remembered: was seen in the Session tree earlier. Inferred: working directory or timing.
+Why an Attribution holds. Tree: the root or a descendant. Tagged: carries the Session's Marker. Remembered: was seen in the Session tree earlier. Inferred: working directory or timing.
 _Avoid_: confidence, score
 
 **Background item**:
@@ -72,7 +72,7 @@ Processes a person takes for one thing, such as a Session, an Engine, an applica
 _Avoid_: process group, bundle
 
 **Look**:
-One reading of everything that runs, at one moment. The app takes one every 3 seconds while somebody watches and every 10 seconds otherwise.
+One reading of what runs at a given moment. The usual interval is 3 seconds while someone watches and 10 seconds otherwise. [ADR 0004](docs/adr/0004-always-running-sampler-with-lineage.md) covers exceptions.
 _Avoid_: scan, poll, refresh
 
 **Idle time**:
@@ -80,7 +80,7 @@ How long a process has done nothing, which means less than 2 % of one core and l
 _Avoid_: inactivity, age, quiet
 
 **Reach**:
-From where somebody can connect to a port. This Mac: only from here. Network: from every network the Mac is on, as far as its firewall allows.
+How a port is bound. This Mac: a loopback address. Network: any other address. Actual access depends on interfaces, routing and filtering.
 _Avoid_: scope, exposure
 
 **Client**:
@@ -100,7 +100,7 @@ Memory that programs have let go of and macOS has not taken back yet. macOS take
 _Avoid_: free memory, cached memory; never for what ending a program gives back
 
 **Verdict**:
-What ending a process would come to, together with everything it has started, and why. Can go: nobody needs it any more, and nothing speaks against ending it. Your call: only a person can know whether that is all right. In use: something works with it right now. Comes back: something starts it again. Leave it: it cannot be ended, or must not be.
+What ending a process and its descendants would mean, and why. Can go: no sign that anyone still needs it. Your call: only a person can decide. In use: something is using it or a scheduled job may still be running. Comes back: something starts it again. Leave it: it cannot be ended, or must not be.
 _Avoid_: status, recommendation, safe to kill
 
 **Oddity**:
@@ -108,11 +108,11 @@ Something about a Program or a Background item that a person may want to look at
 _Avoid_: threat, warning, suspicious
 
 **Stale**:
-No longer needed, as far as that can be told from outside; a candidate for Cleanup. Kinds: Idle session, Ownerless leftover, Forgotten induced load, Idle dev server, Idle helper. When something speaks against ending it, its Verdict is Your call and not Can go.
+Apparently no longer needed. Kinds: Idle session, Ownerless leftover, Forgotten induced load, Idle dev server, Idle helper. The Verdict is a separate decision. For example, a zombie gets Leave it because it has already exited.
 _Avoid_: dead, unused, garbage
 
 **Finding**:
-One Stale thing, with its kind, the reason, and the processes a Cleanup of it would end.
+One Stale item, its kind, the reason and the processes to consider for Cleanup. The Proposal shows which ones may actually be targeted.
 _Avoid_: issue, problem
 
 **Idle session**:
@@ -151,7 +151,7 @@ What the app may clean up without asking each time: what Sessions have left behi
 _Avoid_: automatic cleanup, policy, schedule
 
 **Quiet time**:
-How long the app has seen something do nothing at all, which is what a Cleanup rule goes by. Unlike the Idle time it leaves out the hours the Mac slept, and a single small request begins it anew.
+Time without detected activity, used by Cleanup rules. It excludes sleep and resets when the app starts. A small request can reset it even while Idle time grows. Very small requests may go undetected.
 _Avoid_: idle, still
 
 **Keep**:
@@ -162,11 +162,11 @@ _Avoid_: pin, ignore, protect, whitelist
 The command that reopens an ended Session with its Conversation intact.
 
 **Slow Down**:
-To have a process and everything it has started run on the efficiency cores and get to the disk and the network after the others. Nothing is lost, and Full Speed undoes it.
+Apply the macOS background policy to eligible work and its descendants. It lowers scheduling priority and throttles disk I/O and network traffic on new sockets. Full Speed requests removal of the policy.
 _Avoid_: throttle, limit, nice, freeze, suspend
 
 **Full Speed**:
-What ends a Slow Down, always for everything that was slowed down together. The app also gives it back by itself, when the work has ended and when it quits.
+Ask macOS to undo Slow Down for everything slowed down together. The app also tries when work ends, on quit and after a crash on next launch.
 _Avoid_: resume, unthrottle, speed up
 
 **History**:

@@ -1,10 +1,10 @@
 # Agent Activity Monitor
 
-A native macOS app that shows what loads your Mac right now, which AI coding agent session it is there for, and what can safely go.
+A native macOS app that shows what's using your Mac, which AI coding session started it and what you can end. **Cleanup rules are off by default.** You approve each Cleanup in a dialog unless you turn on a rule that covers it.
 
 ![Overview during an overload: a banner names what takes the most, and the tests of a Claude Code Session keep more than half of all cores busy](docs/images/overview.png)
 
-The pictures and outputs here show a made-up Mac, the one of the app's demo mode.
+The screenshots come from demo mode. The command line examples use made-up data.
 
 ## Install
 
@@ -12,17 +12,17 @@ The pictures and outputs here show a made-up Mac, the one of the app's demo mode
 brew install --cask p9k-io/tap/agent-activity-monitor
 ```
 
-Or download the disk image from the [latest release](https://github.com/p9k-io/agent-activity-monitor/releases/latest) and drag the app into Applications. It needs macOS 26 on Apple silicon. The app is signed and notarized, and it asks before it starts looking for updates by itself.
+Or download the disk image from the [latest release](https://github.com/p9k-io/agent-activity-monitor/releases/latest) and drag the app into Applications. It needs macOS 26 on Apple silicon. The release is signed and notarized. Sparkle handles updates.
 
-The app lives in the menu bar. If its gauge is not there, the menu bar has run out of room and macOS has hidden it with the other items that did not fit. Open the app again and its window comes up.
+The main window opens on first launch. After that, look for the gauge in the menu bar. If there's no room for it, open the app again to bring up the window.
 
 Homebrew also puts the command line tool, `aam`, on your path. Without Homebrew it is at `/Applications/Agent Activity Monitor.app/Contents/Helpers/aam`.
 
-**If you come from 0.1.1:** Stale is called Cleanup now, and Reports is called History. After the update, quit the app and open it again, so that it can add new tables to its file. What is in there stays. Until then `aam report`, `aam requests` and `aam request-cleanup` stop and say so, and the other commands go on without what the app remembers.
+**Upgrading from 0.1.1?** Stale is now Cleanup, and Reports is History. Quit the old app and open the new one to upgrade its data. History carries over. Idle time starts over. Until then `aam report`, `aam requests` and `aam request-cleanup` explain why they can't run. Other commands work without the saved data.
 
 ## The problem
 
-A day of parallel sessions in Claude Code, Codex or OpenCode leaves hundreds of processes behind: MCP servers, dev servers, language servers, simulators, browser panes. The fan spins up, and Activity Monitor cannot tell you which session any of it belongs to or whether it is still needed.
+Claude Code, Codex and OpenCode can leave MCP servers, dev servers and language servers running after a Session ends. When a build slows down, how do you tell which Session started each process and whether anyone still needs it?
 
 Much of the load is not even inside a session's process tree. A simulator an agent booted, a browser pane it opened for a check, a container it started: these run under `launchd`, far from the session that caused them.
 
@@ -30,7 +30,7 @@ Much of the load is not even inside a session's process tree. A simulator an age
 
 ### What loads your Mac
 
-**Overview** has the CPU, memory and disk use of the whole Mac and says who takes it: a Session with all it has started, an application, a program, a part of macOS. When all cores together have been 90 % busy for a minute, or memory is short, it says that the Mac is overloaded. If you switch that on in Settings, a notification says so too.
+**Overview** breaks down CPU, memory and disk use by Session, application, program and parts of macOS. It reports an overload when CPU use across all cores averages at least 90 % over a minute, memory pressure stays elevated for a minute, or memory pressure becomes critical. You can turn on overload notifications in Settings.
 
 ### What a process is, and whether it can go
 
@@ -38,9 +38,9 @@ Choose a process in **Processes** to see what it is for, whom it belongs to, how
 
 | Verdict | What it means |
 | --- | --- |
-| Can go | Nobody needs it any more, and nothing speaks against ending it. |
+| Can go | The app found no sign that anyone still needs it. |
 | Your call | Only you can know whether ending it is all right. |
-| In use | Something works with it right now. |
+| In use | Something is using it, or a scheduled job may still be running. |
 | Comes back | Something starts it again. |
 | Leave it | It cannot be ended, or must not be. |
 
@@ -48,9 +48,9 @@ Choose a process in **Processes** to see what it is for, whom it belongs to, how
 
 ### Which ports are taken
 
-**Ports** says which program holds a TCP port, whom that belongs to, how many are connected, and whether the network can reach it or only this Mac.
+**Ports** shows which program holds a TCP port, who started it and how many clients are connected. **Network** means it listens beyond the loopback address. Interfaces and firewall rules determine who can actually connect.
 
-![The taken ports, with a globe beside those the network can reach, such as the one of a Jupyter server](docs/images/ports.png)
+![TCP ports with a globe beside Network listeners, including a Jupyter server](docs/images/ports.png)
 
 ### What is no longer needed
 
@@ -70,34 +70,36 @@ Further down, **Cleanup** names what is worth a look: programs that nobody signe
 
 ### What your agents are doing
 
-**Projects** lists the Sessions of each Project, what runs for them, and where their terminals are. In cmux, **Show in cmux** in the context menu of a Session brings its panel to the front. What else can be told depends on the Harness:
+**Projects** lists each Project's Sessions, their processes and their terminals. In cmux, choose **Show in cmux** from a Session's context menu to bring its panel to the front. The program running the Session is its **Harness**. Each provides different clues:
 
 - **Claude Code** writes down whether a Session is working, waiting for your answer, idle, or has work in the background.
-- **Codex** writes down only when a turn begins and ends, so a Session that waits for your answer in between looks like one that works.
-- **OpenCode** windows can share a service or run their own servers. OpenCode does not record which conversation each window shows, so the app sometimes shows a possible match. A Session can also run without a window, for example when you start it from a phone. The app cannot tell which conversations are open in an editor connected through `opencode acp`, in OpenCode's desktop application since version 2.6.0, or in the Inbox layout of earlier versions. While any of these is running, Cleanup treats processes from any OpenCode conversation as potentially still in use.
+- **Codex:** The app tracks the start, completion and cancellation of turns. A Session waiting for your answer mid-turn can look busy.
+- **OpenCode** windows can share a service or run their own servers. The app may only have a possible match for the conversation in a terminal window. A Session can also run without a window, for example when you start it from a phone. Cleanup treats any conversation as potentially open if an editor runs `opencode acp` without `--login`, the app finds the desktop database introduced in 2.6.0 for a running channel, or it can't determine which conversations are open. On older versions, Inbox triggers this precaution only when the desktop lists at least one window.
 
-A state that cannot be read is Unknown.
+If the app can't determine the state, it shows Unknown. If a later read fails, you may still see the last known state.
 
 ![Projects with Sessions of Claude Code, Codex and OpenCode, and above them the shared OpenCode service](docs/images/projects.png)
 
 ## Cleanup
 
-Whatever you choose to end, a dialog first lists every process that would go and the memory it holds, what stays and why, and what you should know before you say yes. Only what it lists is ended.
+When you start a Cleanup, the dialog lists the targets, the memory they hold and what will stay. Check the list before confirming. The app won't add new targets after you approve it. Some processes may stay running.
 
 ![The dialog about a dev server that is your call: it has done no work for two hours, but a browser is connected to it](docs/images/dialog.png)
 
-Each process is asked to exit, and what has not exited after 5 seconds is ended by force. An application is only ever asked to quit, so it can ask you about unsaved work. Only your own processes can be ended, never the app itself or what it runs under. When you end a Session you get the command that reopens it.
+For ordinary processes, the app sends `SIGTERM` and can send `SIGKILL` after 5 seconds. Applications get a quit request or, if macOS doesn't list them, `SIGTERM`. Cleanup never forces them to quit. It uses `simctl shutdown` for simulators. You can target only your own processes, excluding the monitor and its ancestors. When available, a Resume command lets you reopen an ended Session.
 
 ### Cleanup rules
 
-Two rules clean up without asking each time. Both are off until you switch them on, in **Cleanup** or in Settings, where you can also choose other times:
+**Before switching on a rule:** A script waiting inside Node or Python can look abandoned. Choose **Keep** or allow a longer wait if you need it later. Both rules are off by default. Turn them on in **Cleanup** or Settings.
 
-- **Leftovers of ended Sessions** go after 30 idle minutes, and those that listen on a port after 8 hours.
-- **Dev servers** of no open Session go after 8 idle hours.
+Rules count **Quiet time** separately from **Idle** in Processes. The default minimums are:
 
-A rule leaves alone what you keep, what runs in a terminal, applications, databases, servers the app does not know, containers, virtual machines, simulators, what holds something only in memory, such as `tmux`, and whatever a program that still runs has started or is connected to. It asks a process to exit once and never uses force.
+- **Leftovers of ended Sessions:** 30 quiet minutes. Dev servers and TCP or Unix socket listeners wait for the longer of the two rules' delays (8 hours by default). A test browser's TCP port doesn't count.
+- **Dev servers:** 8 quiet hours and no open Session of their own. A leftover classified as a dev server also needs this rule enabled.
 
-Below its switch stands what a rule leaves to you, and why. A notification tells you what it has ended, and the **Journal** in **Cleanup** has every Cleanup of the last 30 days. While macOS does not show the app's notifications, the rules rest. [Cleanup in detail](docs/cleanup.md) says what they cannot know, and why a dev server may take longer.
+Rules skip kept processes, terminal work, applications, recognized databases, containers, virtual machines and simulators. A test browser can qualify even if macOS lists it as an application. A Dock icon still protects it. Rules skip [unknown listeners](docs/cleanup.md#what-a-rule-leaves-to-you), including those known only by their interpreter. An identified script or a server built in the Project can still qualify. Rules ask once and never use force.
+
+Each switch lists what the rule skips and why. Rules require notification permission and at least one enabled destination. Delivery can still fail. In **Cleanup**, check the **Journal** for Cleanups that ended processes in the last 30 days.
 
 If you would rather decide yourself, Settings has a reminder for every day or every Monday.
 
@@ -107,29 +109,30 @@ If you would rather decide yourself, Settings has a reminder for every day or ev
 
 ### Slow Down
 
-When a build overloads the Mac but should finish, **Slow Down** has it run on the efficiency cores and get to the disk and the network after the others. Nothing is lost, but it takes many times longer. **Full Speed** undoes that, and so does the app when the work has ended or you quit it. A Session in the shared OpenCode service cannot be slowed down as a whole, and some of what a slowed build has started [may stay slow](docs/cleanup.md#slow-down).
+**Slow Down** lets a build continue at lower priority. macOS throttles disk I/O and network traffic on newly opened sockets. The slowdown varies. Choose **Full Speed** to undo it. The app also tries to restore full speed when the work ends or you quit. A Session in the shared OpenCode service can't be slowed down as a whole. Some processes [may stay slow](docs/cleanup.md#slow-down).
 
 ## Command line
 
-`aam` reads the same data as the app and prints it as a table, or as JSON with `--json`. It never ends a process.
+`aam` reads your Mac even while the app shows a demo. Use `--json` for structured output. Replace `PID` with a process ID you've checked. `request-cleanup` files a real request for review in the app. No command ends a process.
 
 ```sh
 aam top               # what this Mac is busy with, and who takes how much of it
-aam why 100600        # what a process is, whom it belongs to, whether it can go
+aam why PID           # what a process is, whom it belongs to, whether it can go
 aam ports             # which TCP ports are taken; with a port, whether that one is
 aam sessions          # running Sessions with their Project, state and memory
 aam ps                # processes by Project and Session, each with its Evidence
 aam culprits          # what is using CPU right now and whom it belongs to
 aam stale             # what is no longer needed, and why
 aam mine              # the Session this command runs in and what is attributed to it
-aam request-cleanup 4242 --reason "left over from my test run"
+aam request-cleanup PID --reason "left over from my test run"
 aam requests          # Cleanup requests and what was decided about them
 aam report --days 7   # where CPU time went; with --programs, what each program used
 aam mcp               # the same facts for an agent
 ```
 
+Example layout for `aam top --limit 3`, with three groups and two summary rows:
+
 ```
-$ aam top --limit 3
 CPU     97.7 %    11.7 of 12 cores
 Memory  19.72 GB  of 24 GB · normal · 2.1 GB swap
 Disk    24 MB/s   13 MB/s read · 11 MB/s written
@@ -145,8 +148,9 @@ Programs and macOS hold 21.42 GB. 1.7 GB of it is compressed or on the disk.
 1.9 GB more is freed, but not taken back yet. macOS takes it as soon as something needs it.
 ```
 
+Example explanation for a fictional Next.js process (`aam why PID`):
+
 ```
-$ aam why 100600
 Next.js (100600)
 Can go. No work for 9h 40m.
 What it serves stops working until it is started again.
@@ -169,45 +173,45 @@ Working directory  ~/work/api
 
 `aam mcp` serves the same facts over the Model Context Protocol, so a Session can see what is attributed to it and ask for a Cleanup of what it no longer needs. Connect it yourself; the app never changes a Harness's configuration.
 
-```sh
-claude mcp add --scope user aam -- aam mcp    # Claude Code
-codex mcp add aam -- aam mcp                  # Codex
-opencode mcp add --global aam -- aam mcp      # OpenCode
-```
+In Claude Code, Codex or OpenCode, add a local stdio server named `aam`. Set the executable to `aam` (or its full path) and give it one argument, `mcp`. For your version's setup options, run `claude mcp add --help`, `codex mcp add --help` or `opencode mcp add --help`.
 
 | Tool | What it does |
 | --- | --- |
-| `list_sessions` | The running Sessions with Project, state, memory and Resume command. |
+| `list_sessions` | Running Sessions with Project, state, memory and a Resume command when available. |
 | `my_session` | The Session the server runs in and what is attributed to it. |
 | `list_culprits` | What is using CPU right now and whom it belongs to. |
 | `list_stale` | What is no longer needed, and why. |
 | `machine_load` | What the whole Mac uses, and who takes the most of it. |
 | `explain_process` | What a process is, whom it belongs to, and its Verdict. |
-| `list_ports` | Which TCP ports are taken and by whom, or whether one is free. |
+| `list_ports` | TCP listeners and their processes. Treat a queried port as free only if the list is empty and `foreignPortsRead` is true. |
 | `request_cleanup` | Files a Cleanup request for a person to decide in the app. |
 | `get_request` | What was decided about a Cleanup request. |
 
-None of them ends a process. A request can name only what belongs to a Project or a Session: a browser, a virtual machine or anything else of your own is refused.
+None of these tools ends a process. Requests can include only processes attributed to a Project or Session. An application started by a Session can qualify. The app still checks which processes you may end.
 
 ![Requests that wait for a decision. Each says who asked, a Claude Code Session for example, and why](docs/images/requests.png)
 
 ## What it remembers
 
-While the app runs it writes to `~/Library/Application Support/io.p9k.agent-activity-monitor/aam.sqlite`, or to the file you name in `AAM_STORE`. Only you can read it. It holds
+The default store is `~/Library/Application Support/io.p9k.agent-activity-monitor/aam.sqlite`. The app requests owner-only permissions for a new folder and tries to restrict the file to your account. If you set `AAM_STORE`, choose a file in a private folder. The store holds:
 
-- for 30 days, what the Mac, each Session and each program used, by the minute, and for programs by the hour after three days,
-- for 30 days, the titles and folders of Sessions, every Cleanup and every decided request,
-- about a process that runs, its Session, how long it has been idle, and whether you keep it or have slowed it down,
-- which background items there are, and what you have found to be fine.
+- Usage by minute for the Mac, Sessions and programs for 30 days. Program records become hourly after three days. At each reading, Session history skips groups of the same process kind using less than 1 % of one core.
+- Session titles and folders for 30 days after a Session ends, requests for 30 days after a decision and Journal entries for 30 days after a Cleanup ends processes. The app removes old records periodically.
+- Known links between processes and Sessions, activity data for tracking Idle time, and records of what you've kept or slowed down.
+- Background items and the items you've marked as fine.
 
-Programs are recorded by name, and those that use less than 1 % of a core, 200 MB and 1 MB a second share one line. On a normal day the app writes 170 to 190 MB. It writes more while the Mac is overloaded or short of memory: it then saves every look at once, so that you can see what went on before a freeze.
+Up to 40 programs per minute get their own names in History. Each must reach at least one threshold: 1 % of one core, 200 MiB of memory or 1 MB/s of disk traffic. The rest share a line.
+
+The app wrote 167 to 190 MB in a simulated day of ordinary use. We still need to check the 200 MB daily budget on a Mac under normal load.
+
+When the Mac is overloaded or short of memory, the app updates the current minute of Mac and program history after each reading. Session history follows its usual schedule. If the rates we measured [during two half-hour runs under overload](docs/adr/0004-always-running-sampler-with-lineage.md) with no window open held for a day, the app would write 464 to 467 MB.
 
 Command lines, what was said in a conversation, and the values of environment variables are never stored, except those that name a Session.
 
 ## Principles
 
 - **A person approves every Cleanup**, by confirming the dialog or by switching on the rule that covers it. The command line tool and the MCP server can only ask.
-- **It only reads what your agents write.** It installs no hooks and changes no agent's configuration.
+- **It installs no hooks and changes no Harness configuration.** Reading OpenCode can leave [SQLite companion files](docs/adr/0002-passive-observation-of-harness-files.md) beside its database.
 - **It stays on your Mac.** No telemetry. The app uses the network only for updates.
 
 ## Build from source

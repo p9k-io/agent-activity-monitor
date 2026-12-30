@@ -8,7 +8,7 @@ You need macOS 26, Xcode 26 and XcodeGen (`brew install xcodegen`).
 scripts/check.sh
 ```
 
-runs every gate that CI runs: formatting, file length, the boundaries between the modules, tests with coverage floors, a release build of the package and a build of the app.
+runs the local checks: formatting, file length, module boundaries, tests with coverage floors, a release build of the package and a build of the app. CI also scans dependencies with OSV and runs tests serially with `AAM_TOOLS_MUST_ANSWER=1`.
 
 ## How we work
 
@@ -38,7 +38,7 @@ A debug build keeps its store and its settings apart from those of the installed
 
 ## Adding a Harness
 
-A Harness adapter finds the Sessions of one agent program and reports their identity and state. It reads only what that program already writes for itself, and it returns an unknown state when a file is missing or looks different from what it expects. Add fixtures for the shapes you support and for a broken one.
+A Harness adapter finds the Sessions of one agent program and reports their identity and state. It reads what that program already writes. Return unknown when you can't establish a state. An incremental read can retain the last known state. Add fixtures for the shapes you support and for a broken one.
 
 ## Commits and pull requests
 
