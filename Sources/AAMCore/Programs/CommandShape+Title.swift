@@ -45,22 +45,27 @@ extension CommandShape {
     return Start(family: called, arguments: all.dropFirst().map(String.init)[...], isTitle: true)
   }
 
-  /// For classification only. An installed entry point can name a different runner than
-  /// its package does. A local file with the same base name cannot tell us what it runs.
+  private static func isRunner(_ family: String) -> Bool {
+    CommandGrammar.runners[family] != nil || family == "bun"
+  }
+
   func packageRunnerTitle(_ start: Start) -> Start? {
-    func isRunner(_ family: String) -> Bool {
-      CommandGrammar.runners[family] != nil || family == "bun"
-    }
-    if start.isTitle, start.script == nil, isRunner(start.family) {
+    if start.isTitle, start.script == nil, Self.isRunner(start.family) {
       return Start(family: start.family, arguments: start.arguments)
     }
-    guard start.family == "node" || isRunner(start.family),
+    return absoluteRunnerTitle(for: start.family)
+  }
+
+  /// An installed entry point can name a different runner than its package does.
+  /// A local file with the same base name cannot tell us what it runs.
+  private func absoluteRunnerTitle(for interpreter: String) -> Start? {
+    guard interpreter == "node" || Self.isRunner(interpreter),
       let first = process.arguments.first, first.hasPrefix("/"), first.containsBytes(of: " "),
-      Self.isAlone(process)
+      first != process.executablePath, Self.isAlone(process)
     else { return nil }
     let words = first.split(separator: " ", omittingEmptySubsequences: false)
     guard let path = words.first.map(String.init), let script = file(path),
-      !script.keys.isEmpty, let family = script.runnerFamily, isRunner(family)
+      !script.keys.isEmpty, let family = script.runnerFamily, Self.isRunner(family)
     else { return nil }
     if !Self.isNodeWrapper(path) {
       // Native runners and extensionless aliases can also write their own titles.
@@ -68,7 +73,7 @@ extension CommandShape {
       let parts = path.split(separator: "/")
       guard !parts.contains(".."), !Self.endsLikeScript(path),
         CommandGrammar.family(of: path.lastComponent) == family,
-        start.family == family
+        interpreter == family
           || (parts.dropLast().last == "bin" && Self.isNodePrefix(parts.dropLast(2)))
       else { return nil }
     }
@@ -77,7 +82,7 @@ extension CommandShape {
 
   private func start(at path: String, _ arguments: ArraySlice<String>) -> Start? {
     let called = CommandGrammar.family(of: path.lastComponent)
-    let isTitle = Self.hasPathTitle(process)
+    let isTitle = hasPathTitle
     if CommandGrammar.of(called) != nil, !isTitle {
       return Start(family: called, arguments: arguments)
     }
@@ -136,20 +141,19 @@ extension CommandShape {
 
   /// Whether an interpreter has a title that begins with a path. Bundler writes there what it runs,
   /// `/opt/gems/bin/rspec spec/models`, all of it in one string.
-  static func hasPathTitle(_ process: ProcessRecord) -> Bool {
+  var hasPathTitle: Bool {
     guard let first = process.arguments.first, first.hasPrefix("/"), first.containsBytes(of: " "),
-      isAlone(process)
+      first != process.executablePath, Self.isAlone(process)
     else { return false }
     let family = CommandGrammar.family(of: process.name)
-    // A pattern at the end of a Node title can itself end in the interpreter's name.
-    if family == "node", let path = programPath(in: first, of: process),
-      CommandGrammar.family(of: path.lastComponent) == family
-    {
-      return true
-    }
-    // Otherwise it is only the path of the interpreter itself.
-    return CommandGrammar.of(family) != nil
-      && CommandGrammar.family(of: first.lastComponent) != family
+    guard CommandGrammar.of(family) != nil else { return false }
+    if CommandGrammar.family(of: first.lastComponent) != family { return true }
+    // A pattern can end in the interpreter's name. A known runner can establish that
+    // this is a Node title, but only the leading path can supply a name.
+    guard family == "node", let path = Self.programPath(inTitleOf: process) else { return false }
+    if CommandGrammar.family(of: path.lastComponent) == family { return true }
+    guard let runner = absoluteRunnerTitle(for: family) else { return false }
+    return reading(from: runner, forRules: true).interpreter == family
   }
 
   /// The path such a title begins with. Everything behind it are arguments, and those can hold

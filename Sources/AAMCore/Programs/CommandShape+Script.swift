@@ -111,7 +111,7 @@ extension CommandShape {
       // remaining words of the title to identify a class or a package.
       if script.runnerFamily == start.family, !script.keys.isEmpty,
         let grammar = CommandGrammar.of(start.family), grammar.readsArgumentFiles,
-        start.arguments.contains(where: Self.hasArgumentFileMarker), Self.hasPathTitle(process)
+        start.arguments.contains(where: Self.hasArgumentFileMarker), hasPathTitle
       {
         var search = Search(
           for: self, in: start.arguments, ofTitle: true, by: grammar, of: start.family)

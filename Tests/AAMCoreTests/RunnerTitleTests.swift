@@ -84,6 +84,76 @@ struct RunnerTitleTests {
     [.leftovers], [.idleDevServers], [.leftovers, .idleDevServers],
   ]
 
+  @Test(arguments: runners.map { "/opt/bin/" + $0 } + installed)
+  func `a filter ending in an interpreter name cannot rename the runner`(runner: String) {
+    for (node, watch) in [("node", "--watch "), ("nodejs", "")] {
+      let prefix = "\(runner) \(node) --test \(watch)--test-name-pattern "
+      let plain = Self.process(prefix + "plain", padded: node == "node")
+      let control = ProgramCatalog.standard.facts(about: plain)
+      for filter in ["/private/suite/node", "/opt/bin/nodejs"] {
+        let process = Self.process(prefix + filter, padded: node == "node")
+        let facts = ProgramCatalog.standard.facts(about: process)
+        #expect(facts.program.label == control.program.label)
+        #expect(facts.program.recordedName == control.program.recordedName)
+        #expect(facts.kind == (watch.isEmpty ? .other : .devServer))
+        #expect(facts.watchOnly == !watch.isEmpty)
+        if case .unresolved = facts.resolution {} else { Issue.record("Expected no script") }
+      }
+    }
+  }
+
+  @Test(arguments: [
+    "/opt/bin/npx tools/bin/node", "/opt/bin/npm exec/bin/nodejs",
+    "/opt/bin/npx node --watch folder/bin/node", "/opt/bin/node tools/bin/node",
+  ])
+  func `the interpreter path itself can contain runner names and spaces`(path: String) {
+    let process = ProcessRecord.make(200, path: path, arguments: [path])
+    let facts = ProgramCatalog.standard.facts(about: process)
+    let control = ProgramCatalog.standard.facts(about: ProcessRecord.make(200, path: path))
+    #expect(facts.program.label == control.program.label)
+    #expect(facts.program.recordedName == control.program.recordedName)
+    #expect(facts.kind == .other)
+  }
+
+  @Test(arguments: [
+    "/work/storefront/bin/npx", "/opt/bin/npm-cli.js exec", "/opt/bin/npx --unknown",
+    "/opt/bin/npx tools", "/opt/bin/npm run", "/opt/bin/npx  ",
+  ])
+  func `an ambiguous prefix cannot establish a runner from a filter`(prefix: String) {
+    let process = Self.process("\(prefix) node --watch --test /opt/bin/node", padded: true)
+    let facts = ProgramCatalog.standard.facts(about: process)
+    #expect(facts.program.label == "node")
+    #expect(facts.program.recordedName == "node")
+    #expect(facts.kind == .other)
+  }
+
+  @Test(arguments: [
+    SocketTable(), SocketTable(unixListeners: [200]),
+    SocketTable(listeners: [Listener(pid: 200, port: 4010, reach: .thisMac)]),
+  ])
+  func `a filter ending in node preserves the wait and listener protection`(sockets: SocketTable) {
+    for (runner, watch, rule) in [
+      ("/opt/bin/npm exec --", "--watch ", CleanupRule.idleDevServers),
+      ("/opt/bin/npx", "", .leftovers),
+    ] {
+      let title = "\(runner) node --test \(watch)--test-name-pattern /opt/bin/node"
+      var mac = WatchedMac(Self.process(title, padded: true))
+      mac.offer = .whatCanGo
+      mac.rules.enabled = [.leftovers, .idleDevServers]
+      mac.sockets = sockets
+      let judgement = mac.rest(minutes: 481)
+      if sockets.listeners.isEmpty && sockets.unixListeners.isEmpty {
+        #expect(judgement.ending == [200])
+        #expect(judgement.order?.findings.keys.first == rule)
+        #expect(mac.watched == (rule == .idleDevServers ? 480 : 30) * 60)
+      } else {
+        #expect(judgement.order == nil)
+        #expect(judgement.held.first?.rule == rule)
+        #expect(judgement.obstacles(to: 200) == [.mayBeDatabase])
+      }
+    }
+  }
+
   @Test(arguments: [
     "npx node /opt/bin/tsserver --watch", "/opt/bin/npx node /opt/bin/tsserver --watch",
     "/opt/bin/npm exec -- node --watch /opt/bin/tsserver",

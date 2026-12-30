@@ -38,7 +38,7 @@ struct CommandShape {
     let start = start()
     let title = start.flatMap { $0.isTitle ? $0 : nil }
     var head = title?.family ?? process.arguments.first.map(Self.program) ?? name.lowercased()
-    if Self.hasPathTitle(process) {
+    if hasPathTitle {
       // Its last word is an argument, and that says nothing about what it is.
       let path = Self.programPath(inTitleOf: process) ?? name
       texts.append(Self.tellingPart(of: path).lowercased())
