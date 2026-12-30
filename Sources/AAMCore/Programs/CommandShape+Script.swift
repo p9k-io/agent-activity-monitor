@@ -50,7 +50,7 @@ extension CommandShape {
       if runsInlineCode, options.last?.contains("=") == false {
         return arguments.dropFirst().contains(where: matches)
       }
-      guard script != nil || runsInlineCode else { return false }
+      guard (script != nil && script?.runnerFamily == nil) || runsInlineCode else { return false }
       return arguments.contains(where: matches)
     }
 
@@ -87,7 +87,11 @@ extension CommandShape {
     }
   }
 
-  var reading: Reading {
+  var reading: Reading { reading(forRules: false) }
+
+  /// A title has lost the boundaries of values containing spaces. Use Node's grammar to
+  /// delimit argument matches, but never promote that reading to a name or listener identity.
+  func reading(forRules: Bool) -> Reading {
     if let source = process.openCodeSource {
       return Reading(
         interpreter: "bun", script: Script(name: "opencode", keys: ["opencode"]),
@@ -96,7 +100,7 @@ extension CommandShape {
     var reading = Reading(arguments: process.arguments.dropFirst())
     guard let start = start() else { return reading }
     reading.arguments = start.arguments
-    if let script = start.script {
+    if let script = start.script, !(forRules && start.isTitle) {
       reading.interpreter = start.family
       reading.script = script
       // An absolute title may name only Java. Check the boundary without using the
@@ -119,8 +123,9 @@ extension CommandShape {
     for _ in 0..<4 {
       reading.interpreter = family
       guard let grammar = CommandGrammar.of(family) else { break }
+      let strictTitle = start.isTitle && !(forRules && family == "node")
       var search = Search(
-        for: self, in: reading.arguments, ofTitle: start.isTitle, by: grammar, of: family)
+        for: self, in: reading.arguments, ofTitle: strictTitle, by: grammar, of: family)
       let script = search.script()
       if search.nodeWatches { reading.nodeWatches = true }
       // The search can stop before Java reaches a file that supplies the main class.

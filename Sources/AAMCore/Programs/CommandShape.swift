@@ -32,7 +32,10 @@ struct CommandShape {
     texts = [name.lowercased()]
     trailing = process.arguments.dropFirst()
 
-    var head = process.arguments.first.map(Self.program) ?? name.lowercased()
+    // The last component of a whole title may belong to a pattern or an option value.
+    // Keep the words for argument matching; only the strict reading supplies program names.
+    let title = start().flatMap { $0.isTitle ? $0 : nil }
+    var head = title?.family ?? process.arguments.first.map(Self.program) ?? name.lowercased()
     if Self.hasPathTitle(process) {
       // Its last word is an argument, and that says nothing about what it is.
       let path = Self.programPath(inTitleOf: process) ?? name
@@ -71,10 +74,14 @@ struct CommandShape {
       guard search.script() != nil, search.runsCommand, search.arguments.startIndex == index + 1
       else { break }
     }
-    // npm writes what it was asked to run over its own command line.
-    if start()?.isTitle == true, let keys = reading.script?.keys {
-      texts += keys.map { $0.lowercased() }
-      programs.formUnion(keys.map(Self.program))
+    if let title {
+      let reading = reading
+      if title.script == nil, let keys = reading.script?.keys {
+        texts += keys.map { $0.lowercased() }
+        programs.formUnion(keys.map(Self.program))
+      }
+      // Include a leading watch switch in the quick check even after finding a script.
+      if reading.interpreter == "node" { trailing = title.arguments }
     }
   }
 
@@ -125,7 +132,7 @@ struct CommandShape {
     guard
       matchesArgument || (rule.checksNodeWatch && process.arguments.dropFirst().contains("--watch"))
     else { return false }
-    let reading = reading
+    let reading = reading(forRules: true)
     if rule.checksNodeWatch && reading.nodeWatches { return true }
     if reading.interpreter == "node" { return reading.nodeArgumentsMatch(matches) }
     // A switch after an argument file may belong to a program named inside the file.

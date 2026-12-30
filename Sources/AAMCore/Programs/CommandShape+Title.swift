@@ -57,7 +57,10 @@ extension CommandShape {
     if isTitle {
       let program = Self.programPath(inTitleOf: process)
       let words = program.map { Self.words(behind: $0, inTitleOf: process) }
-      return Start(family: family, script: program.flatMap(file), arguments: words ?? [])
+      let node =
+        family == "node" && program.map { CommandGrammar.family(of: $0.lastComponent) } == family
+      return Start(
+        family: family, script: program.flatMap(file), arguments: words ?? [], isTitle: node)
     }
     let isCertain = !path.containsBytes(of: " ")
     return Start(family: family, script: isCertain ? file(path) : nil, arguments: arguments)
@@ -108,6 +111,12 @@ extension CommandShape {
       isAlone(process)
     else { return false }
     let family = CommandGrammar.family(of: process.name)
+    // A pattern at the end of a Node title can itself end in the interpreter's name.
+    if family == "node", let path = programPath(in: first, of: process),
+      CommandGrammar.family(of: path.lastComponent) == family
+    {
+      return true
+    }
     // Otherwise it is only the path of the interpreter itself.
     return CommandGrammar.of(family) != nil
       && CommandGrammar.family(of: first.lastComponent) != family
