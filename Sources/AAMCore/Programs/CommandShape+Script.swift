@@ -42,6 +42,20 @@ extension CommandShape {
     var script: Script?
     var stoppedAtArgumentFile = false
     fileprivate var runsInlineCode = false
+    fileprivate var nodeWatches = false
+
+    /// Node can watch the script itself. Only arguments past the script can also ask it
+    /// to watch: an option value or a line of code may say the very same thing.
+    func watchesInNode(matching matches: (String) -> Bool) -> Bool? {
+      if nodeWatches { return true }
+      guard interpreter == "node" else { return nil }
+      if runsInlineCode, options.last?.contains("=") == false {
+        return arguments.dropFirst().contains(where: matches)
+      }
+      guard script != nil || runsInlineCode else { return false }
+      return arguments.contains(where: matches)
+    }
+
     var resolution: Resolution {
       guard interpreter != nil else { return .executable }
       if let script {
@@ -110,6 +124,7 @@ extension CommandShape {
       var search = Search(
         for: self, in: reading.arguments, ofTitle: start.isTitle, by: grammar, of: family)
       let script = search.script()
+      if search.nodeWatches { reading.nodeWatches = true }
       // The search can stop before Java reaches a file that supplies the main class.
       if search.stoppedAtArgumentFile
         || (script == nil && grammar.readsArgumentFiles

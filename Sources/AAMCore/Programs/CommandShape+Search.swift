@@ -10,6 +10,7 @@ extension CommandShape {
     private(set) var runsCommand = false
     private(set) var stoppedAtArgumentFile = false
     private(set) var runsInlineCode = false
+    private(set) var nodeWatches = false
 
     private let shape: CommandShape
     private let grammar: CommandGrammar
@@ -94,7 +95,9 @@ extension CommandShape {
         return .goOn
       }
       switch grammar.role(of: word) {
-      case .alone: return .goOn
+      case .alone:
+        if said.first == "node", word == "--watch" { nodeWatches = true }
+        return .goOn
       case .value:
         // No option is the value of another one. Something here is not as the grammar has it.
         guard let value = nextWord(), value == "-" || !value.hasPrefix("-") else {

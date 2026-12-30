@@ -118,8 +118,14 @@ struct CommandShape {
       || !rule.argumentsRequireProgram.isDisjoint(with: programs)
       || hosts(rule.argumentsRequireProgram)
     guard allowed else { return false }
-    let matchesArgument = trailing.contains { argument in
+    func matches(_ argument: String) -> Bool {
       rule.arguments.contains(argument) || rule.argumentPrefixes.contains(where: argument.hasPrefix)
+    }
+    let matchesArgument = trailing.contains(where: matches)
+    if rule.checksNodeWatch, matchesArgument || process.arguments.dropFirst().contains("--watch"),
+      let watches = reading.watchesInNode(matching: matches)
+    {
+      return watches
     }
     // A switch after an argument file may belong to a program named inside the file.
     guard matchesArgument, trailing.contains(where: Self.hasArgumentFileMarker) else {

@@ -56,6 +56,8 @@ public struct ProcessClassifier: Sendable {
     /// Whether everything in the list of programs that run virtual machines or look after them is one
     /// of this kind.
     var hasVirtualMachines = false
+    /// Also consider the interpreter's own watch switch.
+    var checksNodeWatch = false
 
     public init(_ kind: ProcessKind) {
       self.kind = kind
@@ -274,6 +276,7 @@ extension ProcessClassifier {
 
   /// Anything that was asked to wait for files to change.
   private static let watching = rule(.devServer) {
+    $0.checksNodeWatch = true
     $0.arguments = ["--watch", "-w", "watch", "--reload"]
     $0.argumentPrefixes = ["--watch="]
   }
