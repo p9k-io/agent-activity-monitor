@@ -15,11 +15,15 @@ extension CommandShape {
     /// names only a runner does not identify the program listening behind it.
     let runnerFamily: String?
 
-    init(name: String, keys: [String] = [], path: String? = nil) {
+    init(name: String, keys: [String] = [], path: String? = nil, base: String? = nil) {
       self.name = name
       self.keys = keys
       self.path = path
-      runnerFamily = keys.lazy.map(CommandGrammar.family).first { CommandGrammar.of($0) != nil }
+      // A file like npm-cli.js may be a runner even outside a known installation.
+      let candidates = keys.isEmpty ? base.map { [$0] } ?? [] : keys
+      runnerFamily = candidates.lazy.map(CommandGrammar.family).first {
+        CommandGrammar.of($0) != nil
+      }
     }
   }
 
@@ -83,6 +87,19 @@ extension CommandShape {
     if let script = start.script {
       reading.interpreter = start.family
       reading.script = script
+      // An absolute title may name only Java. Check the boundary without using the
+      // remaining words of the title to identify a class or a package.
+      if script.runnerFamily == start.family, !script.keys.isEmpty,
+        let grammar = CommandGrammar.of(start.family), grammar.readsArgumentFiles,
+        start.arguments.contains(where: Self.hasArgumentFileMarker), Self.hasPathTitle(process)
+      {
+        var search = Search(
+          for: self, in: start.arguments, ofTitle: true, by: grammar, of: start.family)
+        if search.script() == nil || search.stoppedAtArgumentFile {
+          reading.stoppedAtArgumentFile = true
+          reading.arguments = []
+        }
+      }
       return reading
     }
     var family = start.family
@@ -108,7 +125,7 @@ extension CommandShape {
         break
       }
       let next = script.runnerFamily
-      guard let next, search.runsCommand else {
+      guard let next, !script.keys.isEmpty, search.runsCommand else {
         // A file named `node` is neither another interpreter nor its catalogue entry.
         if next != nil { script.keys = [] }
         let isKnownByTask = !grammar.taskScripts.isDisjoint(with: script.keys)
@@ -227,9 +244,9 @@ extension CommandShape {
     let telling = folders.last { !Self.genericFolders.contains($0) && !Self.isVersion($0) }
     let owner = package?.name ?? telling.map(String.init)
     guard Self.genericNames.contains(base.lowercased()), let owner, Self.isName(owner) else {
-      return Script(name: file, keys: keys, path: path)
+      return Script(name: file, keys: keys, path: path, base: base)
     }
-    return Script(name: owner + "/" + file, keys: keys, path: path)
+    return Script(name: owner + "/" + file, keys: keys, path: path, base: base)
   }
 
   func path(to file: String) -> String? {

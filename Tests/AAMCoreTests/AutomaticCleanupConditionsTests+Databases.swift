@@ -171,6 +171,10 @@ extension AutomaticCleanupConditionsTests {
   static let hiddenPrograms = ambiguousCommands + runnerTitles.map { ($0.path, [$0.title]) }
 
   static let ambiguousCommands: [(path: String, arguments: [String])] = [
+    (WatchedMac.node, ["/opt/bin/npm-cli.js exec pouchdb-server"]),
+    (WatchedMac.node, ["node", "/opt/bin/npm-cli.js", "exec", "pouchdb-server"]),
+    (WatchedMac.node, ["node", "tools/npx-cli.cjs", "pouchdb-server"]),
+    ("/opt/jdk/bin/java", ["/opt/jdk/bin/java @args --watch"]),
     (WatchedMac.node, ["/work/storefront/tools/nodejs --future-option job"]),
     (WatchedMac.node, ["node (npm 10)", "", ""]),
     (WatchedMac.node, ["npm exec node /work/storefront/bin/yarnpkg exec job"]),
@@ -384,6 +388,8 @@ extension AutomaticCleanupConditionsTests {
   /// Whatever was written or built in the Project is a dev server of it, and what it has in memory
   /// is gone each time somebody starts it anew.
   static let ownServers: [(path: String, arguments: [String])] = [
+    (WatchedMac.node, ["/opt/bin/orders.js exec pouchdb-server"]),
+    (WatchedMac.node, ["node", "tools/npm-cli-helper.js", "exec", "pouchdb-server"]),
     ("/opt/bin/node", ["node", "server.js"]),
     ("/opt/bin/node", ["node", "/work/storefront/bin/serve-orders"]),
     ("/opt/bin/node", ["node", "-e", "require('http').createServer().listen(4010)"]),

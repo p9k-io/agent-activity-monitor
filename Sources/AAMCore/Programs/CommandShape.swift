@@ -39,6 +39,13 @@ struct CommandShape {
       texts.append(Self.tellingPart(of: path).lowercased())
       head = Self.program(path)
       trailing = Self.words(behind: path, inTitleOf: process)
+      // Dropping the extension can turn a personal script into a runner.
+      if Self.interpreters.contains(head) || Self.runners.contains(head),
+        file(path)?.keys.isEmpty == true
+      {
+        programs.insert(head)
+        return
+      }
     }
     programs.insert(head)
     // An interpreter runs a script, and a package runner runs a program that may be one again.
