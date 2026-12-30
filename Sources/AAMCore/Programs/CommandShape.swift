@@ -16,6 +16,7 @@ struct CommandShape {
   private var texts: [String]
   /// The arguments after the last program.
   private var trailing: ArraySlice<String>
+  private(set) var nestedNode: Reading?
 
   private static let interpreters: Set<String> = [
     "node", "bun", "deno", "python", "python3", "ruby", "tsx", "ts-node", "sh", "bash", "zsh",
@@ -34,7 +35,8 @@ struct CommandShape {
 
     // The last component of a whole title may belong to a pattern or an option value.
     // Keep the words for argument matching; only the strict reading supplies program names.
-    let title = start().flatMap { $0.isTitle ? $0 : nil }
+    let start = start()
+    let title = start.flatMap { $0.isTitle ? $0 : nil }
     var head = title?.family ?? process.arguments.first.map(Self.program) ?? name.lowercased()
     if Self.hasPathTitle(process) {
       // Its last word is an argument, and that says nothing about what it is.
@@ -82,6 +84,15 @@ struct CommandShape {
       }
       // Include a leading watch switch in the quick check even after finding a script.
       if reading.interpreter == "node" { trailing = title.arguments }
+    }
+    // Keep the program matches above. Only argument rules need the runner's command
+    // boundary, and only when its grammar actually leads to Node.
+    if let start, let runner = packageRunnerTitle(start) {
+      let inner = reading(from: runner, forRules: true)
+      if inner.interpreter == "node" {
+        nestedNode = inner
+        trailing = runner.arguments
+      }
     }
   }
 

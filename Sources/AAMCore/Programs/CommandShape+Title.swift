@@ -45,6 +45,36 @@ extension CommandShape {
     return Start(family: called, arguments: all.dropFirst().map(String.init)[...], isTitle: true)
   }
 
+  /// For classification only. An installed entry point can name a different runner than
+  /// its package does. A local file with the same base name cannot tell us what it runs.
+  func packageRunnerTitle(_ start: Start) -> Start? {
+    func isRunner(_ family: String) -> Bool {
+      CommandGrammar.runners[family] != nil || family == "bun"
+    }
+    if start.isTitle, start.script == nil, isRunner(start.family) {
+      return Start(family: start.family, arguments: start.arguments)
+    }
+    guard start.family == "node" || isRunner(start.family),
+      let first = process.arguments.first, first.hasPrefix("/"), first.containsBytes(of: " "),
+      Self.isAlone(process)
+    else { return nil }
+    let words = first.split(separator: " ", omittingEmptySubsequences: false)
+    guard let path = words.first.map(String.init), let script = file(path),
+      !script.keys.isEmpty, let family = script.runnerFamily, isRunner(family)
+    else { return nil }
+    if !Self.isNodeWrapper(path) {
+      // Native runners and extensionless aliases can also write their own titles.
+      // Behind Node, a local bin directory alone is no evidence of an installation.
+      let parts = path.split(separator: "/")
+      guard !parts.contains(".."), !Self.endsLikeScript(path),
+        CommandGrammar.family(of: path.lastComponent) == family,
+        start.family == family
+          || (parts.dropLast().last == "bin" && Self.isNodePrefix(parts.dropLast(2)))
+      else { return nil }
+    }
+    return Start(family: family, arguments: words.dropFirst().map(String.init)[...])
+  }
+
   private func start(at path: String, _ arguments: ArraySlice<String>) -> Start? {
     let called = CommandGrammar.family(of: path.lastComponent)
     let isTitle = Self.hasPathTitle(process)

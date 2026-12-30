@@ -92,14 +92,18 @@ extension CommandShape {
   /// A title has lost the boundaries of values containing spaces. Use Node's grammar to
   /// delimit argument matches, but never promote that reading to a name or listener identity.
   func reading(forRules: Bool) -> Reading {
+    if forRules, let nestedNode { return nestedNode }
     if let source = process.openCodeSource {
       return Reading(
         interpreter: "bun", script: Script(name: "opencode", keys: ["opencode"]),
         arguments: source.dropFirst())
     }
-    var reading = Reading(arguments: process.arguments.dropFirst())
-    guard let start = start() else { return reading }
-    reading.arguments = start.arguments
+    guard let start = start() else { return Reading(arguments: process.arguments.dropFirst()) }
+    return reading(from: start, forRules: forRules)
+  }
+
+  func reading(from start: Start, forRules: Bool) -> Reading {
+    var reading = Reading(arguments: start.arguments)
     if let script = start.script, !(forRules && start.isTitle) {
       reading.interpreter = start.family
       reading.script = script
@@ -193,7 +197,7 @@ extension CommandShape {
     }
   }
 
-  private static func isNodePrefix(_ prefix: ArraySlice<Substring>) -> Bool {
+  static func isNodePrefix(_ prefix: ArraySlice<Substring>) -> Bool {
     if prefix == ["usr"] || prefix == ["usr", "local"] || prefix == ["opt"]
       || prefix == ["opt", "homebrew"] || prefix == ["opt", "local"]
     {
