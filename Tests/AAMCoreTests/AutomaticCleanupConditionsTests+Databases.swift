@@ -155,7 +155,27 @@ extension AutomaticCleanupConditionsTests {
     SocketTable(unixListeners: [200]),
   ]
 
-  static let hiddenPrograms: [(path: String, arguments: [String])] = [
+  static let runnerTitles: [(path: String, title: String, name: String)] = [
+    (WatchedMac.node, "/opt/bin/npm exec --package pouchdb-server pouchdb-server", "npm"),
+    (
+      WatchedMac.node, "/opt/bin/node --future-option /work/storefront/node_modules/.bin/emulate",
+      "node"
+    ),
+    (
+      "/opt/jdk/bin/java", "/opt/jdk/bin/java -cp -lib org.elasticsearch.launcher.CliToolLauncher",
+      "Java"
+    ),
+    (WatchedMac.node, "/opt/bin/npm exec pouchdb-server", "npm"),
+  ]
+
+  static let hiddenPrograms = ambiguousCommands + runnerTitles.map { ($0.path, [$0.title]) }
+
+  static let ambiguousCommands: [(path: String, arguments: [String])] = [
+    (WatchedMac.node, ["/work/storefront/tools/nodejs --future-option job"]),
+    (WatchedMac.node, ["node (npm 10)", "", ""]),
+    (WatchedMac.node, ["npm exec node /work/storefront/bin/yarnpkg exec job"]),
+    (WatchedMac.node, ["node", "/work/storefront/bin/npx", "job"]),
+    ("/opt/bin/python3", ["/work/storefront/shims/python3.14t -m job"]),
     ("/opt/jdk/bin/java", ["java", "@args"]),
     ("/opt/jdk/bin/java", ["java", "-cp", "@args", "HiddenValue.js", "--watch"]),
     ("/opt/jdk/bin/java", ["java", "-jar", "@\u{301}args", "HiddenValue.js", "--watch"]),
@@ -198,6 +218,30 @@ extension AutomaticCleanupConditionsTests {
     launcher.offer = .whatCanGo
     #expect(package.rest(minutes: 481).obstacles(to: 200) == [.mayBeDatabase])
     #expect(launcher.rest(minutes: 481).obstacles(to: 200) == [.kind(.database)])
+  }
+
+  @Test(arguments: runnerTitles)
+  func `the runner title gives no later word to display or record`(
+    path: String, title: String, name: String
+  ) {
+    let program = ProgramCatalog.standard.program(of: Self.left(path, [title]))
+    #expect(program.label == name)
+    #expect(program.recordedName == name)
+  }
+
+  @Test(arguments: listening)
+  func `a known title and code passed through a runner identify the listener`(sockets: SocketTable)
+  {
+    for words in [
+      ["/opt/bin/vite --port 4010"], ["node (vitest 3)"],
+      ["node", "/opt/bin/npx", "node", "-e", "serve()"],
+    ] {
+      var mac = WatchedMac(Self.left(WatchedMac.node, words))
+      mac.offer = .whatCanGo
+      mac.sockets = sockets
+      #expect(mac.rest(minutes: 481).ending == [200])
+      #expect(mac.watched == 480 * 60)
+    }
   }
 
   @Test(arguments: hiddenPrograms, listening)

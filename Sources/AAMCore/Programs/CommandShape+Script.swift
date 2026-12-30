@@ -8,9 +8,19 @@ extension CommandShape {
     let name: String
     /// What the catalogue may know it by, the most telling first. Empty for a file a person
     /// wrote, so that their own `vite.mjs` is not taken for vite.
-    var keys: [String] = []
+    var keys: [String]
     /// Where it is written down. Nil when the command line does not say.
     var path: String?
+    /// Keep this even when a namesake loses its catalogue keys. A title or wrapper that
+    /// names only a runner does not identify the program listening behind it.
+    let runnerFamily: String?
+
+    init(name: String, keys: [String] = [], path: String? = nil) {
+      self.name = name
+      self.keys = keys
+      self.path = path
+      runnerFamily = keys.lazy.map(CommandGrammar.family).first { CommandGrammar.of($0) != nil }
+    }
   }
 
   /// What the command establishes, without keeping any of its words.
@@ -30,7 +40,10 @@ extension CommandShape {
     fileprivate var runsInlineCode = false
     var resolution: Resolution {
       guard interpreter != nil else { return .executable }
-      if let script { return .script(hasKeys: !script.keys.isEmpty) }
+      if let script {
+        guard script.runnerFamily == nil else { return .unresolved }
+        return .script(hasKeys: !script.keys.isEmpty)
+      }
       return runsInlineCode ? .inlineCode : .unresolved
     }
     /// The arguments of the program itself.
@@ -94,7 +107,7 @@ extension CommandShape {
         reading.runsInlineCode = search.runsInlineCode
         break
       }
-      let next = script.keys.lazy.map(CommandGrammar.family).first { CommandGrammar.of($0) != nil }
+      let next = script.runnerFamily
       guard let next, search.runsCommand else {
         // A file named `node` is neither another interpreter nor its catalogue entry.
         if next != nil { script.keys = [] }
