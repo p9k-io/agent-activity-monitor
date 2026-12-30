@@ -204,7 +204,7 @@ Up to 40 programs per minute get their own names in History. Each must reach at 
 
 The app wrote 167 to 190 MB in a simulated day of ordinary use. We still need to check the 200 MB daily budget on a Mac under normal load.
 
-When the Mac is overloaded or short of memory, the app updates the current minute of Mac and program history after each reading. Session history follows its usual schedule. If the rates we measured [during two half-hour runs under overload](docs/adr/0004-always-running-sampler-with-lineage.md) with no window open held for a day, the app would write 464 to 467 MB.
+When the Mac is overloaded or short of memory, the app updates the current minute of Mac and program history after each reading. Session history follows its usual schedule. If the write rates we measured [during three half-hour runs under overload](docs/adr/0004-always-running-sampler-with-lineage.md) with no window open held for a full day, the app would write about 464.4 to 470.1 MB.
 
 Command lines, what was said in a conversation, and the values of environment variables are never stored, except those that name a Session.
 
