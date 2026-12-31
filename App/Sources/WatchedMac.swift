@@ -21,6 +21,7 @@ struct WatchedMac {
   let notifier: any Notifying
   let history: HistoryModel
   let startup: StartupSource
+  let services: @Sendable (Sample) async -> ServiceInventory
   /// Where it is kept what a person has chosen.
   let defaults: UserDefaults
   let loginItem: LoginItem
@@ -73,7 +74,8 @@ extension WatchedMac {
       history: HistoryModel(
         source: store,
         mac: MachineSize(cores: process.processorCount, memory: process.physicalMemory)),
-      startup: .system(store), defaults: .app, loginItem: .system, elsewhere: .system,
+      startup: .system(store), services: ServiceSource.read,
+      defaults: .app, loginItem: .system, elsewhere: .system,
       home: NSHomeDirectory(), now: { Date() },
       thermalState: { process.thermalState },
       canSee: { $0.occlusionState.contains(.visible) }, show: bringToFront,

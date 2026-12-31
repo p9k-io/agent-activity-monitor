@@ -46,10 +46,15 @@ public final class LaunchdItems: LaunchItemSource {
     self.inventoryJobs = inventoryJobs ?? systemJobs
   }
 
-  /// For Startup only. Ask off the main thread, independently of the sampler.
-  public func inventory(registrationsOnly: Bool = false) -> LaunchInventory {
+  /// Ask off the main thread, independently of the sampler. Services reuses the property lists
+  /// already read by the sampler so opening it never follows paths from a property list.
+  public func inventory(registrationsOnly: Bool = false, cached: LaunchState? = nil)
+    -> LaunchInventory
+  {
     let readAt = Date.now
-    return inventory(readAt: readAt, listing: tool.output(), registrationsOnly: registrationsOnly) {
+    return inventory(
+      readAt: readAt, listing: tool.output(), registrationsOnly: registrationsOnly, cached: cached
+    ) {
       let table = KernelProcessTable.read()
       guard !table.isEmpty else { return nil }
       return table.compactMap { $0.isZombie ? nil : $0.key }
@@ -57,13 +62,20 @@ public final class LaunchdItems: LaunchItemSource {
   }
 
   func inventory(
-    readAt: Date, listing: String?, processes: [ProcessRecord.Key]?, registrationsOnly: Bool = false
+    readAt: Date, listing: String?, processes: [ProcessRecord.Key]?,
+    registrationsOnly: Bool = false,
+    cached: LaunchState? = nil
   ) -> LaunchInventory {
-    inventory(readAt: readAt, listing: listing, registrationsOnly: registrationsOnly) { processes }
+    inventory(
+      readAt: readAt, listing: listing, registrationsOnly: registrationsOnly, cached: cached
+    ) {
+      processes
+    }
   }
 
   private func inventory(
-    readAt: Date, listing: String?, registrationsOnly: Bool, keys: () -> [ProcessRecord.Key]?
+    readAt: Date, listing: String?, registrationsOnly: Bool, cached: LaunchState? = nil,
+    keys: () -> [ProcessRecord.Key]?
   ) -> LaunchInventory {
     let person = listing.flatMap(LaunchctlOutput.parse).map {
       LaunchState.Domain(labelByPID: $0.labelByPID, lastExit: $0.lastExit)
@@ -72,9 +84,12 @@ public final class LaunchdItems: LaunchItemSource {
     // Read after both listings so a PID reused since either cannot supply a start.
     let processes = keys()
     if registrationsOnly {
+      let files = cached.map { state in
+        Array(state.person.items.values) + (state.system.map { Array($0.items.values) } ?? [])
+      }
       return LaunchInventory(
-        readAt: readAt, person: person, system: system, files: nil, keys: processes,
-        incompleteFiles: false)
+        readAt: readAt, person: person, system: system, files: files, keys: processes,
+        incompleteFiles: cached != nil)
     }
     var incomplete = false
     var items: [LaunchItem] = []

@@ -21,6 +21,32 @@
           mac: DemoHistory.mac
         ) { DemoHistory.now },
         startup: .demo(history, recorded: scene.isRecorded, available: scene.storeProblem == nil),
+        services: { [recorded = scene.isRecorded, available = scene.storeProblem == nil] sample in
+          let worker = "/Applications/Example.app/Contents/MacOS/Example"
+          let database = "/opt/homebrew/opt/example-db/bin/example-db"
+          let external = "/Volumes/ExampleDisk/bin/backup"
+          let items: [LaunchItem] =
+            recorded
+            ? [
+              LaunchItem(
+                label: "sh.brew.example-db", file: "/example/Library/LaunchAgents/db.plist",
+                program: database, restart: .unlessCleanExit, triggers: [.load]),
+              LaunchItem(
+                label: "example.archive", file: "/example/Library/LaunchAgents/archive.plist",
+                program: worker, everySeconds: 3600),
+              LaunchItem(
+                label: "example.backup", file: "/Library/LaunchDaemons/backup.plist",
+                program: external, triggers: [.mountedDisk], isSystemWide: true),
+            ] : []
+          let launch = LaunchInventory(
+            readAt: sample.takenAt,
+            person: .init(
+              lastExit: recorded ? ["sh.brew.example-db": 0, "example.archive": 1] : [:]),
+            system: available ? .init() : nil, files: items, processes: [])
+          return ServiceInventory(
+            launch: launch, induced: recorded ? sample.facts.inducedLoad : [],
+            targets: [worker: .missing, database: .present, external: .unknown])
+        },
         defaults: defaults(for: scene), loginItem: loginItem(), elsewhere: elsewhere,
         home: DemoData.home, now: { parts.mac.now }, thermalState: { scene.heat },
         // Whoever takes pictures of it may do so behind a locked screen.

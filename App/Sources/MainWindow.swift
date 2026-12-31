@@ -25,6 +25,7 @@ struct MainWindow: View {
         case .overview: OverviewView()
         case .processes: ProcessesView()
         case .ports: PortsView()
+        case .services: ServicesView()
         case .projects: ProjectsView()
         case .cleanup: CleanupView()
         case .requests: RequestsView()
@@ -75,7 +76,7 @@ private struct SectionRow: View {
     switch section {
     case .cleanup: model.canGo.count
     case .requests: model.pendingRequests.count
-    case .overview, .processes, .ports, .projects, .history, .startup: 0
+    case .overview, .processes, .ports, .projects, .history, .startup, .services: 0
     }
   }
 }

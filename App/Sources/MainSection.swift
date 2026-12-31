@@ -5,6 +5,7 @@ enum MainSection: String, CaseIterable, Identifiable {
   case overview = "Overview"
   case processes = "Processes"
   case ports = "Ports"
+  case services = "Services"
   case projects = "Projects"
   case cleanup = "Cleanup"
   case requests = "Requests"
@@ -31,6 +32,7 @@ enum MainSection: String, CaseIterable, Identifiable {
     case .overview: "gauge.with.dots.needle.50percent"
     case .processes: "list.bullet.indent"
     case .ports: "powerplug"
+    case .services: "server.rack"
     case .projects: "folder"
     case .cleanup: "leaf"
     case .requests: "tray"
@@ -43,7 +45,7 @@ enum MainSection: String, CaseIterable, Identifiable {
   /// sections, so every one of them needs what tells that.
   var detail: SampleDetail {
     switch self {
-    case .overview, .projects, .requests, .history, .startup: [.profiles, .sockets]
+    case .overview, .projects, .requests, .history, .startup, .services: [.profiles, .sockets]
     case .ports: [.profiles, .sockets, .foreignPorts]
     case .processes, .cleanup: [.profiles, .sockets, .launchItems, .signatures]
     }
