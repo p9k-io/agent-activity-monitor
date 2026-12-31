@@ -31,11 +31,13 @@ struct SettingsView: View {
         .accessibilityIdentifier("settings.startup")
         Toggle("Tell me when this Mac is overloaded", isOn: $model.settings.overloadAlertEnabled)
           .accessibilityIdentifier("settings.overload")
+        Toggle("Tell me when memory keeps growing", isOn: $model.settings.growthAlertEnabled)
+          .accessibilityIdentifier("settings.growth")
         Toggle("Tell me when something keeps using CPU", isOn: $model.settings.alertsEnabled)
           .accessibilityIdentifier("settings.alerts")
         if model.canNotify == false,
           model.settings.alertsEnabled || model.settings.overloadAlertEnabled
-            || model.settings.startupAlertEnabled
+            || model.settings.startupAlertEnabled || model.settings.growthAlertEnabled
         {
           NotificationsAreOff()
         }

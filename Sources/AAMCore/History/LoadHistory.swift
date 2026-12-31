@@ -55,6 +55,8 @@ public struct LoadHistory: Sendable, Equatable {
   public let overloads: [OverloadedTime]
   /// When the Mac was started.
   public let starts: [Date]
+  /// The first minute back after each hole, before the chart combines minutes into steps.
+  public let resumptions: [Date]
 
   /// - Parameters:
   ///   - minutes: What is recorded about the period, the earliest first.
@@ -67,6 +69,9 @@ public struct LoadHistory: Sendable, Equatable {
       60
       * (Self.stepLengths.first { period.duration / 60 / $0 <= Double(mostSteps) }
         ?? Self.stepLengths[Self.stepLengths.count - 1])
+    resumptions = zip(minutes, minutes.dropFirst()).compactMap { previous, current in
+      current.start.timeIntervalSince(previous.start) > 60 ? current.start : nil
+    }
     course = Self.course(of: minutes, stepLength: length)
     whole = minutes.first.flatMap { first in
       minutes.last.map { last in

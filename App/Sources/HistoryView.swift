@@ -87,6 +87,7 @@ private struct HistoryContent: View {
         switch history.list {
         case .programs: ProgramTable(report: reading.programs, order: $history.order)
         case .projects: ProjectList(report: reading.projects)
+        case .incidents: IncidentView(history: history, reading: reading)
         }
       }
       .frame(maxWidth: .infinity, minHeight: 140, maxHeight: .infinity)

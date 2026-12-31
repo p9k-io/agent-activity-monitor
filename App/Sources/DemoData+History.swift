@@ -22,6 +22,18 @@
     static let mac = MachineSize(cores: 12, memory: 24 << 30)
 
     private let scene: DemoScene
+    var growthExamples: [GrowingGroup] {
+      guard scene.isRecorded else { return [] }
+      var tracker = GrowthTracker()
+      for i in 0...15 {
+        let group = LoadGroup(
+          id: "example", title: "Example editor", kind: .application, project: nil, cpuPercent: 2,
+          memoryBytes: UInt64(450 + 30 * i) << 20,
+          processes: [.init(pid: 42, startedAt: Self.now - 1800)])
+        tracker.observe([group], at: Self.now - Double((15 - i) * 60))
+      }
+      return tracker.growing
+    }
     private let made = Mutex<DemoMonth?>(nil)
 
     /// - Parameter scene: What it goes over into.

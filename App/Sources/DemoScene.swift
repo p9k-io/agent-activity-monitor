@@ -208,6 +208,11 @@
   extension DemoScene {
     /// Writes down what the app knows when the demo begins, as it would have done itself.
     nonisolated func write(to store: Store) throws {
+      if isRecorded {
+        for offset in [600.0, 620] {
+          try store.markStall(at: DemoHistory.now - offset, now: DemoHistory.now)
+        }
+      }
       let start = DemoHistory.now - leadIn
       var memory = Memory.empty
       for ended in past.ended {

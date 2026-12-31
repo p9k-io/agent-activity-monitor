@@ -177,13 +177,6 @@ final class AppModel {
     openWindow()
   }
 
-  /// Shows what a notification was about.
-  func show(_ destination: NotificationDestination) {
-    section = destination.section.flatMap { MainSection(named: $0) } ?? .overview
-    wantedEntry = destination.entry
-    openWindow()
-  }
-
   // MARK: Notifications
 
   /// Finds out whether macOS shows what the app has to say. Nobody is asked for it.
@@ -332,6 +325,7 @@ final class AppModel {
       requests = found
     }
     show(sample, to: watchers)
+    await observeIncidents(sample)
     if firstLook { Task { [at = sample.takenAt] in await summarizeLogin(firstLook: at) } }
     await followCleanups(in: sample)
     await alert(about: sample)

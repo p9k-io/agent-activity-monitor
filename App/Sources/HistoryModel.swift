@@ -13,6 +13,7 @@ final class HistoryModel {
   enum List: String, CaseIterable, Identifiable {
     case programs = "Programs"
     case projects = "Projects"
+    case incidents = "Events & memory"
 
     var id: Self { self }
   }
@@ -30,6 +31,8 @@ final class HistoryModel {
   /// Whether anybody can see the window. The model of the app finds that out for everything in it.
   var isVisible = true
   var list = List.programs
+  let incidents = IncidentModel()
+  let examples: [GrowingGroup]
   var order = [ProgramOrder(by: .cpuTime)]
 
   /// Nil when the store cannot be opened.
@@ -46,6 +49,11 @@ final class HistoryModel {
     self.source = source
     self.mac = mac
     self.now = now
+    #if DEBUG
+      examples = (source as? DemoHistory)?.growthExamples ?? []
+    #else
+      examples = []
+    #endif
   }
 
   var period: HistoryPeriod {
@@ -134,4 +142,13 @@ final class HistoryModel {
   func choose(_ direction: HistoryChoice.Direction) { state.choose(direction) }
 
   func chooseNothing() { state.chooseNothing() }
+
+  func incident(before event: HistoryEvent) async -> IncidentReading? {
+    guard let source else { return nil }
+    return await Task.detached {
+      try? IncidentReading(
+        before: event.last, in: source,
+        afterRestart: event.kind == .restart || event.kind == .launch)
+    }.value
+  }
 }
