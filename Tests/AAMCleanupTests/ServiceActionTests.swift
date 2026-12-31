@@ -9,6 +9,15 @@ struct ServiceActionTests {
   let home = "/Users/example"
   let now = Date(timeIntervalSince1970: 1000)
 
+  @Test func verifiedOutcomeNamesTheNewProcess() {
+    let key = BackgroundControlTests.replacement
+    #expect(BackgroundOutcome.started(key).message.contains("PID 42"))
+    #expect(BackgroundOutcome.restarted(key).message.contains("PID 42"))
+    #expect(BackgroundOutcome.stopped.message.contains("registered"))
+    #expect(BackgroundOutcome.failed(.unverified).message.contains("Couldn't confirm"))
+    #expect(BackgroundOutcome.refused(.keepUnknown).message.contains("No action taken"))
+  }
+
   @Test func uniqueFileAcrossFolders() {
     let label = "example.meter"
     let path = home + "/Library/LaunchAgents/\(label).plist"
@@ -71,22 +80,8 @@ struct ServiceActionTests {
       executablePath: path, arguments: [path, "5"], workingDirectory: "/", cpuTime: .zero,
       residentBytes: 1,
       isZombie: false, hasTerminal: false, markers: [:])
-    let snapshot = Snapshot(takenAt: now, processes: [process])
-    let inventory = Attributor(home: home).inventory(of: snapshot, sessions: [])
-    let reading = Reading(snapshot: snapshot, sessions: [], inventory: inventory)
-    let item = LaunchItem(
-      label: label, file: "\(home)/Library/LaunchAgents/\(label).plist", program: path)
-    let launch = LaunchState(
-      readAt: now, person: .init(labelByPID: [42: label], items: [label: item]))
     for shared in [false, true] {
-      let facts = MachineFacts(sockets: .init(unreadable: shared ? [42] : []), launch: launch)
-      let profiles = ProcessProfiler(
-        reading: reading, usage: Usage([:]), memory: .empty, findings: [],
-        facts: facts, planner: .init(ownUser: 501, protected: []), now: now
-      ).profiles()
-      var sample = Sample(
-        observation: reading, usage: Usage([:]), memory: .empty, groups: [], culprits: [],
-        findings: [], facts: facts, profiles: profiles, machine: nil, recent: [], overload: nil)
+      var sample = sample(process: process, shared: shared, at: now)
       #expect(!MeterJob.permits(sample, key: process.key, label: label, now: now))
       #expect(!MeterJob.permits(sample, key: nil, label: label, now: now))
       sample.hasReadKept = true
@@ -94,6 +89,26 @@ struct ServiceActionTests {
       #expect(MeterJob.permits(sample, key: nil, label: label, now: now))
       #expect(!MeterJob.permits(sample, key: process.key, label: label, now: now + 7))
     }
+  }
+
+  func sample(process: ProcessRecord, shared: Bool, at now: Date) -> Sample {
+    let label = "example.meter"
+    let path = "/usr/bin/vm_stat"
+    let snapshot = Snapshot(takenAt: now, processes: [process])
+    let inventory = Attributor(home: home).inventory(of: snapshot, sessions: [])
+    let reading = Reading(snapshot: snapshot, sessions: [], inventory: inventory)
+    let item = LaunchItem(
+      label: label, file: "\(home)/Library/LaunchAgents/\(label).plist", program: path)
+    let launch = LaunchState(
+      readAt: now, person: .init(labelByPID: [42: label], items: [label: item]))
+    let facts = MachineFacts(sockets: .init(unreadable: shared ? [42] : []), launch: launch)
+    let profiles = ProcessProfiler(
+      reading: reading, usage: Usage([:]), memory: .empty, findings: [],
+      facts: facts, planner: .init(ownUser: 501, protected: []), now: now
+    ).profiles()
+    return Sample(
+      observation: reading, usage: Usage([:]), memory: .empty, groups: [], culprits: [],
+      findings: [], facts: facts, profiles: profiles, machine: nil, recent: [], overload: nil)
   }
 
   #if DEBUG
@@ -128,6 +143,13 @@ struct ServiceActionTests {
       #expect(try await row("example.partial").state == .notRunning)
       let changed = try await demo.propose(.stop, for: row("example.changed")).get()
       #expect(await demo.confirm(changed) == .refused(.changed))
+      let current = try await row("example.memory")
+      let end = try await demo.propose(.stop, for: current).get()
+      #expect(await demo.confirm(end) == .stopped)
+      guard case .failure(.changed) = await demo.propose(.restart, for: current) else {
+        Issue.record("A stale row must not allow another restart")
+        return
+      }
     }
   #endif
 }

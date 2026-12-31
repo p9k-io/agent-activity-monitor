@@ -81,12 +81,21 @@ public actor BackgroundControl: BackgroundActing {
 
   /// Supply model.newest, with profiles and sockets. Never construct this in a demo.
   public init(newest: @escaping @Sendable () async -> Sample?) {
+    self.init(newest: newest, system: { MeterJob.live })
+  }
+
+  init(
+    newest: @escaping @Sendable () async -> Sample?, system: @escaping @Sendable () -> MeterSystem
+  ) {
     self.init(
-      restricted: { MeterJob.restricted },
+      restricted: { system().restricted() },
       read: { row, checking in
         let sample = checking ? await newest() : nil
-        return MeterJob.read(row, checking: checking, sample: sample)
-      }, send: MeterJob.send, retries: 4)
+        return MeterJob.read(row, checking: checking, sample: sample, using: system())
+      },
+      send: { action, label, reading in
+        MeterJob.send(action, label: label, reading: reading, using: system())
+      }, retries: 4)
   }
 
   init(

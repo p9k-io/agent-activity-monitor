@@ -6,6 +6,119 @@ import Testing
 @testable import AAMCleanup
 
 struct BackgroundControlTests {
+  @Test func restartVerifiesEachStepAndReadsKeepOnlyBeforeActions() async throws {
+    let actions = Mutex<[BackgroundAction]>([])
+    let looks = Mutex(0)
+    let control = BackgroundControl(
+      newest: {
+        looks.withLock { $0 += 1 }
+        let fake = FakeMeterSystem()
+        var sample = ServiceActionTests().sample(
+          process: fake.process, shared: false, at: fake.system.now())
+        sample.hasReadKept = true
+        return sample
+      },
+      system: {
+        let fake = FakeMeterSystem()
+        let latest = actions.withLock { $0.last }
+        if latest == .stop {
+          fake.listing = "PID\tStatus\tLabel\n-\t0\texample.meter\n"
+          fake.job["PID"] = nil
+          fake.table = [FakeMeterSystem.entry(.init(pid: 9, startedAt: .distantPast))]
+        } else if latest == .start {
+          fake.key = Self.replacement
+          fake.table = [FakeMeterSystem.entry(Self.replacement)]
+        }
+        fake.record = { action in actions.withLock { $0.append(action) } }
+        return fake.system
+      })
+    let proposal = try await control.propose(.restart, for: Self.row()).get()
+    #expect(await control.confirm(proposal) == .restarted(Self.replacement))
+    #expect(actions.withLock { $0 } == [.stop, .start])
+    #expect(looks.withLock { $0 } == 3)
+  }
+  @Test func keepMustStillBeReadableDuringConfirmation() async throws {
+    let (entered, notify) = AsyncStream<Void>.makeStream()
+    let (release, resume) = AsyncStream<Void>.makeStream()
+    let count = Mutex(0)
+    let control = BackgroundControl(
+      newest: {
+        let first = count.withLock { n in
+          n += 1
+          return n == 1
+        }
+        if first {
+          let fake = FakeMeterSystem()
+          var sample = ServiceActionTests().sample(
+            process: fake.process, shared: false, at: fake.system.now())
+          sample.hasReadKept = true
+          return sample
+        }
+        notify.finish()
+        for await _ in release {}
+        return nil
+      }, system: { FakeMeterSystem().system })
+    let proposal = try await control.propose(.stop, for: Self.row()).get()
+    let confirmation = Task {
+      defer { notify.finish() }
+      return await control.confirm(proposal)
+    }
+    for await _ in entered {}
+    let concurrent = await control.propose(.restart, for: Self.row())
+    resume.finish()
+    #expect(await confirmation.value == .refused(.keepUnknown))
+    #expect(await control.confirm(proposal) == .refused(.expired))
+    guard case .failure(.busy) = concurrent else {
+      Issue.record("A pending confirmation must block a second review")
+      return
+    }
+  }
+
+  @Test func cancellingDuringTheLastReadPreventsSending() async throws {
+    let fake = Fixture([running, running])
+    let control = BackgroundControl(
+      restricted: { false },
+      read: { _, _ in
+        let step = fake.steps.withLock { $0.removeFirst() }
+        if fake.steps.withLock({ $0.isEmpty }) { withUnsafeCurrentTask { $0?.cancel() } }
+        return step
+      },
+      send: { _, _, _ in
+        Issue.record("Cancelled")
+        return false
+      }, retries: 0)
+    let proposal = try await control.propose(.stop, for: Self.row()).get()
+    let confirmation = Task { await control.confirm(proposal) }
+    #expect(await confirmation.value == .refused(.expired))
+  }
+
+  @Test func incompleteRowsCannotReachTheReader() async {
+    let fake = Fixture([running])
+    let control = fake.control()
+    for program in [Self.vm, Self.io] {
+      let item = LaunchItem(
+        label: Self.label, file: Self.file, program: program,
+        restart: program == Self.io ? .always : .never)
+      let inventory = LaunchInventory(
+        readAt: .distantFuture, person: .init(labelByPID: [42: Self.label]),
+        system: nil, files: [item], keys: nil, incompleteFiles: false)
+      let result = await control.propose(.stop, for: inventory.rows[0])
+      switch result {
+      case .failure(.unsupported) where program == Self.io: break
+      case .failure(.unverified) where program == Self.vm: break
+      default: Issue.record("A restart policy or missing start time must prevent review")
+      }
+    }
+    #expect(fake.steps.withLock { $0.count } == 1)
+  }
+  @Test func noActionWithoutKeep() {
+    let result = MeterJob.read(
+      Self.row(), checking: true, sample: nil, using: FakeMeterSystem().system)
+    guard case .failure(.keepUnknown) = result else {
+      Issue.record("Missing Keep evidence must block the action")
+      return
+    }
+  }
   @Test func onlyPersonalTargets() {
     #expect(MeterStart.target("example.meter", user: 501) == "gui/501/example.meter")
     #expect(MeterStart.target("example.meter", user: 0) == nil)
@@ -172,7 +285,7 @@ struct BackgroundControlTests {
       self.steps = Mutex(steps)
       self.accepted = accepted
     }
-    func control(restricted: Bool = false) -> BackgroundControl {
+    func control(restricted: Bool = false, retries: Int = 0) -> BackgroundControl {
       BackgroundControl(
         restricted: { restricted },
         read: { _, _ in
@@ -181,12 +294,39 @@ struct BackgroundControlTests {
         send: { action, _, _ in
           self.calls.withLock { $0.append(action) }
           return self.accepted
-        }, retries: 0)
+        }, retries: retries)
     }
   }
   let running = Result<MeterReading, BackgroundRefusal>.success(reading(key))
   let waiting = Result<MeterReading, BackgroundRefusal>.success(reading(nil))
   let started = Result<MeterReading, BackgroundRefusal>.success(reading(replacement))
+
+  @Test func delayedExitRetriesOnlyTheReadback() async throws {
+    let fake = Fixture([running, running, .failure(.stillRunning), running, waiting])
+    let control = fake.control(retries: 2)
+    #expect(!control.isDemo && !control.isRestricted)
+    let proposal = try await control.propose(.stop, for: Self.row()).get()
+    #expect(proposal.program == Self.vm && proposal.interval == 5)
+    #expect(await control.confirm(proposal) == .stopped)
+    #expect(fake.calls.withLock { $0 } == [.stop])
+    #expect(fake.steps.withLock { $0.isEmpty })
+  }
+
+  @Test func wrongActionInvalidatesPendingReviewWithoutReadingAgain() async throws {
+    let fake = Fixture([running, .failure(.keepUnknown)])
+    let control = fake.control()
+    let proposal = try await control.propose(.stop, for: Self.row()).get()
+    guard case .failure(.changed) = await control.propose(.start, for: Self.row()) else {
+      Issue.record("Already running")
+      return
+    }
+    #expect(await control.confirm(proposal) == .refused(.expired))
+    guard case .failure(.keepUnknown) = await control.propose(.stop, for: Self.row()) else {
+      Issue.record("The next review must report a failed Keep read")
+      return
+    }
+    #expect(fake.calls.withLock { $0.isEmpty })
+  }
 
   @Test func staleDisplayDoesNotOfferConfirmation() async {
     for row in [

@@ -3,6 +3,14 @@ import AAMPlatform
 import Darwin
 import Foundation
 
+protocol MeterFiles {
+  func names(_ path: String) -> [String]?
+  func metadata(_ path: String) -> stat?
+  func read(_ path: String) -> (info: stat, data: Data)?
+}
+
+extension ServiceFiles: MeterFiles {}
+
 /// Never put this transient property list in a proposal.
 struct MeterFile {
   let fields: [String: Any]
@@ -12,7 +20,7 @@ struct MeterFile {
   let changed: timespec
   private let owner: UInt32
 
-  init?(_ path: String, user: UInt32, files: ServiceFiles) {
+  init?(_ path: String, user: UInt32, files: any MeterFiles) {
     guard let (info, fields) = Self.read(path, files: files),
       info.st_uid == user, info.st_nlink == 1, info.st_mode & 0o022 == 0
     else { return nil }
@@ -24,7 +32,7 @@ struct MeterFile {
     changed = info.st_ctimespec
   }
 
-  func unchanged(_ path: String, files: ServiceFiles) -> Bool {
+  func unchanged(_ path: String, files: any MeterFiles) -> Bool {
     guard let info = files.metadata(path) else { return false }
     return info.st_uid == owner && info.st_ino == inode
       && info.st_dev == device && stamp == Self.stamp(info)
@@ -37,7 +45,7 @@ struct MeterFile {
       modifiedNanoseconds: info.st_mtimespec.tv_nsec)
   }
 
-  private static func read(_ path: String, files: ServiceFiles) -> (stat, [String: Any])? {
+  private static func read(_ path: String, files: any MeterFiles) -> (stat, [String: Any])? {
     guard let (info, data) = files.read(path),
       let fields = try? PropertyListSerialization.propertyList(from: data, format: nil)
         as? [String: Any]
@@ -46,7 +54,7 @@ struct MeterFile {
   }
 
   /// Don't rely on the display inventory's last-file-wins precedence.
-  static func unique(label: String, path: String, home: String, files: ServiceFiles) -> Bool {
+  static func unique(label: String, path: String, home: String, files: any MeterFiles) -> Bool {
     unique(
       label: label, path: path, home: home,
       names: files.names, fields: { read($0, files: files)?.1 })
