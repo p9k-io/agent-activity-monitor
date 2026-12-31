@@ -8,7 +8,8 @@ extension Store {
       guard let boot = timeline.boot?.time, let login = timeline.consoleLogin?.time else {
         return nil
       }
-      let inventory = LaunchdItems().inventory(registrationsOnly: true)
+      let inventory = LaunchdItems(tool: LaunchdItems.startupList).inventory(
+        registrationsOnly: true)
       let bundles = StartupEvidence.bundles(in: look, for: inventory)
       let history = URL(fileURLWithPath: "/Library/Receipts/InstallHistory.plist")
       let receipts =

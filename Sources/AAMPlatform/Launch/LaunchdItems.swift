@@ -5,8 +5,18 @@ import Synchronization
 /// Asks launchd what it runs, and reads from the property lists what that is and when it starts.
 public final class LaunchdItems: LaunchItemSource {
   /// All that launchd is ever asked. Nothing here changes what it runs.
-  public static let list = ToolRunner(
-    URL(fileURLWithPath: "/bin/launchctl"), arguments: ["list"])
+  public static let list = reader()
+  // ToolRunner rejects a second request while busy. Give each independent consumer a
+  // single runner so the first sampler look cannot hide registrations from Startup or Services.
+  static let startupList = reader()
+  public static let inventoryList = reader()
+  static let servicesList = reader()
+  package static let controlList = reader()
+
+  private static func reader() -> ToolRunner {
+    ToolRunner(
+      URL(fileURLWithPath: "/bin/launchctl"), arguments: ["list"])
+  }
 
   private let root: String
   private let home: String

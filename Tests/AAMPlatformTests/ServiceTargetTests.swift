@@ -5,6 +5,15 @@ import Testing
 @testable import AAMPlatform
 
 struct ServiceTargetTests {
+  @Test func `concurrent launch readers cannot suppress each other's listings`() {
+    let readers = [
+      LaunchdItems.list, LaunchdItems.startupList, LaunchdItems.inventoryList,
+      LaunchdItems.servicesList, LaunchdItems.controlList,
+    ]
+    #expect(Set(readers.map(ObjectIdentifier.init)).count == readers.count)
+    #expect(LaunchdItems.servicesList === LaunchdItems.servicesList)
+  }
+
   @Test func freshFilesAndIndependentRegistrations() throws {
     let disk = try TemporaryDirectory()
     let root = disk.url

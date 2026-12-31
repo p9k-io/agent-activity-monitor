@@ -44,7 +44,8 @@ enum MeterJob {
       MeterFile.unique(label: label, path: path, home: home, files: files)
     else { return .failure(.dependency) }
     let began = Date.now
-    guard let text = LaunchdItems.list.output(), let listing = MeterListing(text, label: label),
+    guard let text = LaunchdItems.controlList.output(),
+      let listing = MeterListing(text, label: label),
       let registration = MeterRegistration(
         label: label, file: file.fields, loaded: loaded(label), pid: listing.pid),
       file.unchanged(path, files: files), !restricted

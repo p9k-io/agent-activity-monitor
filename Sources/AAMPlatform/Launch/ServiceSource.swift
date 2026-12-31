@@ -5,7 +5,8 @@ import Foundation
 public enum ServiceSource {
   @concurrent public static func read(_ sample: Sample) async -> ServiceInventory {
     let mounts = ServiceTargets.mounts()
-    let launch = LaunchdItems().services(ServiceFiles(mounts: mounts))
+    let launch = LaunchdItems(tool: LaunchdItems.servicesList).services(
+      ServiceFiles(mounts: mounts))
     var targets: [String: ServiceInventory.Target] = [:]
     for row in launch.rows {
       guard let item = row.item, !item.isApple, let path = item.program, targets[path] == nil else {

@@ -24,7 +24,7 @@ nonisolated struct StartupSource: Sendable {
       },
       timeline: SystemStartup.timeline,
       report: { timeline, now in try store?.startupReport(for: timeline, at: now) },
-      inventory: { LaunchdItems().inventory() },
+      inventory: { LaunchdItems(tool: LaunchdItems.inventoryList).inventory() },
       claim: { try store?.claimStartupNotification(for: $0, enabled: true) ?? false })
   }
 
