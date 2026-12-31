@@ -56,8 +56,20 @@ public struct CulpritRanker: Sendable {
     in inventory: Inventory, usage: Usage, inducedLoad: [InducedLoad] = [],
     memory: Memory = .empty, catalog: ProgramCatalog = .standard
   ) -> [LoadGroup] {
+    totals(
+      in: inventory, usage: usage, inducedLoad: inducedLoad, memory: memory, catalog: catalog,
+      countingPrograms: false
+    ).groups
+  }
+
+  /// A look needs both totals. Count each process in both while its usage and name are at hand.
+  package func totals(
+    in inventory: Inventory, usage: Usage, inducedLoad: [InducedLoad] = [],
+    memory: Memory = .empty, catalog: ProgramCatalog = .standard, countingPrograms: Bool = true
+  ) -> (groups: [LoadGroup], programs: [ProgramShare]) {
     let names = ProcessNames(inducedLoad: inducedLoad, catalog: catalog)
-    let counter = Counter(usage: usage, memory: memory, names: names)
+    var counter = Counter(
+      usage: usage, memory: memory, names: names, countingPrograms: countingPrograms)
     var groups: [LoadGroup] = []
     for project in inventory.projects {
       for group in project.sessions {
@@ -76,7 +88,8 @@ public struct CulpritRanker: Sendable {
           id: "engine:\(root.pid):\(root.startedAt.timeIntervalSince1970)",
           title: group.engine.title, kind: .engine(group.engine.harness), project: nil))
     }
-    return groups + counter.groups(of: inventory.unattributed, in: nil)
+    groups += counter.groups(of: inventory.unattributed, in: nil)
+    return (groups, counter.shares.programs)
   }
 
   /// The Culprits, from the heaviest. The parameters are those of `groups`.
@@ -114,7 +127,13 @@ public struct CulpritRanker: Sendable {
       shares[program.name, default: Share(recordedName: program.recordedName)]
         .add(process, usage[process.key], as: program)
     }
-    return shares.map { name, share in
+    return shares.programs
+  }
+}
+
+extension Dictionary where Key == String, Value == Share {
+  fileprivate var programs: [ProgramShare] {
+    map { name, share in
       ProgramShare(
         program: Program(name: name, recordedName: share.recordedName), usage: share.usage,
         memoryBytes: share.memoryBytes)
@@ -142,6 +161,8 @@ private struct Counter {
   let usage: Usage
   let memory: Memory
   let names: ProcessNames
+  let countingPrograms: Bool
+  var shares: [String: Share] = [:]
 
   /// What some processes take together.
   struct Total {
@@ -164,7 +185,7 @@ private struct Counter {
     }
   }
 
-  func total(of processes: some Sequence<ProcessRecord>) -> Total {
+  mutating func total(of processes: some Sequence<ProcessRecord>) -> Total {
     var total = Total()
     for process in processes { add(process, to: &total) }
     return total
@@ -172,12 +193,15 @@ private struct Counter {
 
   /// Processes outside every Session: one group for each load the system runs for somebody, and
   /// one for each other program.
-  func groups(of processes: some Sequence<ProcessRecord>, in project: Project?) -> [LoadGroup] {
+  mutating func groups(of processes: some Sequence<ProcessRecord>, in project: Project?)
+    -> [LoadGroup]
+  {
     var loads: [String: (load: InducedLoad, total: Total)] = [:]
     var programs: [String: Total] = [:]
+    programs.reserveCapacity(processes.underestimatedCount)
     for process in processes {
       if let load = names.load(of: process) {
-        add(process, to: &loads[load.id, default: (load, Total())].total)
+        add(process, load.program, to: &loads[load.id, default: (load, Total())].total)
       } else {
         let facts = names.catalog.facts(about: process)
         add(process, facts, to: &programs[facts.program.name, default: Total()])
@@ -196,13 +220,22 @@ private struct Counter {
       }
   }
 
-  private func add(_ process: ProcessRecord, _ facts: ProgramFacts, to total: inout Total) {
-    add(process, to: &total)
+  private mutating func add(_ process: ProcessRecord, _ facts: ProgramFacts, to total: inout Total)
+  {
+    add(process, facts.program, to: &total)
     total.isApplication = total.isApplication || facts.application != nil
   }
 
-  private func add(_ process: ProcessRecord, to total: inout Total) {
-    total.usage.add(usage[process.key])
+  private mutating func add(
+    _ process: ProcessRecord, _ program: Program? = nil, to total: inout Total
+  ) {
+    let used = usage[process.key]
+    if countingPrograms {
+      let program = program ?? names.program(countedFor: process)
+      shares[program.name, default: Share(recordedName: program.recordedName)]
+        .add(process, used, as: program)
+    }
+    total.usage.add(used)
     total.memoryBytes += process.memoryBytes
     total.processes.append(process.key)
     guard let growth = memory.growth(of: process) else { return }

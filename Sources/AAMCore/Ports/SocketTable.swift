@@ -257,6 +257,11 @@ private struct Contacts: Sendable, Equatable {
     contacts.append(contact)
   }
 
+  private mutating func add(_ contact: Contact, for pid: Int32) {
+    places[pid, default: []].append(contacts.count)
+    contacts.append(contact)
+  }
+
   mutating func add(_ connections: [Connection], to listeners: [Listener]) {
     let ends = Ends(connections)
     let listenersByPort = Dictionary(grouping: listeners, by: \.port)
@@ -315,20 +320,25 @@ private struct Contacts: Sendable, Equatable {
   /// - Parameter countingUnknownServers: Whether a server that was not found may be anything else
   ///   than a part of macOS. Almost every program is connected to a few of those.
   mutating func add(_ links: [SocketLink], countingUnknownServers: Bool) {
-    let holders = Dictionary(grouping: links, by: \.socket)
+    var holders: [UInt64: [Int32]] = [:]
+    holders.reserveCapacity(links.count)
+    for link in links { holders[link.socket, default: []].append(link.pid) }
     for link in links {
-      let others = (holders[link.peer] ?? []).map(\.pid)
+      let others = holders[link.peer] ?? []
       guard !others.isEmpty || link.isAccepted || countingUnknownServers else { continue }
-      add(Contact(pids: others, offer: link.isAccepted ? .unixSocket : nil), for: [link.pid])
+      add(Contact(pids: others, offer: link.isAccepted ? .unixSocket : nil), for: link.pid)
     }
   }
 
   mutating func add(_ pipes: [PipeEnd]) {
-    let holders = Dictionary(grouping: pipes, by: \.pipe)
+    var holders: [UInt64: [Int32]] = [:]
+    holders.reserveCapacity(pipes.count)
+    contacts.reserveCapacity(pipes.count)
+    for end in pipes { holders[end.pipe, default: []].append(end.pid) }
     for end in pipes {
-      let others = (holders[end.peer] ?? []).map(\.pid)
+      let others = holders[end.peer] ?? []
       let offer: Offer? = end.isWriting ? nil : end.isInput ? .input : .pipe
-      add(Contact(pids: others, offer: offer), for: [end.pid])
+      add(Contact(pids: others, offer: offer), for: end.pid)
     }
   }
 }

@@ -27,9 +27,8 @@ struct SampleBuilder {
   private let places = ProjectPlaces()
   /// Who signed the programs that ran at the latest look that asked for it.
   private var signed: [String: CodeSignature] = [:]
-  /// The processes of that look, each with its program and what was known about it. Every look
-  /// asks about each of them.
-  private var signedFor: [ProcessRecord.Key: (program: String, signature: CodeSignature?)] = [:]
+  /// Every process at that look, with the path whose signature applies to it.
+  private var signedFor: [ProcessRecord.Key: String] = [:]
   /// The programs of that look whose files nobody had read by then.
   private(set) var unread: [String] = []
   /// What tells whether the processes a Cleanup rule watches are at rest, at the latest look.
@@ -82,29 +81,37 @@ struct SampleBuilder {
     to signatures: any SignatureSource, in snapshot: Snapshot
   ) -> [String: CodeSignature] {
     var started: Set<String> = []
-    for process in snapshot.processes
-    where signedFor[process.key]?.program != process.executablePath {
-      started.insert(process.executablePath)
+    var current: [ProcessRecord.Key: String] = [:]
+    current.reserveCapacity(snapshot.processes.count)
+    var seen: Set<String> = []
+    seen.reserveCapacity(snapshot.processes.count)
+    var programs: [String] = []
+    for process in snapshot.processes {
+      let path = process.executablePath
+      if signedFor[process.key] != path { started.insert(path) }
+      current[process.key] = path
+      if seen.insert(path).inserted { programs.append(path) }
     }
-    let programs = snapshot.programs
+    signedFor = current
     var known: [String: CodeSignature] = [:]
+    known.reserveCapacity(signed.count)
+    unread.removeAll(keepingCapacity: true)
     for path in programs {
-      known[path] = (started.contains(path) ? nil : signed[path]) ?? signatures.known(path)
+      if let signature = (started.contains(path) ? nil : signed[path]) ?? signatures.known(path) {
+        known[path] = signature
+      } else {
+        unread.append(path)
+      }
     }
     signed = known
-    unread = programs.filter { known[$0] == nil }
-    signedFor = Dictionary(
-      snapshot.processes.map { ($0.key, ($0.executablePath, known[$0.executablePath])) },
-      uniquingKeysWith: { $1 })
     return known
   }
 
   /// Who signed the program of a process, as far as the latest look that asked for it knew. Nil for
   /// one that has started since: another file may lie there by now.
   func signature(of process: ProcessRecord) -> CodeSignature? {
-    guard let known = signedFor[process.key], known.program == process.executablePath
-    else { return nil }
-    return known.signature
+    guard signedFor[process.key] == process.executablePath else { return nil }
+    return signed[process.executablePath]
   }
 
   /// The same of any other file, as far as it was read. Nil as well when it has changed since.
@@ -145,15 +152,14 @@ struct SampleBuilder {
     let usage = look.usage ?? Usage([:])
 
     let ranker = CulpritRanker()
-    let groups = ranker.groups(
+    let (groups, shares) = ranker.totals(
       in: reading.inventory, usage: usage, inducedLoad: facts.inducedLoad, memory: look.memory,
       catalog: catalog)
     remember(load, at: now)
     let awake = reading.snapshot.awake
     let elapsed = lastAwake.map { awake - $0 } ?? load?.awake ?? .zero
     lastAwake = awake
-    programs = ranker.programs(
-      in: reading.inventory, usage: usage, inducedLoad: facts.inducedLoad, catalog: catalog)
+    programs = shares
     overloads.update(load, programs: programs, elapsed: elapsed)
     let stale = StalenessRules(
       ownUser: ownUser, thresholds: look.thresholds, catalog: catalog

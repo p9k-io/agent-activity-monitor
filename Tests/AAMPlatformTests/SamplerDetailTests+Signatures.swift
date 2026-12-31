@@ -6,6 +6,31 @@ import Testing
 
 /// Who signed the programs that run.
 extension SamplerDetailTests {
+  @Test
+  func `a later instance invalidates the first instance's signature before either is reported`()
+    async
+  {
+    let path = "/opt/bin/shared"
+    let first = ProcessRecord.make(1_000, path: path)
+    let second = ProcessRecord.make(1_001, path: path, startedAfter: 5)
+    let signatures = DeclaredSignatures()
+    let sampler = sampler(
+      [(0, [first]), (3, [first]), (6, [first, second])], signatures: signatures)
+    _ = await sampler.tick(.signatures)
+    await sampler.settle()
+    _ = await sampler.tick(.signatures)
+    signatures.replace(path)
+    let sample = await sampler.tick(.signatures)
+    #expect(sample.facts.signatures[path] == nil)
+    func check(_ sampler: isolated Sampler) {
+      #expect(sampler.builder.signature(of: first) == nil)
+      #expect(sampler.builder.signature(of: second) == nil)
+    }
+    await check(sampler)
+    #expect(signatures.timesAsked == 3)
+    await sampler.settle()
+  }
+
   @Test func `files are read a few at a time, and each of them once`() async {
     let programs = (0..<50).map { number in
       ProcessRecord.make(1_000 + Int32(number), path: "/opt/bin/tool-\(number)")

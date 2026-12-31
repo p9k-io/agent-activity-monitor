@@ -87,6 +87,11 @@ struct OpenCodeOwners {
   ///
   /// - Parameter engines: The root of each engine.
   func conversations(of process: ProcessRecord, besides engines: [ProcessRecord]) -> Set<String> {
+    // Most processes carry no Marker. Only Lineage can place those.
+    if process.markers.isEmpty {
+      guard let id = remembered(for: process) else { return [] }
+      return [id]
+    }
     let own = process.ownMarkers(besides: engines)
     let carried = own.isEmpty ? process.markers : own
     let marked = [OpenCodeAdapter.sessionMarker, OpenCodeAdapter.claudeMarker]

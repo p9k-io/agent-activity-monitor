@@ -79,29 +79,36 @@ public final class SystemProcessSource: ProcessSource {
     // its parent could end in between, and would then be counted at both. The kernel lists the
     // newest first, so turning the list around leaves little to sort.
     let table = KernelProcessTable.read().reversed().sorted { $0.key.start < $1.key.start }
-    var buffer = [UInt8](repeating: 0, count: libproc.argumentBufferSize)
-
     let read = remembered.withLock { remembered -> [Read] in
+      var buffer: [UInt8] = []
       if let fresh { remembered.others = fresh }
       let known = remembered.origins
       remembered.origins = [:]
       remembered.origins.reserveCapacity(known.count)
-      return table.compactMap { entry -> Read? in
+      var result: [Read] = []
+      result.reserveCapacity(table.count)
+      for entry in table {
         guard entry.userID == me else {
           let other = entry.isZombie ? nil : remembered.others[entry.key]
-          return Read(entry: entry, origin: other?.origin, facts: other?.facts)
+          result.append(Read(entry: entry, origin: other?.origin, facts: other?.facts))
+          continue
         }
         // Without vitals it ended since the table was read, and is left out: what it used is
         // with its parent by now, or will be in a moment.
-        guard let vitals = libproc.vitals(of: entry.pid) else { return nil }
+        guard let vitals = libproc.vitals(of: entry.pid) else { continue }
         if entry.isZombie {
-          return Read(entry: entry, vitals: vitals)
+          result.append(Read(entry: entry, vitals: vitals))
+          continue
         }
         let before = known[entry.key].flatMap { $0.shortName == entry.shortName ? $0.origin : nil }
+        if before == nil && buffer.isEmpty {
+          buffer = [UInt8](repeating: 0, count: libproc.argumentBufferSize)
+        }
         let origin = before ?? libproc.origin(of: entry, buffer: &buffer)
         remembered.origins[entry.key] = (entry.shortName, origin)
-        return Read(entry: entry, vitals: vitals, origin: origin)
+        result.append(Read(entry: entry, vitals: vitals, origin: origin))
       }
+      return result
     }
     // Whoever wanted this look did so on the main thread, and that is done with it by now.
     let applications = RunningApplications.list(following: isFollowingApplications)

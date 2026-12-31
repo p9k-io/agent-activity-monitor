@@ -158,11 +158,12 @@ private struct SocketReading {
     case SOCKINFO_TCP:
       add(socket.soi_proto.pri_tcp, of: pid)
     case SOCKINFO_IN where socket.soi_protocol == IPPROTO_UDP:
-      let (local, remote) = socket.soi_proto.pri_in.sides
-      if remote.port != 0 {
+      let info = socket.soi_proto.pri_in
+      if UInt16(truncatingIfNeeded: info.insi_fport) != 0 {
+        let (local, remote) = info.sides
         datagramConnections.append(Connection(pid: pid, from: local, to: remote))
-      } else if local.port != 0 {
-        datagramPorts.append(DatagramPort(pid: pid, port: local.port))
+      } else if info.localPort != 0 {
+        datagramPorts.append(DatagramPort(pid: pid, port: info.localPort))
       }
     case SOCKINFO_UN:
       if Int32(socket.soi_options) & SO_ACCEPTCONN != 0 {
@@ -183,12 +184,13 @@ private struct SocketReading {
   }
 
   private mutating func add(_ tcp: tcp_sockinfo, of pid: Int32) {
-    let (local, remote) = tcp.tcpsi_ini.sides
     switch tcp.tcpsi_state {
     case TSI_S_LISTEN:
+      let local = tcp.tcpsi_ini.local
       listeners.append(
         Listener(pid: pid, port: local.port, reach: Reach(address: local.address)))
     case TSI_S_ESTABLISHED:
+      let (local, remote) = tcp.tcpsi_ini.sides
       connections.append(Connection(pid: pid, from: local, to: remote))
     default:
       break
@@ -203,8 +205,7 @@ private struct Side {
   let port: UInt16
 
   init<Union>(_ address: Union, isShort: Bool, port: Int32) {
-    let bytes = withUnsafeBytes(of: address) { Array($0) }
-    self.address = isShort ? Array(bytes.suffix(4)) : bytes
+    self.address = withUnsafeBytes(of: address) { isShort ? Array($0.suffix(4)) : Array($0) }
     self.port = UInt16(bigEndian: UInt16(truncatingIfNeeded: port))
   }
 }
@@ -220,13 +221,14 @@ extension Connection {
 }
 
 extension in_sockinfo {
+  // An IPv6 socket may hold an IPv4 address in its last four bytes.
+  private var isShort: Bool { Int32(insi_vflag) & INI_IPV4 != 0 }
+
+  fileprivate var localPort: UInt16 { UInt16(bigEndian: UInt16(truncatingIfNeeded: insi_lport)) }
+
+  fileprivate var local: Side { Side(insi_laddr, isShort: isShort, port: insi_lport) }
+
   fileprivate var sides: (local: Side, remote: Side) {
-    // A socket for the newer version of the protocol may hold an address of the older one, so
-    // its family does not tell. The four bytes of such an address come last.
-    let isShort = Int32(insi_vflag) & INI_IPV4 != 0
-    return (
-      Side(insi_laddr, isShort: isShort, port: insi_lport),
-      Side(insi_faddr, isShort: isShort, port: insi_fport)
-    )
+    (local, Side(insi_faddr, isShort: isShort, port: insi_fport))
   }
 }

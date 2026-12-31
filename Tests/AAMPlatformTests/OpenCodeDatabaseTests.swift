@@ -17,6 +17,47 @@ struct OpenCodeDatabaseTests {
 
   // MARK: Answers
 
+  @Test func `a new descendant changes activity immediately even when its parent is untouched`()
+    throws
+  {
+    try home.add("ses_top", busy: 10, idle: 20)
+    try home.add("ses_child", parent: "ses_top", busy: 30)
+    for _ in 0..<2 {
+      #expect(database.look { try $0.activity(of: "ses_top") }?.lastWorkedAt == after(30))
+    }
+    try home.add("ses_grandchild", parent: "ses_child", idle: 45)
+    #expect(database.look { try $0.activity(of: "ses_top") }?.lastWorkedAt == after(45))
+    try home.change("DELETE FROM session_v2 WHERE id = 'ses_grandchild'")
+    #expect(database.look { try $0.activity(of: "ses_top") }?.lastWorkedAt == after(30))
+  }
+
+  @Test func `an escaped question among large tool results still counts`() throws {
+    try home.add("ses_a")
+    try home.addMessage(of: "ses_a", tools: [("read", "completed"), ("question", "running")])
+    try home.change(
+      """
+      UPDATE session_part SET data = json_set(data, '$.output', hex(zeroblob(500000)))
+      WHERE ordinal = 0;
+      UPDATE session_part SET data = replace(data, 'question', 'qu\\u0065stion')
+      WHERE ordinal = 1;
+      """)
+    #expect(database.look { try $0.isAsking("ses_a") } == true)
+  }
+
+  @Test func `the next look sees changed runs and questions even with unchanged timestamps`() throws
+  {
+    try home.add("ses_a", busy: 10, claimed: 10)
+    try home.addMessage(of: "ses_a", tools: [("question", "running")])
+    for _ in 0..<2 {
+      #expect(database.look { try $0.runs() } == ["ses_a": after(10)])
+      #expect(database.look { try $0.isAsking("ses_a") } == true)
+    }
+    try home.change("UPDATE session_v2 SET time_suspended = NULL")
+    try home.addMessage(of: "ses_a", tools: [("question", "completed")])
+    #expect(database.look { try $0.runs() } == [:])
+    #expect(database.look { try $0.isAsking("ses_a") } == false)
+  }
+
   @Test func `conversations are found by their identifiers`() throws {
     try home.add(
       "ses_a", in: "/work/alpha", title: "Fix the login", busy: 10, idle: 30, written: 20)

@@ -72,6 +72,8 @@ final class OpenCodeDatabase: @unchecked Sendable {
   private var tops: [String: String] = [:]
   /// What the plugin for Claude Code had noted about each conversation the last look asked for.
   private var notes: [String: [Note]] = [:]
+  /// Valid only on the same read-only connection and the same SQLite snapshot.
+  private var previous: (version: Int64, answers: Look.Found)?
 
   init(url: URL) {
     self.url = url
@@ -83,13 +85,24 @@ final class OpenCodeDatabase: @unchecked Sendable {
     lock.withLock {
       do {
         let connection = try connect()
-        let look = Look(connection: connection, knownTops: tops, knownNotes: notes)
-        let answer = try connection.database.transaction(.reading) { try body(look) }
-        tops = look.found.tops
-        notes = look.found.notes
-        return answer
+        return try connection.database.transaction(.reading) {
+          // Read the version inside the transaction. A change anywhere, including in an agent
+          // below a conversation, invalidates the answers even if no timestamp has changed.
+          let version = try connection.database.rows("PRAGMA main.data_version") {
+            $0.integer(0)
+          }.first
+          let look = Look(
+            connection: connection, knownTops: tops, knownNotes: notes,
+            unchanged: version == previous?.version ? previous?.answers : nil)
+          let answer = try body(look)
+          tops = look.found.tops
+          notes = look.found.notes
+          previous = version.map { ($0, look.found) }
+          return answer
+        }
       } catch {
         connection = nil
+        previous = nil
         tops = [:]
         return nil
       }
@@ -101,6 +114,9 @@ final class OpenCodeDatabase: @unchecked Sendable {
     if let connection, connection.file == file { return connection }
     guard let file else { throw StoreError(description: "\(url.path): there is no such file") }
     let database = try Database(url: url, access: .readOnly, patience: Self.patience)
+    previous = nil
+    // The default page cache can evict the start of a large family before the look ends.
+    try database.execute("PRAGMA cache_size = -8192")
     func has(_ columns: [String], in table: String) throws -> Bool {
       let there = try database.rows("SELECT name FROM pragma_table_info(?)", .text(table)) {
         $0.text(0)
@@ -127,15 +143,17 @@ extension OpenCodeDatabase {
       /// Both are for the next look as well.
       var tops: [String: String] = [:]
       var notes: [String: [Note]] = [:]
-      /// For this one alone, in which nothing changes.
+      /// Reused only while SQLite reports the same snapshot.
       var activities: [String: Activity] = [:]
       var questions: [String: Bool] = [:]
+      /// For this look alone.
       var last: [String: String?] = [:]
     }
 
     fileprivate let connection: Connection
     fileprivate let knownTops: [String: String]
     fileprivate let knownNotes: [String: [Note]]
+    fileprivate let unchanged: Found?
     fileprivate let found = Found()
 
     private var database: Database { connection.database }
@@ -212,19 +230,33 @@ extension OpenCodeDatabase {
     /// so it is found out once for each conversation.
     func activity(of id: String) throws -> Activity {
       if let known = found.activities[id] { return known }
-      func ask(_ question: String) throws -> (activity: Activity, goesDeeper: Bool)? {
+      if let known = unchanged?.activities[id] {
+        found.activities[id] = known
+        return known
+      }
+      func ask(_ question: String) throws -> (activity: Activity, invalidTime: Bool)? {
         try database.rows(question, .text(id)) { row in
           let times = (0..<3).map { Date(milliseconds: row.double($0)) }
           let sign = row.integer(3)
           let activity = Activity(
             lastBegunAt: times[0], lastWorkedAt: times[..<2].compactMap(\.self).max(),
             lastWrittenAt: sign == 2 ? nil : times[2])
-          return (activity: activity, goesDeeper: sign > 0)
+          return (activity: activity, invalidTime: sign == 2)
         }.first
       }
-      // Few agents have any of their own, and to go down step by step takes twice as long.
-      var answer = try ask(Self.activityWithAgents)
-      if answer?.goesDeeper == true { answer = try ask(Self.activityWithAllBelow) }
+      // Stop checking depth at the first grandchild. Aggregating the whole first level only
+      // to discard it is expensive for a conversation with hundreds of agents.
+      let nested =
+        try database.rows(
+          """
+          SELECT 1 FROM session_v2 agent WHERE parent_id = ?1
+            AND EXISTS (SELECT 1 FROM session_v2 WHERE parent_id = agent.id)
+          LIMIT 1
+          """, .text(id)
+        ) { _ in true }.first == true
+      var answer = try ask(nested ? Self.activityWithAllBelow : Self.activityWithAgents)
+      // On malformed data the top may be missing. Follow the family from the top as before.
+      if !nested, answer?.invalidTime == true { answer = try ask(Self.activityWithAllBelow) }
       let activity =
         answer?.activity ?? Activity(lastBegunAt: nil, lastWorkedAt: nil, lastWrittenAt: nil)
       found.activities[id] = activity
@@ -233,18 +265,16 @@ extension OpenCodeDatabase {
 
     private static let earliest = Int64(Date.earliestMilliseconds)
 
-    /// The last column is 1 when an agent has some of its own, and 2 when something was written too
-    /// early to be real, or at no time at all. The latest time does not show that. One that is too
+    /// The last column is 2 when something was written too early to be real, or at no time at
+    /// all. The latest time does not show that. One that is too
     /// late, or no number, is the latest itself. To ask for the earliest as well takes longer.
     private static let activityWithAgents = """
       SELECT max(busy), max(idle), max(written),
-        max(CASE WHEN written > \(earliest) THEN has_agents ELSE 2 END) FROM (
-        SELECT time_busy AS busy, time_idle AS idle, time_updated AS written, 0 AS has_agents
+        max(CASE WHEN written > \(earliest) THEN 0 ELSE 2 END) FROM (
+        SELECT time_busy AS busy, time_idle AS idle, time_updated AS written
         FROM session_v2 WHERE id = ?1
         UNION ALL
-        SELECT time_busy, time_idle, time_updated,
-          EXISTS (SELECT 1 FROM session_v2 WHERE parent_id = agent.id)
-        FROM session_v2 agent WHERE parent_id = ?1)
+        SELECT time_busy, time_idle, time_updated FROM session_v2 WHERE parent_id = ?1)
       """
 
     /// Each agent has one conversation above it, so none is found twice, and SQLite need not look
@@ -280,6 +310,10 @@ extension OpenCodeDatabase {
     /// message can hold all that its tools have read, so it is gone through once.
     func isAsking(_ id: String) throws -> Bool {
       if let known = found.questions[id] { return known }
+      if let known = unchanged?.questions[id] {
+        found.questions[id] = known
+        return known
+      }
       let isAsking =
         try database.rows(
           """

@@ -12,6 +12,17 @@ struct ProgramShareTests {
 
   var shares: [String: ProgramShare] { shares(scene) }
 
+  @Test func `counting Programs alongside Groups preserves every share and Group member`() {
+    let ranker = CulpritRanker()
+    let totals = ranker.totals(
+      in: scene.inventory, usage: scene.usage, inducedLoad: scene.inducedLoad)
+    let groups = ranker.groups(
+      in: scene.inventory, usage: scene.usage, inducedLoad: scene.inducedLoad)
+    #expect(totals.groups.sorted { $0.id < $1.id } == groups.sorted { $0.id < $1.id })
+    #expect(
+      Dictionary(uniqueKeysWithValues: totals.programs.map { ($0.program.name, $0) }) == shares)
+  }
+
   @Test func `a program is counted together in all Projects and inside Sessions`() throws {
     var scene = scene
     scene.others = [

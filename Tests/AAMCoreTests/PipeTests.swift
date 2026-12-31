@@ -13,6 +13,20 @@ struct PipeTests {
 
   // MARK: Who holds the other end
 
+  @Test func `shared socket and pipe handles are resolved independently at every look`() {
+    let pipe = PipeEnd(pid: reader, pipe: 1, peer: 2, isWriting: false, isInput: true)
+    let socket = SocketLink(pid: reader, socket: 1, peer: 2, isAccepted: true)
+    for holders: [Int32] in [[writer, other], [other], []] {
+      let table = SocketTable(
+        links: [socket, SocketLink(pid: writer, socket: 2, peer: 1, isAccepted: false)],
+        pipes: [pipe] + holders.map { PipeEnd(pid: $0, pipe: 2, peer: 1, isWriting: true) })
+      #expect(table.clients(of: [reader]) == Peers(pids: [writer]))
+      #expect(
+        table.inputWriters(to: [reader])
+          == Peers(pids: Set(holders), unknown: holders.isEmpty ? 1 : 0))
+    }
+  }
+
   @Test func `whoever holds the other end of a pipe is a peer, in either direction`() {
     let table = SocketTable.piping([(writer, reader)])
 
