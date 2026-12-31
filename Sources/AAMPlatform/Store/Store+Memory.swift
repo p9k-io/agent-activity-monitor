@@ -161,8 +161,12 @@ extension Store {
     for key in changes.lineage.removed {
       try delete(key, from: "lineage", in: database)
     }
-    for (key, activity) in changes.activity.written {
-      try write(activity, key, to: database)
+    // On the first save, put processes with similar CPU totals on the same pages. Those
+    // that keep working then change fewer pages together. Later saves update rows in place.
+    let first = known?.activity.isEmpty ?? true
+    let rows = changes.activity.written
+    for (key, activity) in first ? rows.sorted(by: { $0.entry.cpu < $1.entry.cpu }) : rows {
+      try write(activity, key, to: database, placingLegacyRows: first)
     }
     for key in changes.activity.removed {
       try delete(key, from: "activity", in: database)
@@ -210,14 +214,22 @@ extension Store {
   }
 
   private func write(
-    _ activity: Memory.Activity, _ key: ProcessRecord.Key, to database: Database
+    _ activity: Memory.Activity, _ key: ProcessRecord.Key, to database: Database,
+    placingLegacyRows: Bool = false
   ) throws {
+    // Rows from version 1 have no totals yet. Give them the same placement as a new row.
+    // Even assigning rowid to itself rewrites the index, so omit it on subsequent saves.
+    let placement =
+      placingLegacyRows
+      ? "rowid = CASE WHEN activity.cpu_seconds IS NULL THEN excluded.rowid ELSE activity.rowid END,"
+      : ""
     try database.run(
       """
       INSERT INTO activity (pid, started_at, last_busy_at, is_exact, busy_since, quiet,
         cpu_seconds, disk_bytes, settled_memory, settled_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT (pid, started_at) DO UPDATE SET
+        \(placement)
         last_busy_at = excluded.last_busy_at, is_exact = excluded.is_exact,
         busy_since = excluded.busy_since, quiet = excluded.quiet,
         cpu_seconds = excluded.cpu_seconds, disk_bytes = excluded.disk_bytes,
