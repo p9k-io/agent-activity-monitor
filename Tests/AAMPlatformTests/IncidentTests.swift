@@ -59,7 +59,7 @@ struct IncidentTests {
       func look(_ t: Int, _ processes: [ProcessRecord], fresh: Bool = false) {
         history.observe(
           at: start + Double(t), awake: .seconds(t), boot: start, machine: nil,
-          groups: [group(600 + t, members: [1, 2])], overloaded: false,
+          groups: [group(600 + t, members: [1, 2])], overloadBeganAt: nil,
           memory: GrowthMeasurements(
             tree: ProcessTree(processes), ownUser: 1, hasReadOtherUsers: fresh))
       }
@@ -121,7 +121,7 @@ struct IncidentTests {
     for i in 0...200 {
       history.observe(
         at: start + Double(i * 121), awake: .seconds(i * 121), boot: start, machine: nil,
-        groups: [], overloaded: false)
+        groups: [], overloadBeganAt: nil)
     }
     #expect(history.events.count == 128)
   }
@@ -134,7 +134,7 @@ struct IncidentTests {
         history.observe(
           at: start + Double(t), awake: .seconds(t - (i == 15 && mode == 1 ? 10 : 0)),
           boot: start + (i == 15 && mode == 2 ? 600 : 0), machine: nil,
-          groups: [group(500 + i * 40)], overloaded: false)
+          groups: [group(500 + i * 40)], overloadBeganAt: nil)
       }
       #expect(history.growing.isEmpty)
     }
@@ -175,7 +175,7 @@ struct IncidentTests {
       for i in 0..<100 {
         history.observe(
           at: start + Double(i * 10), awake: .seconds(i * 10), boot: start, machine: nil,
-          groups: groups, overloaded: false, memory: memory)
+          groups: groups, overloadBeganAt: nil, memory: memory)
       }
     }
     print("100 incident observations, 1020 synthetic groups: \(elapsed)")
@@ -234,12 +234,26 @@ struct IncidentTests {
     }
   }
 
+  @Test func overloadUsesTheOnsetEvenWhenItTakesAMinuteToDetect() {
+    var history = IncidentHistory()
+    let onset = start + 0.125
+    for t in [61, 63] {
+      history.observe(
+        at: start + Double(t), awake: .seconds(t), boot: start, machine: nil,
+        groups: [], overloadBeganAt: onset)
+    }
+    let events = history.events.filter { $0.kind == .overload }
+    #expect(events.count == 1)
+    #expect(events.first?.at == onset)
+    #expect(events.first?.count == 1)
+  }
+
   @Test func interruptionsAndBounds() {
     var history = IncidentHistory()
     func look(_ t: Int, _ awake: Int, boot: Int = 0) {
       history.observe(
         at: start + Double(t), awake: .seconds(awake), boot: start + Double(boot), machine: nil,
-        groups: [group(500 + t)], overloaded: false)
+        groups: [group(500 + t)], overloadBeganAt: nil)
     }
     for i in 0...14 { look(i * 60, i * 60) }
     look(900, 845)
@@ -253,7 +267,7 @@ struct IncidentTests {
     for i in 1...400 {
       history.observe(
         at: start + 1022 + Double(i) / 10, awake: .seconds(1 + Double(i) / 10), boot: start + 1021,
-        machine: nil, groups: [], overloaded: true)
+        machine: nil, groups: [], overloadBeganAt: start + 1022)
     }
     #expect(history.recent.count <= 64)
     #expect(history.events.filter { $0.kind == .overload }.count == 1)

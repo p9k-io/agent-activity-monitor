@@ -18,7 +18,7 @@ final class IncidentModel {
     let snapshot = sample.observation.snapshot
     history.observe(
       at: sample.takenAt, awake: snapshot.awake, boot: sample.machine?.startedAt,
-      machine: sample.machine, groups: sample.groups, overloaded: sample.overload != nil,
+      machine: sample.machine, groups: sample.groups, overloadBeganAt: sample.overload?.beganAt,
       memory: GrowthMeasurements(
         tree: sample.observation.tree,
         ownUser: snapshot.hasReadOtherUsers ? 0 : Self.ownUser,

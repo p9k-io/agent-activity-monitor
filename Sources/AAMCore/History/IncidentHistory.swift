@@ -106,7 +106,7 @@ public struct IncidentLook: Sendable, Identifiable {
 public struct IncidentHistory: Sendable {
   private var previous: (at: Date, awake: Duration)?
   private var lastBoot: Date?
-  private var overload = false
+  private var lastOverloadStart: Date?
   private var missing = false
   private var tracker = GrowthTracker()
   public var growing: [GrowingGroup] { tracker.growing }
@@ -117,7 +117,7 @@ public struct IncidentHistory: Sendable {
 
   public mutating func observe(
     at now: Date, awake: Duration, boot: Date?, machine: MachineLoad?, groups: [LoadGroup],
-    overloaded: Bool, memory: GrowthMeasurements? = nil
+    overloadBeganAt: Date?, memory: GrowthMeasurements? = nil
   ) {
     var interruption: HistoryEvent.Kind?
     if let previous {
@@ -136,7 +136,6 @@ public struct IncidentHistory: Sendable {
         interruption != .gap || elapsed > 120 || active < 0 || active > elapsed + 1
       {
         tracker = GrowthTracker()
-        overload = false
       }
       if elapsed < 0 || interruption == .restart { recent.removeAll() }
     } else {
@@ -147,8 +146,10 @@ public struct IncidentHistory: Sendable {
     if let interruption { add(interruption, at: now) }
     if machine == nil && !missing && interruption == nil { add(.gap, at: now) }
     missing = machine == nil
-    if overloaded && !overload { add(.overload, at: now) }
-    overload = overloaded
+    if let onset = overloadBeganAt, onset <= now, onset != lastOverloadStart {
+      add(.overload, at: onset)
+      lastOverloadStart = onset
+    }
     tracker.observe(groups, at: now, memory: memory)
     recent.removeAll { $0.id < now - 60 }
     if let last = recent.last, now.timeIntervalSince(last.id) < 1 { return }
