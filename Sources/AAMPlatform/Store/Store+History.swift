@@ -178,6 +178,7 @@ extension Store {
         try database.run(
           "DELETE FROM program_load WHERE span IN (60, 3600) AND start < ?", .date(cutoff))
         try database.run("DELETE FROM starts WHERE started_at < ?", .date(cutoff))
+        try pruneStartups(before: cutoff, in: database)
         try database.run(
           "DELETE FROM requests WHERE status != 'pending' AND decided_at < ?", .date(cutoff))
         try pruneProcesses(in: database)

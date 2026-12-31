@@ -79,7 +79,7 @@ extension Store: HistorySource {
   }
 
   /// Every column that `Row.machineMinute` reads, in its order.
-  private static let machineMinutes = """
+  static let machineMinutes = """
     SELECT minute, cpu_percent, peak_cpu_percent, memory_used, swap_used, pressure, bytes_read,
            bytes_written, overload
     FROM machine_load
@@ -98,9 +98,9 @@ extension Store: HistorySource {
 }
 
 extension Database.Row {
-  fileprivate func bytes(_ column: Int32) -> UInt64 { UInt64(clamping: integer(column)) }
+  func bytes(_ column: Int32) -> UInt64 { UInt64(clamping: integer(column)) }
 
-  fileprivate var machineMinute: MachineMinute {
+  var machineMinute: MachineMinute {
     MachineMinute(
       start: date(0), cpuPercent: double(1), peakCPUPercent: double(2), memoryUsed: bytes(3),
       swapUsed: bytes(4), pressure: MemoryPressure(level: Int(integer(5))), bytesRead: bytes(6),
