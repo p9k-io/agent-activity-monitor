@@ -70,6 +70,17 @@ final class HistoryModel {
 
   // MARK: Reading
 
+  func recentLoad() async -> RecentLoad {
+    await Self.recentLoad(until: now(), in: source)
+  }
+
+  @concurrent
+  nonisolated private static func recentLoad(until now: Date, in source: (any HistorySource)?) async
+    -> RecentLoad
+  {
+    RecentLoad(until: now, in: source)
+  }
+
   /// Reads the history now and then every minute, which is how often it changes, for as long as
   /// the task goes on that calls this.
   func keepReading() async {

@@ -41,6 +41,9 @@ public struct ProcessUsage: Sendable, Equatable {
 public struct Usage: Sendable {
   private let byProcess: [ProcessRecord.Key: ProcessUsage]
 
+  /// Unlike the subscript, distinguishes an absent measurement from an idle process.
+  func measured(_ key: ProcessRecord.Key) -> ProcessUsage? { byProcess[key] }
+
   /// What was used between two snapshots for which every process was read. Whoever looks again
   /// and again keeps a `UsageMeter` instead.
   public init(

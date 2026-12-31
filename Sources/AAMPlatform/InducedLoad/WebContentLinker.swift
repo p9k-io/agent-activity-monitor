@@ -43,7 +43,7 @@ public final class WebContentLinker: InducedLoadLinker {
   }
 
   /// The application identifier in `…/Library/WebKit/<application>/…`.
-  private static func application(in path: String) -> String? {
+  static func application(in path: String) -> String? {
     let parts = path.split(separator: "/")
     guard let folder = parts.firstIndex(of: "WebKit"), folder > 0,
       parts[folder - 1] == "Library", parts.indices.contains(folder + 1)

@@ -272,10 +272,17 @@ extension Resource {
 // MARK: Cleanup
 
 extension Format {
+  public static func canGo(_ findings: [StaleFinding], profiles: [ProcessProfile]) -> String {
+    canGo(findings, held: RecentLoad.eligibleBytes(findings, profiles: profiles) ?? 0)
+  }
+
   /// What a person can clean up right now: `5 things can go · 3.8 GB`.
   public static func canGo(_ findings: [StaleFinding]) -> String {
+    canGo(findings, held: findings.reduce(0) { $0 + $1.memoryBytes })
+  }
+
+  private static func canGo(_ findings: [StaleFinding], held: UInt64) -> String {
     guard !findings.isEmpty else { return "Nothing can go right now" }
-    let held = findings.reduce(0) { $0 + $1.memoryBytes }
     return "\(CleanupReminder().title(for: findings)) · \(memory(held))"
   }
 

@@ -10,6 +10,7 @@ struct OverviewView: View {
       ScrollView {
         VStack(alignment: .leading, spacing: 16) {
           OverloadBanner()
+          OverviewQuestions()
           if let summary = model.startupSummary { LoginSummaryCard(summary: summary) }
           if !model.settings.isTidyCardClosed { TidyCard() }
           HStack(spacing: 12) {
@@ -83,8 +84,8 @@ private struct OverviewFooter: View {
   var body: some View {
     HStack(spacing: 12) {
       // Until a look has found out, nobody can say that nothing can go.
-      if let canGo = model.sample?.canGo {
-        Text(verbatim: Format.canGo(canGo))
+      if let sample = model.sample, let canGo = sample.canGo {
+        Text(verbatim: Format.canGo(canGo, profiles: sample.profiles))
           .fontWeight(canGo.isEmpty ? .regular : .semibold)
           .foregroundStyle(canGo.isEmpty ? .secondary : .primary)
           .accessibilityIdentifier("overview.can-go")
