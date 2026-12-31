@@ -17,12 +17,15 @@ public struct ApplicationTotals: Sendable {
     public let id: ProcessRecord.Key
     public let name: String
     public let evidence: String
-    fileprivate let usage: ProcessUsage?
+    fileprivate let measurement: Usage.Measurement?
     fileprivate let hasDisk: Bool
-    public var cpuText: String { usage.map { Format.cpu($0.cpuPercent) } ?? "Unavailable" }
+    public var cpuText: String {
+      guard let measurement, measurement.hasCPU else { return "Unavailable" }
+      return Format.cpu(measurement.rates.cpuPercent)
+    }
     public var diskText: String {
-      guard hasDisk, let usage else { return "Unavailable" }
-      return Format.rate(usage.diskPerSecond)
+      guard hasDisk, let measurement, measurement.hasDisk else { return "Unavailable" }
+      return Format.rate(measurement.rates.diskPerSecond)
     }
     public let memoryBytes: UInt64
   }
@@ -58,10 +61,10 @@ public struct ApplicationTotals: Sendable {
     fileprivate mutating func add(_ member: Member) {
       members.append(member)
       memoryBytes += member.memoryBytes
-      if let measurement = member.usage {
-        measuredCPU += 1
-        if member.hasDisk { measuredDisk += 1 }
-        usage.add(measurement)
+      if let measurement = member.measurement {
+        if measurement.hasCPU { measuredCPU += 1 }
+        if member.hasDisk && measurement.hasDisk { measuredDisk += 1 }
+        usage.add(measurement.rates)
       }
     }
   }
@@ -177,7 +180,7 @@ public struct ApplicationTotals: Sendable {
       let chosen = match(profile)
       let member = Member(
         id: profile.id, name: profile.program.label,
-        evidence: chosen?.1 ?? "Separate", usage: usage.measured(profile.id),
+        evidence: chosen?.1 ?? "Separate", measurement: usage.measured(profile.id),
         hasDisk: profile.process.disk != nil,
         memoryBytes: profile.process.memoryBytes)
       guard let (app, _) = chosen else {

@@ -39,10 +39,18 @@ public struct ProcessUsage: Sendable, Equatable {
 
 /// What each process used between two looks.
 public struct Usage: Sendable {
-  private let byProcess: [ProcessRecord.Key: ProcessUsage]
+  /// Keep availability beside the rates in the same dictionary. Sums can still use a known
+  /// component (writes, for instance) even when a whole resource cannot be shown.
+  struct Measurement: Sendable {
+    var rates = ProcessUsage()
+    var hasCPU = false
+    var hasDisk = false
+  }
+
+  private let byProcess: [ProcessRecord.Key: Measurement]
 
   /// Unlike the subscript, distinguishes an absent measurement from an idle process.
-  func measured(_ key: ProcessRecord.Key) -> ProcessUsage? { byProcess[key] }
+  func measured(_ key: ProcessRecord.Key) -> Measurement? { byProcess[key] }
 
   /// What was used between two snapshots for which every process was read. Whoever looks again
   /// and again keeps a `UsageMeter` instead.
@@ -56,26 +64,31 @@ public struct Usage: Sendable {
 
   /// CPU use given directly, for processes measured some other way.
   public init(_ percentByKey: [ProcessRecord.Key: Double]) {
-    byProcess = percentByKey.mapValues { ProcessUsage(ownPercent: $0) }
+    byProcess = percentByKey.mapValues { percent in
+      guard percent.isFinite, percent >= 0 else { return Measurement() }
+      return Measurement(rates: ProcessUsage(ownPercent: percent), hasCPU: true)
+    }
   }
 
   init(byProcess: [ProcessRecord.Key: ProcessUsage]) {
-    self.byProcess = byProcess
+    self.byProcess = byProcess.mapValues { Measurement(rates: $0, hasCPU: true, hasDisk: true) }
   }
+
+  init(measurements: [ProcessRecord.Key: Measurement]) { byProcess = measurements }
 
   /// This measurement for the processes `includes` accepts, and nothing for the rest.
   public func limited(to includes: (ProcessRecord.Key) -> Bool) -> Usage {
-    Usage(byProcess: byProcess.filter { includes($0.key) })
+    Usage(measurements: byProcess.filter { includes($0.key) })
   }
 
   /// Both measurements together. Where both know a process, `other` wins.
   public func merging(_ other: Usage) -> Usage {
-    Usage(byProcess: byProcess.merging(other.byProcess) { _, theirs in theirs })
+    Usage(measurements: byProcess.merging(other.byProcess) { _, theirs in theirs })
   }
 
   /// Zero for a process this measurement knows nothing about.
   public subscript(key: ProcessRecord.Key) -> ProcessUsage {
-    byProcess[key] ?? ProcessUsage()
+    byProcess[key]?.rates ?? ProcessUsage()
   }
 
   /// In percent of one core, with what finished children of the process used. Zero for a

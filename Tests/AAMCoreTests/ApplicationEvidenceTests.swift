@@ -74,8 +74,10 @@ struct ApplicationEvidenceTests {
     #expect(app.cpuText == "Unavailable")
     #expect(app.diskText == "Unavailable")
     #expect(app.members.allSatisfy { $0.cpuText == "Unavailable" && $0.diskText == "Unavailable" })
-    let partial = ApplicationTotals(
-      profiles: profiles, inducedLoad: [], usage: Usage([s.browser.key: 0]))
+    let idle = Usage(
+      previous: Snapshot(takenAt: epoch, processes: [s.browser]),
+      current: Snapshot(takenAt: epoch + 10, processes: [s.browser]), cores: 4)
+    let partial = ApplicationTotals(profiles: profiles, inducedLoad: [], usage: idle)
     let next = try #require(partial.applications.first)
     #expect(next.cpuText == "Incomplete")
     #expect(next.diskText == "Incomplete")

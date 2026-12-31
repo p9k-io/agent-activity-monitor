@@ -246,7 +246,7 @@ struct MemoryCatchUpTests {
         process.pid, cpu: .seconds(cpu), disk: DiskBytes(read: 0, written: bytes),
         user: process.userID)
     }
-    let start = look(after: 0, server(), computing, writing, waiting, daemon)
+    let start = look(after: 0, server(), used(computing), used(writing), used(waiting), daemon)
     let end = look(
       after: 1, server(cpu: 0.03), used(cpu: 0.02, computing), used(bytes: 100_000, writing),
       used(cpu: 0.019, bytes: 99_000, waiting), used(cpu: 1, daemon))

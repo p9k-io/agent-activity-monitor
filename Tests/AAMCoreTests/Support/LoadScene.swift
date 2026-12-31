@@ -90,7 +90,7 @@ struct LoadScene {
   var usage: Usage {
     // Before the first look none of them had done anything.
     Usage(
-      previous: Snapshot(takenAt: epoch, processes: processes.map { .make($0.pid) }),
+      previous: Snapshot(takenAt: epoch, processes: processes.map { .make($0.pid, disk: .zero) }),
       current: Snapshot(takenAt: epoch.addingTimeInterval(10), processes: processes))
   }
 
