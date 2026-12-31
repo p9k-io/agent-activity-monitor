@@ -1,6 +1,7 @@
 import AAMCore
 import AAMPlatform
 import Foundation
+import Synchronization
 import Testing
 
 struct CodexAdapterTests {
@@ -120,6 +121,64 @@ struct CodexAdapterTests {
 
     #expect(session.id.value == thread)
     #expect(session.state == .idle)
+  }
+
+  @Test func `resuming does not search unchanged rollout names on every look`() throws {
+    let resumed = ProcessRecord.make(
+      5100, path: codex.executablePath, arguments: ["codex", "resume", thread])
+    for number in 0..<300 {
+      try home.file(".codex/sessions/2026/01/05/rollout-other-\(number).jsonl", "")
+    }
+    let adapter = adapter()
+    func cost(_ reader: CodexAdapter) -> UInt64 {
+      let start = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+      let session = reader.sessions(in: .of(resumed)).first
+      let elapsed = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - start
+      #expect(session?.state == .unknown)
+      return elapsed
+    }
+    _ = cost(adapter)
+    var cold = [UInt64]()
+    var warm = [UInt64]()
+    for _ in 0..<9 {
+      cold.append(cost(self.adapter()))
+      warm.append(cost(adapter))
+    }
+    #expect(warm.sorted()[4] * 2 < cold.sorted()[4])
+
+    let path = try rollout(thread, events: [event("task_started", at: "08:01:00")])
+    #expect(adapter.sessions(in: .of(resumed)).first?.state == .working)
+    try append([event("task_complete", at: "08:03:00")], to: path)
+    #expect(adapter.sessions(in: .of(resumed)).first?.state == .idle)
+    try FileManager.default.removeItem(atPath: path)
+    #expect(adapter.sessions(in: .of(resumed)).first?.state == .unknown)
+  }
+
+  @Test func `an open rollout overrides an earlier search even when the PID is reused`() throws {
+    final class Files: OpenFileListing {
+      let paths = Mutex<[String]>([])
+      func openFiles(of pid: Int32) -> [String] { paths.withLock { $0 } }
+      func firstMappedFile(of pid: Int32, where matches: (String) -> Bool) -> String? { nil }
+    }
+    let files = Files()
+    let adapter = CodexAdapter(home: home.url, projects: DirectoryIsProject(), openFiles: files)
+    let arguments = ["codex", "resume", thread]
+    let first = ProcessRecord.make(5100, path: codex.executablePath, arguments: arguments)
+    let next = ProcessRecord.make(
+      5100, path: codex.executablePath, arguments: arguments, startedAfter: 10)
+    let other = "33333333-aaaa-7bbb-8ccc-000000000002"
+    let path = try rollout(other, events: [event("task_started", at: "08:01:00")])
+    _ = try rollout(thread, events: [event("task_complete", at: "08:02:00")])
+    #expect(adapter.sessions(in: .of(first)).first?.state == .idle)
+    files.paths.withLock { $0 = [path] }
+    for process in [first, next] {
+      let session = try #require(adapter.sessions(in: .of(process)).first)
+      #expect(session.root == process.key)
+      #expect(session.id.value == other)
+      #expect(session.state == .working)
+    }
+    files.paths.withLock { $0 = [] }
+    #expect(adapter.sessions(in: .of(next)).first?.state == .idle)
   }
 
   func append(_ lines: [String], to path: String) throws {

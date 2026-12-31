@@ -18,6 +18,7 @@ public final class CodexAdapter: HarnessAdapter {
   private let rollouts = Mutex<[String: (size: Int64, tail: RolloutTail)]>([:])
   /// Thread names as last read from the index.
   private let titles = Mutex<(stamp: FileStamp?, names: [String: String])>((nil, [:]))
+  private let searches = Mutex<[String: Search]>([:])
 
   public init(
     home: URL = FileManager.default.homeDirectoryForCurrentUser,
@@ -31,6 +32,8 @@ public final class CodexAdapter: HarnessAdapter {
 
   public func sessions(in snapshot: Snapshot) -> [Session] {
     let candidates = snapshot.processes.filter { !$0.isZombie && $0.isProgram(named: "codex") }
+    let resumed = Set(candidates.compactMap(resumeID(of:)))
+    searches.withLock { $0 = $0.filter { resumed.contains($0.key) } }
     guard !candidates.isEmpty else { return [] }
     let tree = ProcessTree(snapshot.processes)
     let candidatePIDs = Set(candidates.map(\.pid))
@@ -73,22 +76,86 @@ public final class CodexAdapter: HarnessAdapter {
     if let own = open.min(by: { $0.startedAt < $1.startedAt }) {
       return Thread(id: own.thread, path: own.path)
     }
+    guard let identifier = resumeID(of: process) else { return nil }
+    return Thread(id: identifier, path: rolloutOnDisk(for: identifier))
+  }
+
+  private func resumeID(of process: ProcessRecord) -> String? {
     guard let resume = process.arguments.firstIndex(of: "resume"),
       process.arguments.indices.contains(resume + 1),
       UUID(uuidString: process.arguments[resume + 1]) != nil
     else { return nil }
-    let identifier = process.arguments[resume + 1]
-    return Thread(id: identifier, path: rolloutOnDisk(for: identifier))
+    return process.arguments[resume + 1]
+  }
+
+  /// A new match can appear anywhere before the first one, including in an old day's folder.
+  /// Check every directory visited, even for a miss. The rollout itself may grow independently.
+  private struct Search {
+    let directories: [Directory]
+    let match: String?
+  }
+
+  private struct Directory: Equatable {
+    let path: String
+    let device: dev_t
+    let inode: ino_t
+    let seconds: Int
+    let nanoseconds: Int
+
+    init?(_ path: String) {
+      var info = stat()
+      guard lstat(path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR else { return nil }
+      self.path = path
+      device = info.st_dev
+      inode = info.st_ino
+      seconds = info.st_ctimespec.tv_sec
+      nanoseconds = info.st_ctimespec.tv_nsec
+    }
   }
 
   private func rolloutOnDisk(for thread: String) -> String? {
-    let sessions = root.appendingPathComponent("sessions", isDirectory: true)
-    guard let files = FileManager.default.enumerator(atPath: sessions.path) else { return nil }
-    let suffix = "-\(thread).jsonl"
-    for case let file as String in files where file.hasSuffix(suffix) {
-      return sessions.appendingPathComponent(file).path
+    if let known = searches.withLock({ $0[thread] }),
+      known.directories.allSatisfy({ Directory($0.path) == $0 })
+    {
+      return known.match
     }
-    return nil
+    let sessions = root.appendingPathComponent("sessions", isDirectory: true)
+    var directories = [Directory(sessions.path)].compactMap { $0 }
+    let failed = Mutex(false)
+    guard
+      let files = FileManager.default.enumerator(
+        at: sessions, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey],
+        errorHandler: { _, _ in
+          failed.withLock { $0 = true }
+          return true
+        })
+    else { return nil }
+    let suffix = "-\(thread).jsonl"
+    var match: String?
+    var complete = !directories.isEmpty
+    for case let file as URL in files {
+      if file.lastPathComponent.hasSuffix(suffix) {
+        match = file.path
+        break
+      }
+      guard let values = try? file.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]),
+        let isDirectory = values.isDirectory, let isLink = values.isSymbolicLink
+      else {
+        complete = false
+        continue
+      }
+      if isDirectory && !isLink {
+        if let directory = Directory(file.path) {
+          directories.append(directory)
+        } else {
+          complete = false
+        }
+      }
+    }
+    if complete && !failed.withLock({ $0 }) {
+      searches.withLock { $0[thread] = Search(directories: directories, match: match) }
+    }
+    return match
   }
 
   /// What a rollout says now. A rollout only grows, so after the first read only the new end
