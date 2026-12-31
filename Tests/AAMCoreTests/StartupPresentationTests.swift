@@ -5,6 +5,15 @@ import Testing
 struct StartupPresentationTests {
   let base = Date(timeIntervalSinceReferenceDate: 6000)
 
+  @Test func `long startup delays use minutes and hours without rounding history boundaries`() {
+    let timeline = StartupTimeline(
+      boot: base, consoleLogin: base + 308.043, userID: 501, processes: [])
+    #expect(timeline.beforeLogin == "5 min 8 s")
+    let late = load(0.125, starts: [], late: 45_132.5)
+    #expect(late.firstLookNote == "First look 12h 32m after login")
+    #expect(load(0.125, starts: [60]).recordedRanges == "59.875–119.875 s")
+  }
+
   @Test func `tiny CPU amounts stay positive and disk totals can exceed integer counters`() {
     let data = ProgramTotal(
       program: "Index", cpuSeconds: 0.0001, peakMemoryBytes: 1234,

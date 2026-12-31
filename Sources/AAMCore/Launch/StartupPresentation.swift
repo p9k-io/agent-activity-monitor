@@ -6,10 +6,18 @@ private func seconds(_ interval: TimeInterval) -> String {
     .number.precision(.fractionLength(0...6)).grouping(.never).locale(Locale(identifier: "en_US")))
 }
 
+private func delay(from start: Date, to end: Date) -> String {
+  let interval = end.timeIntervalSince(start)
+  guard interval.isFinite, interval >= 0 else { return "Unknown" }
+  if interval < 120 { return "\(seconds(interval)) s" }
+  if interval >= 3600 { return Format.span(from: start, to: end) }
+  return "\(Int(interval) / 60) min \(Int(interval) % 60) s"
+}
+
 extension StartupTimeline {
   public var beforeLogin: String {
     guard let boot, let consoleLogin else { return "Unknown" }
-    return "\(seconds(consoleLogin.time.timeIntervalSince(boot.time))) s"
+    return delay(from: boot.time, to: consoleLogin.time)
   }
 }
 
@@ -97,7 +105,7 @@ extension StartupLoad {
     guard let start = monitorStartedAt else { return "First look unknown" }
     let offset = start.timeIntervalSince(login)
     if offset <= 0 { return "Already watching at login" }
-    let note = "First look \(seconds(offset)) s after login"
+    let note = "First look \(delay(from: login, to: start)) after login"
     return firstIntervalIsPartial ? "\(note). The first interval is partial." : note
   }
 }
