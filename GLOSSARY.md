@@ -63,6 +63,9 @@ _Avoid_: confidence, score
 Something launchd starts and keeps an eye on, for whoever is logged in or for the whole Mac. A property list describes it. An application a person has opened is none.
 _Avoid_: daemon, agent, service, login item
 
+**Services**:
+The searchable view of Background items and running virtual machines. A registration, a property list and a running process are separate observations. Only a verified personal meter can be started, stopped or restarted here, after confirmation.
+
 **Belongs to**:
 Whose a process is, in the terms a person thinks in: a Session, an Engine, a Project, an application, a Background item, macOS or another user. Unlike an Attribution it has an answer for every process, if only "Nobody known".
 _Avoid_: owner, which to macOS is the user a process runs as
@@ -70,6 +73,9 @@ _Avoid_: owner, which to macOS is the user a process runs as
 **Group**:
 Processes a person takes for one thing, such as a Session, an Engine, an application, or one Program in one Project. Every process is in exactly one.
 _Avoid_: process group, bundle
+
+**Application totals**:
+The CPU, memory and disk use of an application and the processes linked to it in one Look. Each process counts once. Shared and uncertain processes stay separate. Accounting changes no Group or Cleanup target.
 
 **Look**:
 One reading of what runs at a given moment. The usual interval is 3 seconds while someone watches and 10 seconds otherwise. [ADR 0004](docs/adr/0004-always-running-sampler-with-lineage.md) covers exceptions.
@@ -172,6 +178,13 @@ _Avoid_: resume, unthrottle, speed up
 **History**:
 What Programs, Sessions, Projects and the whole Mac have used in the last 30 days, recorded while the app runs. It is kept by the minute, and for Programs by the hour after three days.
 _Avoid_: reports, log, statistics
+
+**Event**:
+A point in History to inspect the preceding minute. A person marks a stall. The monitor can observe an Overload, likely sleep, a measurement gap or the start of the Mac or the monitor. Occurrences of one kind at most a minute apart count together.
+
+**Sustained memory growth**:
+A rise in a Group's memory over at least 15 minutes with the same processes, identified by PID and start time. Three successive five-minute medians rise. The last median and latest reading are each at least 256 MiB and 25% above the baseline.
+_Avoid_: memory leak
 
 **Startup**:
 The view of a boot, a console login and the starts of the current Finder and Dock. It shows History for the first five minutes after login and a separate, current list of Background items. A recorded minute contains at least one reading. How much of the minute was observed is unknown.

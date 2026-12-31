@@ -108,6 +108,27 @@ To go back:
 
 ## Checking a build by hand
 
+Run `scripts/check.sh` and `AAM_MEASURE=1 swift test -c release --filter SamplerCostTests` on the integrated revision. The second check observes the local Mac. Keep the results private. Repeat the two 30-minute measurements under [Every release](#every-release) on the candidate build. Record the revision, window visibility, load, rule settings, CPU and projected daily writes for each run.
+
+### Demo checks
+
+Start the debug build with `scripts/run-app.sh -demo YES -showWindow YES -section services`. Use the sidebar for the other sections. Check keyboard navigation, focus after dismissing a dialog and VoiceOver labels. Capture only the demo window. Inspect each image for real names, paths, notifications and other windows before adding it to `docs/images/`.
+
+| Image | What to check |
+| --- | --- |
+| `services.png` | Search and refresh. Check manager, source, triggers, unavailable items and read-only explanations. Verify the demo indication before reviewing a meter. Cancel and check the row again. |
+| `slowdown.png` | Open **Overview → Why was my Mac slow?** Compare the ten completed minutes with History. Check gaps and the separate timestamp for the current Cleanup estimate. |
+| `application-totals.png` | Expand an application in **Overview → Application totals**. Reconcile members with the same Look, count each process once and check that shared processes stay separate. Check that the Cleanup targets stay the same. |
+| `events.png` | Open **History → Events & memory**. Mark a stall, open it and inspect the preceding minute. Check the distinction between individual readings and saved minutes, and the starting value and medians for growth. |
+
+Use synthetic tests for unavailable evidence, expired confirmation, a changed target, partial restart, repeated events, sleep, gaps, PID reuse and changed Group membership. Check the growth alert defaults to off, skips existing episodes and respects the hourly limit across relaunches. The CLI observes the real Mac even during a demo. Never use its output as demo evidence.
+
+### Isolated checks
+
+Keep `AAM_ONLY_END` set for the [side-by-side rehearsal](#beside-the-installed-app). Check that Services offers no actions on the Mac. For a separate end-to-end action test, use only a disposable account with an isolated personal test meter created for that test. Verify its identity, interval and registration before each confirmation. Never touch pre-existing items. Check the observed outcome after each step and verify that no file or login setting changed. If isolation or identity is uncertain, skip the action and record the missing evidence.
+
+On a private disposable copy, record counts of History rows younger than 30 days before and after migration. Compare equivalent reports over a fixed period and account for new readings and hourly aggregation. Verify retention with synthetic records on both sides of the three-day and 30-day boundaries, more than 256 stall marks and three boots. Reopen the copy and check that marks survive, individual readings do not and the growth alert reservation still applies. Check the store, its companion files and logs for synthetic argument and environment markers. Keep copies, logs and live screenshots out of the repository.
+
 Include Startup in the release evidence. Capture the debug build with `-demo YES -showWindow YES -section startup`. Check the two different offsets, missing ranges, program measurements and suggestions. Search for a stopped item with the keyboard. Check VoiceOver reads the sources and states. Try `-scene bare` and `-scene no-data` separately. In the demo, click **Open Login Items** and check that the terminal prints `Opens System Settings: Login Items`. System Settings should stay closed.
 
 With an isolated store and demo mode off, start outside Startup and check that the first look is recorded. Open Startup, check the times against macOS and distinguish incomplete sources from an empty list. Click **Open Login Items** and verify that System Settings opens to Login Items. Leave all settings unchanged. Repeat the CPU and disk checks above after this change. Record the build and results, including the release rehearsal on a disposable copy.

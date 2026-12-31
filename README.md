@@ -32,6 +32,24 @@ Much of the load is not even inside a session's process tree. A simulator an age
 
 **Overview** breaks down CPU, memory and disk use by Session, application, program and parts of macOS. It reports an overload when CPU use across all cores averages at least 90 % over a minute, memory pressure stays elevated for a minute, or memory pressure becomes critical. You can turn on overload notifications in Settings.
 
+### Why was my Mac slow?
+
+Choose **Why was my Mac slow?** in **Overview**. The report covers the last ten completed clock minutes, regardless of the period selected in History. It shows CPU use across all cores, memory pressure, swap, disk traffic and the leading named programs for each resource.
+
+Busy cores or memory pressure may explain a slowdown. Disk traffic alone can't establish a bottleneck. A recorded minute can be partial. Gaps or a restart can leave the swap trend and the cause unknown.
+
+**Can go** uses the time shown beside it. It counts memory held by eligible processes once each, even if they appear in several findings. Cleanup may return less. Open **Show Processes** to see what's busy now or **Review Cleanup** to check the targets.
+
+![Recent load and the current Cleanup estimate](docs/images/slowdown.png)
+
+### How much does one application use?
+
+Open **Overview → Application totals** and expand an application to see each process and why it counts. A snapshot can include helpers, WebKit pages and virtual machines outside the application's process tree. Each process counts once. Shared or uncertain processes stay under **Other processes**. These totals never expand a Cleanup.
+
+CPU is a percentage of one core, so it can exceed 100%. Disk includes reads and writes. **Incomplete** means only some members have measurements for that resource. **Unavailable** means none do.
+
+![Application totals with individual processes and their links to the application](docs/images/application-totals.png)
+
 ### What a process is, and whether it can go
 
 Choose a process in **Processes** to see what it is for, whom it belongs to, how long it has been idle, who is connected to it and who signed it. Its Verdict says whether it can go, with everything it has started, and why:
@@ -64,6 +82,18 @@ Choose a process in **Processes** to see what it is for, whom it belongs to, how
 
 ![The CPU use of the last 24 hours, with what ran during an overload in the morning](docs/images/history.png)
 
+### What happened just before a stall?
+
+In **History → Events & memory**, choose **Mark stall now** or **Mark earlier…**. Only you can mark a stall. The app also shows overloads, likely sleep, gaps in measurement and starts of the Mac or the monitor. A clock change can look like sleep. Neither a gap nor an overload proves the Mac stalled.
+
+Open an event to inspect the preceding 60 seconds. Occurrences of the same kind up to a minute apart share a count. The detail shows the latest occurrence. If only the minute is known, the interval ends when that minute began. Individual readings are available only briefly. Saved minutes may include time outside the interval. Check the dates on the leading programs too: after three days the app groups their readings by hour.
+
+**Sustained memory growth** shows the Group, its starting and latest measurements and three consecutive five-minute medians. The medians must rise, and both the last median and the latest reading must exceed the starting value by at least 256 MiB and 25% after at least 15 minutes. A change of processes, sleep or a gap longer than two minutes starts measurement over. Growth alone doesn't prove a leak.
+
+**Settings → Alerts → Tell me when memory keeps growing** is off by default. With notification permission, the monitor can alert you once per episode and at most once an hour across all Groups. Turning it on skips episodes already detected.
+
+![Events and sustained memory growth in History](docs/images/events.png)
+
 ### What happened at startup
 
 Open **Startup** to see when the Mac booted, when your account logged in at the console and when the current Finder and Dock processes started. Either process can restart. macOS doesn't tell the monitor when you typed your password or when the desktop became usable.
@@ -79,6 +109,22 @@ Startup compares the first lists captured on two boots. A new registration can a
 Search Background items by label or property list path, including items that aren't running. **Refresh** updates the selected view. An incomplete source can hide items. **Open Login Items** takes you to System Settings, where you decide what opens at login. Startup changes no Background items or Cleanup rules.
 
 ![Startup shows login times, the programs that used the most resources and changes in background registrations since the previous recorded boot](docs/images/startup.png)
+
+### Which services are running?
+
+Search **Services** by name, manager, path or status. Choose **Refresh** for a new reading. Check the timestamps and any incomplete sources. A property list describes configured triggers; it may exist even when the item isn't loaded. A missing program or an unavailable volume doesn't prove you uninstalled anything.
+
+Homebrew items appear through launchd. The monitor shows running virtual machines, including Docker Desktop's machine. It doesn't list individual containers or stopped machines.
+
+Most rows are read-only. **Review Start…**, **Review Stop…** and **Review Restart…** ask the app to check a personal Background item. Only Apple's `vm_stat` and `iostat` meters running directly under launchd in your graphical login qualify, with a fixed interval of 1 to 3,600 whole seconds. The loaded registration and personal property list must agree. Missing evidence, possible sharing or a risk to a Session or remote access can block the action.
+
+The app checks other LaunchAgents for duplicate labels and dependencies. A single unreadable property list or symbolic link can block all meter actions, even when it belongs to another application.
+
+Check the target, impact and possible automatic return before confirming. Confirmation expires after a minute. Stop interrupts measurement and asks the process to exit without forcing it. Restart checks that it stopped and checks eligibility again before starting it. The meter can remain stopped if the second step fails. A timeout can leave the outcome unknown. Check the result and refresh before trying again.
+
+These actions leave the registration and login settings in place, so the meter may run again at login. Each action needs its own confirmation in the app. Cleanup rules, `aam` and the MCP server can't authorize one.
+
+![Services showing Background items, their managers and available actions](docs/images/services.png)
 
 ### What looks odd
 
@@ -217,6 +263,7 @@ The default store is `~/Library/Application Support/io.p9k.agent-activity-monito
 - Session titles and folders for 30 days after a Session ends, requests for 30 days after a decision and Journal entries for 30 days after a Cleanup ends processes. The app removes old records periodically.
 - Known links between processes and Sessions, activity data for tracking Idle time, and records of what you've kept or slowed down.
 - Background items and the items you've marked as fine.
+- The last 256 stall marks you entered and the time reserved for the last memory growth alert. Both follow the 30-day retention period. The monitor keeps recent individual event readings and growth measurements in memory. Restarting it loses those details.
 
 Up to 40 programs per minute get their own names in History. Each must reach at least one threshold: 1 % of one core, 200 MiB of memory or 1 MB/s of disk traffic. The rest share a line.
 

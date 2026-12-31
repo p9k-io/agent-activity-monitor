@@ -26,7 +26,7 @@ A native macOS app, a command line tool (`aam`) and an MCP server that show what
 - `swift format --in-place --recursive Package.swift Sources Tests App/Sources` formats. CI runs the same paths with `lint --strict`.
 - `xcodegen generate --spec App/project.yml` generates `App/AgentActivityMonitor.xcodeproj`.
 - `scripts/run-app.sh` builds the app and runs it. The app lives in the menu bar; these arguments make it easier to look at:
-  - `-showWindow YES` opens the main window at launch, `-section <name>` chooses what it shows: `overview`, `processes`, `ports`, `projects`, `cleanup`, `requests` or `history`.
+  - `-showWindow YES` opens the main window at launch, `-section <name>` chooses what it shows: `overview`, `processes`, `ports`, `projects`, `cleanup`, `requests`, `history`, `startup` or `services`.
   - `-showPanel YES` (debug builds only) shows the menu bar panel in an ordinary window.
   - `-demo YES` (debug builds only) shows a made-up Mac on an ordinary busy evening instead of the machine. Nothing real is read, and a Cleanup, a Cleanup rule and Slow Down act only on what is made up. Use it to look at Cleanup dialogs and to take screenshots.
   - `-scene <name>[,<name>…]` changes the demo: `bare` illustrates empty states, `cases` shows Cleanup dialog examples, `overloaded` a busy CPU and `first-day` the welcome card. See `DemoData.Name` for the list.
@@ -37,7 +37,9 @@ A native macOS app, a command line tool (`aam`) and an MCP server that show what
 ## Rules
 
 - **Only the app acts on processes** ([ADR 0001](docs/adr/0001-only-the-app-terminates-processes.md)). Only `AAMCleanup` ends them or changes how fast they run. The command line tool and the MCP server read and file Cleanup requests. Nothing else. `scripts/check-boundaries.sh` enforces it.
-- **launchd is only asked what it runs**, and only in `Sources/AAMPlatform/Launch`. A command that changes something there is for a person to copy. `scripts/check-boundaries.sh` enforces that too.
+- **Keep launchd observation read-only.** Only `AAMCleanup` may act on a verified personal meter after a separate confirmation in Services ([ADR 0007](docs/adr/0007-manual-background-items.md)). No rule, Cleanup request, CLI or MCP action may authorize it. Never log the arguments. `AAM_ONLY_END` disables all three service actions on the Mac.
+- **Use demo mode for Services dialogs and every public screenshot.** Any end-to-end service check requires a dedicated, isolated test item you created yourself. Never act on an existing item. Follow [the release checks](docs/RELEASING.md#checking-a-build-by-hand).
+- **Keep Application totals separate from Cleanup.** Never use an accounting link to widen a Proposal. Keep individual event readings and growth samples in memory. Test gaps, sleep, changed membership and PID reuse with synthetic data.
 - **Network access is for updates only.** `AAMUpdates` uses Sparkle to check for and download updates. `scripts/check-boundaries.sh` checks selected source patterns, modules, packages and programs. Review any addition before allowing it.
 - **Tests never signal a process they did not start themselves.** No test may touch a real Session.
 - **Never confirm a Cleanup of something real while checking the app.** Look at Cleanup dialogs in demo mode. To check a Cleanup end to end, start `aam-test-helper`, then the app with `AAM_ONLY_END` set to the helper's path and `AAM_STORE` to a scratch file. File a request for the helper in the same store, and confirm only after reading that the dialog lists nothing but that helper. Address buttons by their accessibility identifier, never by position.
