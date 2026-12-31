@@ -24,12 +24,18 @@ struct SettingsView: View {
       }
 
       Section("Alerts") {
+        Toggle(
+          "Show a startup summary five minutes after login",
+          isOn: $model.settings.startupAlertEnabled
+        )
+        .accessibilityIdentifier("settings.startup")
         Toggle("Tell me when this Mac is overloaded", isOn: $model.settings.overloadAlertEnabled)
           .accessibilityIdentifier("settings.overload")
         Toggle("Tell me when something keeps using CPU", isOn: $model.settings.alertsEnabled)
           .accessibilityIdentifier("settings.alerts")
         if model.canNotify == false,
           model.settings.alertsEnabled || model.settings.overloadAlertEnabled
+            || model.settings.startupAlertEnabled
         {
           NotificationsAreOff()
         }

@@ -18,6 +18,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
   public var alertAboveCPU = 100.0
   /// Whether a notification is sent when the whole Mac is overloaded.
   public var overloadAlertEnabled = false
+  public var startupAlertEnabled = false
   /// What is cleaned up without asking each time.
   public var cleanupRules = CleanupRules()
   /// When a person is reminded that something can go.
@@ -44,6 +45,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
     alertAfterMinutes = value(.alertAfterMinutes, or: alertAfterMinutes)
     alertAboveCPU = value(.alertAboveCPU, or: alertAboveCPU)
     overloadAlertEnabled = value(.overloadAlertEnabled, or: overloadAlertEnabled)
+    startupAlertEnabled = value(.startupAlertEnabled, or: startupAlertEnabled)
     cleanupRules = value(.cleanupRules, or: cleanupRules)
     reminder = value(.reminder, or: reminder)
     isTidyCardClosed = value(.isTidyCardClosed, or: isTidyCardClosed)
@@ -80,6 +82,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
     !cleanupRules.enabled.isSubset(of: old.cleanupRules.enabled)
       || reminder.isOn && !old.reminder.isOn
       || overloadAlertEnabled && !old.overloadAlertEnabled
+      || startupAlertEnabled && !old.startupAlertEnabled
       || alertsEnabled && !old.alertsEnabled
   }
 }

@@ -55,6 +55,16 @@ private struct StartupHistory: View {
           }
           Text("Finder and Dock can restart. Password entry and desktop readiness are unknown.")
             .foregroundStyle(.secondary)
+          if let steps = report?.current.nextSteps, !steps.isEmpty {
+            Divider()
+            Text("What to check").font(.headline)
+              .accessibilityIdentifier("startup.recommendations")
+            ForEach(steps, id: \.metric) { step in
+              Text("\(step.leaderText). \(step.suggestion)")
+            }
+            Text("These programs led the recorded minutes. Timing alone can’t explain a delay.")
+              .foregroundStyle(.secondary)
+          }
           Divider()
           Text("First five minutes after login").font(.headline)
           if let report {
@@ -62,6 +72,12 @@ private struct StartupHistory: View {
               Text("Couldn’t record this startup. The comparison may be incomplete.")
             }
             Text(report.comparisonNote)
+            if let changes = report.changes {
+              StartupChangesView(changes: changes)
+            } else {
+              Text("No pair of background item lists available for this login.")
+                .foregroundStyle(.secondary)
+            }
             HStack(alignment: .top, spacing: 12) {
               StartupColumn(title: "This login", load: report.current)
               if let previous = report.previous {
@@ -72,13 +88,6 @@ private struct StartupHistory: View {
               "Times are seconds after each login. Only whole clock minutes within five minutes count. A minute can contain just one reading. Gaps include time still to come."
             )
             .foregroundStyle(.secondary)
-            if !report.current.nextSteps.isEmpty {
-              Text("What to check").font(.headline)
-              Text("These programs led the recorded minutes. Timing alone can’t explain a delay.")
-              ForEach(report.current.nextSteps, id: \.metric) { step in
-                Text("\(step.leaderText). \(step.suggestion)")
-              }
-            }
           } else {
             Text(timeline.consoleLogin == nil ? "Login time unknown." : "History unavailable.")
             if let problem = model.mac.storeProblem { Text(problem) }
@@ -91,13 +100,16 @@ private struct StartupHistory: View {
       .textSelection(.enabled)
       .padding(.bottom)
     }
-    .task(id: model.sample != nil) {
+    .task(id: model.sample == nil ? nil : model.startupRecording) {
       guard let snapshot = model.sample?.observation.snapshot else { return }
-      saved = await model.startupRecording?.value ?? true
-      let reading = await model.mac.startup.read(snapshot, at: model.mac.now())
+      let recorded = await model.startupRecording?.value
       guard !Task.isCancelled else { return }
+      let now = model.mac.now()
+      let reading = await model.mac.startup.read(snapshot, at: now)
+      guard !Task.isCancelled else { return }
+      saved = recorded == .saved
       (timeline, report) = reading
-      asOf = snapshot.takenAt
+      asOf = now
     }
   }
 

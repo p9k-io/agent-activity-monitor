@@ -72,9 +72,13 @@ When the console login time is known and History is available, **This login** sh
 
 Read the ranges in seconds from each login. Only clock minutes entirely inside the window count. A recorded minute can contain just one look. Gaps include time still to come. Program details can disappear sooner than the Mac totals. Different ranges can explain different totals, and a busy program alone doesn't explain a delay.
 
+**Overview → This login** summarizes the recorded intervals, gaps and load. Choose **Show What to Check** for suggestions, or **Review Startup** when there are none. To get a notification, turn on **Show a startup summary five minutes after login** in Settings. The monitor can send it once per login, between five and ten minutes after login. Starting the monitor later skips the notification.
+
+Startup compares the first lists captured on two boots. A new registration can appear without a new installation. A version change requires two readings for the same bundle. Installation records require a matching package identifier and date and can include updates. A later process start doesn't tell you how long the program took to become ready.
+
 Search Background items by label or property list path, including items that aren't running. **Refresh** updates the selected view. An incomplete source can hide items. **Open Login Items** takes you to System Settings, where you decide what opens at login. Startup changes no Background items or Cleanup rules.
 
-![Startup compares the first five minutes after this login with the previous recorded boot, showing gaps in History and which programs used the most resources](docs/images/startup.png)
+![Startup shows login times, the programs that used the most resources and changes in background registrations since the previous recorded boot](docs/images/startup.png)
 
 ### What looks odd
 
@@ -205,7 +209,7 @@ None of these tools ends a process. Requests can include only processes attribut
 
 ## What it remembers
 
-For Startup, the app keeps the boot time, first observed console login and first look for up to two boots within History's retention period. It also keeps the next login time if it cuts the five minutes short. The list you search in Startup stays in memory. Startup needs no administrator privileges and saves no system messages, command lines or environment values.
+For Startup, the app keeps the boot time, first observed console login and first look for up to two boots within History's retention period. It also keeps the next login time if it cuts the five minutes short. To compare registrations it saves up to 4,096 items per boot: user or system domain, label, registration status and, when available, process start time, bundle identifier, version and installation date. These snapshots exclude paths and process IDs. The app remembers the last login for which it reserved a notification. Startup needs no administrator privileges and saves no system messages, command lines or environment values.
 
 The default store is `~/Library/Application Support/io.p9k.agent-activity-monitor/aam.sqlite`. The app requests owner-only permissions for a new folder and tries to restrict the file to your account. If you set `AAM_STORE`, choose a file in a private folder. The store holds:
 

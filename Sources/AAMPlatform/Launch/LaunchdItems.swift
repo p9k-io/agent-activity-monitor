@@ -47,9 +47,9 @@ public final class LaunchdItems: LaunchItemSource {
   }
 
   /// For Startup only. Ask off the main thread, independently of the sampler.
-  public func inventory() -> LaunchInventory {
+  public func inventory(registrationsOnly: Bool = false) -> LaunchInventory {
     let readAt = Date.now
-    return inventory(readAt: readAt, listing: tool.output()) {
+    return inventory(readAt: readAt, listing: tool.output(), registrationsOnly: registrationsOnly) {
       let table = KernelProcessTable.read()
       guard !table.isEmpty else { return nil }
       return table.compactMap { $0.isZombie ? nil : $0.key }
@@ -57,13 +57,13 @@ public final class LaunchdItems: LaunchItemSource {
   }
 
   func inventory(
-    readAt: Date, listing: String?, processes: [ProcessRecord.Key]?
+    readAt: Date, listing: String?, processes: [ProcessRecord.Key]?, registrationsOnly: Bool = false
   ) -> LaunchInventory {
-    inventory(readAt: readAt, listing: listing) { processes }
+    inventory(readAt: readAt, listing: listing, registrationsOnly: registrationsOnly) { processes }
   }
 
   private func inventory(
-    readAt: Date, listing: String?, keys: () -> [ProcessRecord.Key]?
+    readAt: Date, listing: String?, registrationsOnly: Bool, keys: () -> [ProcessRecord.Key]?
   ) -> LaunchInventory {
     let person = listing.flatMap(LaunchctlOutput.parse).map {
       LaunchState.Domain(labelByPID: $0.labelByPID, lastExit: $0.lastExit)
@@ -71,6 +71,11 @@ public final class LaunchdItems: LaunchItemSource {
     let system = inventoryJobs()
     // Read after both listings so a PID reused since either cannot supply a start.
     let processes = keys()
+    if registrationsOnly {
+      return LaunchInventory(
+        readAt: readAt, person: person, system: system, files: nil, keys: processes,
+        incompleteFiles: false)
+    }
     var incomplete = false
     var items: [LaunchItem] = []
     let folders = places(onFailure: { incomplete = true })

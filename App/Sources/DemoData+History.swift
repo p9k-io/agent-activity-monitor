@@ -53,7 +53,27 @@
           programsByMinute: Dictionary(uniqueKeysWithValues: programs), monitorStartedAt: login + 8)
       }
       let previous = month.starts.dropLast().last.map { load($0 + 29.875) }
-      return StartupReport(current: load(login), previous: previous, bootKnown: true)
+      let changes = previous.flatMap { prior -> StartupChanges? in
+        let earlier = StartupSnapshot(
+          boot: prior.login - 29.875, login: prior.login, readAt: prior.login + 60,
+          items: [
+            .init(
+              domain: .person, label: "example.sync", registered: true, version: "2.3",
+              startedAt: prior.login + 5),
+            .init(domain: .person, label: "example.archive", registered: true),
+          ])
+        let current = StartupSnapshot(
+          boot: Self.lastStart, login: login, readAt: login + 60,
+          items: [
+            .init(
+              domain: .person, label: "example.sync", registered: true, version: "2.4",
+              receiptDate: login - 600, startedAt: login + 15),
+            .init(domain: .person, label: "example.backup", registered: true),
+          ], unavailableSources: [.propertyList, .serviceManagement])
+        return current.changes(since: earlier)
+      }
+      return StartupReport(
+        current: load(login), previous: previous, bootKnown: true, changes: changes)
     }
 
     func loadHistory(of period: DateInterval, mostSteps: Int) throws -> LoadHistory {

@@ -89,7 +89,8 @@ final class AppModel {
   private var isHeldBack = false
   /// The look that goes on, or the last one there was.
   private var latest: Task<Sample, Never>?
-  private(set) var startupRecording: Task<Bool, Never>?
+  private(set) var startupRecording: Task<StartupRecording, Never>?
+  private(set) var startupSummary: StartupSummary?
   /// The settings on their way to the Sampler, or the last ones that were.
   private var handover: Task<Void, Never>?
   /// What macOS was asked last about notifications.
@@ -321,18 +322,17 @@ final class AppModel {
     var detail = detail.union(watchers.detail)
     if isReminderDue { detail.formUnion([.profiles, .sockets]) }
     let sample = await mac.sampler.tick(detail)
-    if startupRecording == nil, let record = mac.startup.record,
-      !sample.observation.snapshot.processes.isEmpty
-    {
-      startupRecording = Task.detached { [snapshot = sample.observation.snapshot] in
-        record(snapshot)
-      }
+    let firstLook = startupRecording == nil && !sample.observation.snapshot.processes.isEmpty
+    if firstLook {
+      startupRecording = mac.startup.recording(
+        sample.observation.snapshot, firstLook: sample.takenAt)
     }
     await mac.control.followUp(on: sample, of: mac.sampler)
     if let found = try? await mac.store?.aside({ try $0.requests() }), found != requests {
       requests = found
     }
     show(sample, to: watchers)
+    if firstLook { Task { [at = sample.takenAt] in await summarizeLogin(firstLook: at) } }
     await followCleanups(in: sample)
     await alert(about: sample)
     // After an order what could go has changed. The next look follows at once and reminds of that.
@@ -341,6 +341,47 @@ final class AppModel {
       remind(of: sample)
     }
     return sample
+  }
+
+  /// Read once on launch and once after the five-minute window has reached History.
+  /// Never wait for either the inventory or the clock inside a look.
+  private func summarizeLogin(firstLook: Date) async {
+    guard let initial = await startupRecording?.value else { return }
+    await initial.retryMissingLogin {
+      guard let snapshot = newest?.sample.observation.snapshot else { return .unavailable }
+      let attempt = mac.startup.recording(snapshot, firstLook: firstLook)
+      startupRecording = attempt
+      return await attempt.value
+    }
+    guard !Task.isCancelled else { return }
+    guard let login = await refreshStartupSummary() else { return }
+    let delay = (login + StartupLoad.duration + 15).timeIntervalSince(mac.now())
+    if delay > 0 {
+      guard delay <= StartupLoad.duration + 15 else { return }
+      do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+      guard await refreshStartupSummary() == login else { return }
+    }
+    guard let summary = startupSummary, settings.startupAlertEnabled,
+      StartupSummary.isTimely(login: login, now: mac.now()),
+      await checkNotifications(), settings.startupAlertEnabled,
+      let timeline = startupTimeline, timeline.consoleLogin?.time == login,
+      await mac.startup.reserve(timeline), settings.startupAlertEnabled,
+      StartupSummary.isTimely(login: login, now: mac.now())
+    else { return }
+    mac.notifier.post(
+      summary.notificationText, title: "Startup summary", id: "startup", opening: .startup)
+  }
+
+  @ObservationIgnored private var startupTimeline: StartupTimeline?
+
+  private func refreshStartupSummary() async -> Date? {
+    guard let snapshot = newest?.sample.observation.snapshot else { return nil }
+    let (timeline, report) = await mac.startup.read(snapshot, at: mac.now())
+    startupTimeline = timeline
+    startupSummary = report.flatMap {
+      StartupSummary(timeline: timeline, load: $0.current, changes: $0.changes)
+    }
+    return timeline.consoleLogin?.time
   }
 
   private var isTimeToRemind: Bool {

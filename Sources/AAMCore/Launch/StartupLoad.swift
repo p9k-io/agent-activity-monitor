@@ -116,10 +116,13 @@ public struct StartupReport: Sendable, Equatable {
   public let current: StartupLoad
   public let previous: StartupLoad?
   public let comparison: Comparison
+  public let changes: StartupChanges?
 
   public init(
-    current: StartupLoad, previous: StartupLoad?, bootKnown: Bool, repeatedLogin: Bool = false
+    current: StartupLoad, previous: StartupLoad?, bootKnown: Bool, repeatedLogin: Bool = false,
+    changes: StartupChanges? = nil
   ) {
+    self.changes = bootKnown && !repeatedLogin && previous != nil ? changes : nil
     self.current = current
     self.previous = bootKnown ? previous : nil
     if !bootKnown {

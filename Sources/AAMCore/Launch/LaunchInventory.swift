@@ -2,11 +2,11 @@ import Foundation
 
 /// An on-demand view of Background items, including those without a running process.
 public struct LaunchInventory: Sendable, Equatable {
-  public enum Source: Sendable, Hashable {
+  public enum Source: String, Sendable, Hashable, Codable {
     case userJobList, serviceManagement, propertyList, processTable
   }
 
-  public enum Domain: Sendable, Hashable {
+  public enum Domain: String, Sendable, Hashable, Codable {
     case person, system
   }
 

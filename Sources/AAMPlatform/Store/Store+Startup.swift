@@ -8,6 +8,7 @@ private struct RecordedStartup: Codable, Equatable {
   let login: Date
   let monitorStartedAt: Date?
   var nextLogin: Date?
+  var itemsKey: String { "startup_items_\(login.timeIntervalSinceReferenceDate.bitPattern)" }
 
   func matches(_ time: Date) -> Bool {
     // Same clock adjustment allowance as History's starts table.
@@ -18,7 +19,7 @@ private struct RecordedStartup: Codable, Equatable {
 extension Store {
   private static let startupKey = "startup_logins"
 
-  /// Call once at app launch, even when nobody opens Startup. No snapshot data is saved.
+  /// Call once at app launch, even when nobody opens Startup.
   /// Pass the first snapshot time to flag a late start even if a partial minute was saved.
   public func recordStartup(_ timeline: StartupTimeline, at firstLook: Date? = nil) throws {
     guard let boot = timeline.boot?.time, let login = timeline.consoleLogin?.time else { return }
@@ -34,7 +35,59 @@ extension Store {
           starts.append(RecordedStartup(boot: boot, login: login, monitorStartedAt: firstLook))
           starts.sort { $0.boot > $1.boot }
         }
-        try setMeta(Self.startupKey, .json(Array(starts.prefix(2))), in: database)
+        try keepStartups(Array(starts.prefix(2)), in: database)
+      }
+    }
+  }
+
+  /// History pruning runs on the sampler. Keep it independent of the size and format of the lists.
+  private func keepStartups(_ starts: [RecordedStartup], in database: Database) throws {
+    try setMeta(Self.startupKey, starts.isEmpty ? nil : .json(starts), in: database)
+    try database.run(
+      "DELETE FROM meta WHERE key GLOB 'startup_items_*' AND key NOT IN (?, ?)",
+      .text(starts.first?.itemsKey ?? ""), .text(starts.last?.itemsKey ?? ""))
+  }
+
+  /// Collect outside the Store lock. A second writer never replaces the first observation.
+  func captureStartup(_ timeline: StartupTimeline, read: () -> StartupSnapshot?) throws {
+    guard let login = timeline.consoleLogin?.time, let boot = timeline.boot?.time else { return }
+    func missingKey(in database: Database) throws -> String? {
+      guard
+        let start = try recordedStartups(in: database).first(where: {
+          $0.login == login && $0.matches(boot)
+        })
+      else { return nil }
+      let exists = try database.rows(
+        "SELECT key FROM meta WHERE key = ?", .text(start.itemsKey), read: { $0.text(0) })
+      return exists.isEmpty ? start.itemsKey : nil
+    }
+    guard try reading(missingKey) != nil,
+      let snapshot = read(), snapshot.login == login, snapshot.boot == boot,
+      snapshot.readAt >= login, snapshot.items.count <= 4096
+    else { return }
+    let encoded = Database.Value.json(snapshot)
+    try locked { database in
+      try database.transaction(.writing) {
+        guard let key = try missingKey(in: database) else { return }
+        try setMeta(key, encoded, in: database)
+      }
+    }
+  }
+
+  /// Claim before posting. A later callback from an older login cannot roll the claim back.
+  public func claimStartupNotification(for timeline: StartupTimeline, enabled: Bool) throws -> Bool
+  {
+    guard enabled, let login = timeline.consoleLogin?.time else { return false }
+    let key = "startup_last_notification"
+    return try locked { database in
+      try database.transaction(.writing) {
+        if let text = try meta(key, in: database) {
+          guard let last = Double(text), last < login.timeIntervalSinceReferenceDate else {
+            return false
+          }
+        }
+        try setMeta(key, .moment(login), in: database)
+        return true
       }
     }
   }
@@ -51,7 +104,7 @@ extension Store {
     let starts = try recordedStartups(in: database)
     let kept = starts.filter { $0.boot >= cutoff }
     if kept.count != starts.count {
-      try setMeta(Self.startupKey, kept.isEmpty ? nil : .json(kept), in: database)
+      try keepStartups(kept, in: database)
     }
   }
 
@@ -79,8 +132,16 @@ extension Store {
           monitorStartedAt: $0.monitorStartedAt, in: database)
       }
       let repeated = starts.contains { $0.matches(boot) && $0.login < login }
+      func items(_ start: RecordedStartup?) throws -> StartupSnapshot? {
+        guard let start, let text = try meta(start.itemsKey, in: database),
+          let list = try? JSONDecoder().decode(StartupSnapshot.self, from: Data(text.utf8)),
+          list.login == start.login, start.matches(list.boot), list.items.count <= 4096
+        else { return nil }
+        return list
+      }
       return StartupReport(
-        current: current, previous: previous, bootKnown: true, repeatedLogin: repeated)
+        current: current, previous: previous, bootKnown: true, repeatedLogin: repeated,
+        changes: try items(recorded)?.changes(since: items(prior)))
     }
   }
 

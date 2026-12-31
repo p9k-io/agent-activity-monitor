@@ -10,6 +10,7 @@ struct OverviewView: View {
       ScrollView {
         VStack(alignment: .leading, spacing: 16) {
           OverloadBanner()
+          if let summary = model.startupSummary { LoginSummaryCard(summary: summary) }
           if !model.settings.isTidyCardClosed { TidyCard() }
           HStack(spacing: 12) {
             ForEach(Resource.allCases, id: \.self) { ResourceTile(resource: $0) }

@@ -13,6 +13,59 @@ extension StartupTimeline {
   }
 }
 
+extension StartupChanges {
+  public var timingTitle: String {
+    let count = timings.count == 1 ? "1 change" : "\(timings.count) changes"
+    return "Start offsets and loading times (\(count))"
+  }
+
+  public var registrationNote: String {
+    switch (comparedDomains.contains(.person), comparedDomains.contains(.system)) {
+    case (true, true): "User job list and Service Management compared."
+    case (true, false): "User job list compared; system registrations unknown."
+    case (false, true): "Service Management compared; user registrations unknown."
+    case (false, false): "Registration changes unknown for both lists."
+    }
+  }
+
+  public var overviewText: String {
+    let registrations =
+      comparedDomains.isEmpty
+      ? "Registration changes unknown"
+      : "\(added.count) new · \(gone.count) gone from \(comparedDomains.count == 2 ? "both lists combined" : comparedDomains.contains(.person) ? "the user list" : "the system list")"
+    return
+      "\(registrations) · Version changes seen: \(versions.count) · Matching installs: \(installations.count)"
+  }
+}
+
+extension StartupChanges.Timing {
+  public var description: String {
+    let origin = domain == .person ? "login" : "boot"
+    let offset =
+      launchOffsetDelta == 0
+      ? "same start offset"
+      : "\(seconds(abs(launchOffsetDelta))) s \(launchOffsetDelta > 0 ? "later" : "earlier")"
+    let duration =
+      durationDelta.map { delta in
+        delta == 0
+          ? "same loading time"
+          : "loading time \(seconds(abs(delta))) s \(delta > 0 ? "longer" : "shorter")"
+      } ?? "loading time unknown"
+    return "\(label) · \(offset) relative to \(origin) · \(duration)"
+  }
+}
+
+extension StartupSummary {
+  public var linkTitle: String { nextStep == nil ? "Review Startup" : "Show What to Check" }
+
+  /// Never put program names or job labels on a locked screen.
+  public var notificationText: String {
+    let cpu = load.map { "Mean CPU: \(Format.cpu($0.cpuPercent))." } ?? "No load readings."
+    return
+      "Boot to login: \(beforeLogin). History after login: \(recordedRanges). \(cpu) Open Startup for details."
+  }
+}
+
 extension StartupLoad {
   public var recordedRanges: String {
     var ranges: [DateInterval] = []

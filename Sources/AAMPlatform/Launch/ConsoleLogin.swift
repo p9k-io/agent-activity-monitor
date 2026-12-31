@@ -8,7 +8,8 @@ public enum SystemStartup {
   public static func timeline(in snapshot: Snapshot) -> StartupTimeline {
     StartupTimeline(
       boot: SystemMachineSource.time(of: "kern.boottime"),
-      consoleLogin: ConsoleLogin.current(at: snapshot.takenAt),
+      // The console record may have appeared since the most recent look.
+      consoleLogin: ConsoleLogin.current(at: .now),
       userID: getuid(), processes: snapshot.processes)
   }
 }
