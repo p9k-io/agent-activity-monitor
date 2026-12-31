@@ -108,6 +108,10 @@ To go back:
 
 ## Checking a build by hand
 
+Include Startup in the release evidence. Capture the debug build with `-demo YES -showWindow YES -section startup`. Check the two different offsets, missing ranges, program measurements and suggestions. Search for a stopped item with the keyboard. Check VoiceOver reads the sources and states. Try `-scene bare` and `-scene no-data` separately. In the demo, click **Open Login Items** and check that the terminal prints `Opens System Settings: Login Items`. System Settings should stay closed.
+
+With an isolated store and demo mode off, start outside Startup and check that the first look is recorded. Open Startup, check the times against macOS and distinguish incomplete sources from an empty list. Click **Open Login Items** and verify that System Settings opens to Login Items. Leave all settings unchanged. Repeat the CPU and disk checks above after this change. Record the build and results, including the release rehearsal on a disposable copy.
+
 ```sh
 codesign --verify --deep --strict --verbose=2 "dist/Agent Activity Monitor.app"
 spctl --assess --verbose=2 "dist/Agent Activity Monitor.app"

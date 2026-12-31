@@ -20,6 +20,7 @@ struct WatchedMac {
   /// How a person hears of something while they look elsewhere.
   let notifier: any Notifying
   let history: HistoryModel
+  let startup: StartupSource
   /// Where it is kept what a person has chosen.
   let defaults: UserDefaults
   let loginItem: LoginItem
@@ -72,7 +73,7 @@ extension WatchedMac {
       history: HistoryModel(
         source: store,
         mac: MachineSize(cores: process.processorCount, memory: process.physicalMemory)),
-      defaults: .app, loginItem: .system, elsewhere: .system,
+      startup: .system(store), defaults: .app, loginItem: .system, elsewhere: .system,
       home: NSHomeDirectory(), now: { Date() },
       thermalState: { process.thermalState },
       canSee: { $0.occlusionState.contains(.visible) }, show: bringToFront,

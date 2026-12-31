@@ -64,6 +64,18 @@ Choose a process in **Processes** to see what it is for, whom it belongs to, how
 
 ![The CPU use of the last 24 hours, with what ran during an overload in the morning](docs/images/history.png)
 
+### What happened at startup
+
+Open **Startup** to see when the Mac booted, when your account logged in at the console and when the current Finder and Dock processes started. Either process can restart. macOS doesn't tell the monitor when you typed your password or when the desktop became usable.
+
+When the console login time is known and History is available, **This login** shows the first five minutes after login. A second column appears only if the monitor recorded a previous boot. It shows the first five minutes after the first login recorded for that boot.
+
+Read the ranges in seconds from each login. Only clock minutes entirely inside the window count. A recorded minute can contain just one look. Gaps include time still to come. Program details can disappear sooner than the Mac totals. Different ranges can explain different totals, and a busy program alone doesn't explain a delay.
+
+Search Background items by label or property list path, including items that aren't running. **Refresh** updates the selected view. An incomplete source can hide items. **Open Login Items** takes you to System Settings, where you decide what opens at login. Startup changes no Background items or Cleanup rules.
+
+![Startup compares the first five minutes after this login with the previous recorded boot, showing gaps in History and which programs used the most resources](docs/images/startup.png)
+
 ### What looks odd
 
 Further down, **Cleanup** names what is worth a look: programs that nobody signed or that were changed since, and background items that are new, run from a hidden folder, download something when they start, or failed the last time they ran. Most of that is harmless.
@@ -192,6 +204,8 @@ None of these tools ends a process. Requests can include only processes attribut
 ![Requests that wait for a decision. Each says who asked, a Claude Code Session for example, and why](docs/images/requests.png)
 
 ## What it remembers
+
+For Startup, the app keeps the boot time, first observed console login and first look for up to two boots within History's retention period. It also keeps the next login time if it cuts the five minutes short. The list you search in Startup stays in memory. Startup needs no administrator privileges and saves no system messages, command lines or environment values.
 
 The default store is `~/Library/Application Support/io.p9k.agent-activity-monitor/aam.sqlite`. The app requests owner-only permissions for a new folder and tries to restrict the file to your account. If you set `AAM_STORE`, choose a file in a private folder. The store holds:
 

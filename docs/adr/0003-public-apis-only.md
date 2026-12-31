@@ -17,6 +17,7 @@ One function is deprecated: `SMCopyAllJobDictionaries` of ServiceManagement tell
   - `ps`: CPU time and memory of other users' processes when `libproc` returns `EPERM`. CPU estimates carry over for up to five minutes of awake time. The last memory figure can persist longer. Before the first answer these processes count as using nothing.
   - `nettop`: TCP ports of other users. Without it the app says so.
   - `launchctl list`: what launchd runs for the person. Its last answer holds until the next.
+  - Startup uses `kern.boottime`, the account's single current `console` entry in `utmpx` and process start times from a look. Missing or ambiguous observations stay unknown. Startup asks for the user and system lists and reads property lists on demand. A missing source is reported even if other sources returned items.
   - `taskpolicy`: to slow processes down and speed them up. What stays slow is tried again at the next look.
   - `xcrun simctl`: to shut a simulator down. The app says when it could not within a minute.
   - cmux's own tool: to name its panels and show one. Its last answer holds until the next. Before the first one only the Host is known. The command line tool does not ask, because it does not print those names.

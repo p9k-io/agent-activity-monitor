@@ -89,6 +89,7 @@ final class AppModel {
   private var isHeldBack = false
   /// The look that goes on, or the last one there was.
   private var latest: Task<Sample, Never>?
+  private(set) var startupRecording: Task<Bool, Never>?
   /// The settings on their way to the Sampler, or the last ones that were.
   private var handover: Task<Void, Never>?
   /// What macOS was asked last about notifications.
@@ -320,6 +321,13 @@ final class AppModel {
     var detail = detail.union(watchers.detail)
     if isReminderDue { detail.formUnion([.profiles, .sockets]) }
     let sample = await mac.sampler.tick(detail)
+    if startupRecording == nil, let record = mac.startup.record,
+      !sample.observation.snapshot.processes.isEmpty
+    {
+      startupRecording = Task.detached { [snapshot = sample.observation.snapshot] in
+        record(snapshot)
+      }
+    }
     await mac.control.followUp(on: sample, of: mac.sampler)
     if let found = try? await mac.store?.aside({ try $0.requests() }), found != requests {
       requests = found

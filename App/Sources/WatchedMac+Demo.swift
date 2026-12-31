@@ -11,14 +11,16 @@
     static func demo() -> WatchedMac {
       let scene = DemoData.scene(chosenNames())
       let parts = DemoParts(scene)
+      let history = DemoHistory(of: scene)
       takeSteps(of: parts.mac)
       return WatchedMac(
         sampler: parts.sampler, store: parts.store, storeProblem: scene.storeProblem,
         control: parts.mac, notifier: DemoNotifier(isAllowed: scene.canNotify),
         history: HistoryModel(
-          source: scene.storeProblem == nil ? DemoHistory(of: scene) : nil,
+          source: scene.storeProblem == nil ? history : nil,
           mac: DemoHistory.mac
         ) { DemoHistory.now },
+        startup: .demo(history, recorded: scene.isRecorded, available: scene.storeProblem == nil),
         defaults: defaults(for: scene), loginItem: loginItem(), elsewhere: elsewhere,
         home: DemoData.home, now: { parts.mac.now }, thermalState: { scene.heat },
         // Whoever takes pictures of it may do so behind a locked screen.

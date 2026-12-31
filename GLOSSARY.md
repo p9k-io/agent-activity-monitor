@@ -173,6 +173,9 @@ _Avoid_: resume, unthrottle, speed up
 What Programs, Sessions, Projects and the whole Mac have used in the last 30 days, recorded while the app runs. It is kept by the minute, and for Programs by the hour after three days.
 _Avoid_: reports, log, statistics
 
+**Startup**:
+The view of a boot, a console login and the starts of the current Finder and Dock. It shows History for the first five minutes after login and a separate, current list of Background items. A recorded minute contains at least one reading. How much of the minute was observed is unknown.
+
 **Store**:
 The one file in which the app and `aam` keep what they remember. To a person the app calls it "its data".
 _Avoid_: database, cache

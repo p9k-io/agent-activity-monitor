@@ -40,6 +40,22 @@
       }
     }
 
+    func startup(at login: Date) -> StartupReport {
+      let month = month
+      func load(_ login: Date) -> StartupLoad {
+        let period = DateInterval(start: login, duration: StartupLoad.duration)
+        let minutes = month.minutes.filter { $0.isIn(period) }
+        let programs = minutes.filter { $0.start >= month.firstMinuteOfPrograms }.map {
+          ($0.start, month.programs(in: [$0]))
+        }
+        return StartupLoad(
+          login: login, until: period.end, minutes: minutes,
+          programsByMinute: Dictionary(uniqueKeysWithValues: programs), monitorStartedAt: login + 8)
+      }
+      let previous = month.starts.dropLast().last.map { load($0 + 29.875) }
+      return StartupReport(current: load(login), previous: previous, bootKnown: true)
+    }
+
     func loadHistory(of period: DateInterval, mostSteps: Int) throws -> LoadHistory {
       LoadHistory(
         of: period, minutes: month.minutes.filter { $0.isIn(period) },

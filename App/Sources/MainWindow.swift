@@ -29,6 +29,7 @@ struct MainWindow: View {
         case .cleanup: CleanupView()
         case .requests: RequestsView()
         case .history: HistoryView()
+        case .startup: StartupView()
         }
       }
       .navigationTitle(model.section.rawValue)
@@ -74,7 +75,7 @@ private struct SectionRow: View {
     switch section {
     case .cleanup: model.canGo.count
     case .requests: model.pendingRequests.count
-    case .overview, .processes, .ports, .projects, .history: 0
+    case .overview, .processes, .ports, .projects, .history, .startup: 0
     }
   }
 }
