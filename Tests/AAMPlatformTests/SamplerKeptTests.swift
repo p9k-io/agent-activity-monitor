@@ -40,6 +40,20 @@ struct SamplerKeptTests {
 
   static func pids(_ kept: [Kept]) -> [Int32] { kept.map(\.key.pid).sorted() }
 
+  @Test func keepReadMustSucceedOnThisLook() async throws {
+    let source = ScriptedSource([Snapshot(takenAt: epoch, processes: [Self.npm])])
+    let absent = Sampler(
+      source: source, observer: Observer(source: source, adapters: []), store: nil, ownUser: 501)
+    #expect(await !absent.tick().hasReadKept)
+    let sampler = sampler((10, [Self.npm]), (20, [Self.npm]), (30, [Self.npm]))
+    #expect(await sampler.tick().hasReadKept)
+    try store.stopKeeping([Self.npm.key])
+    let empty = await sampler.tick()
+    #expect(empty.hasReadKept && empty.facts.kept.isEmpty)
+    try Database(url: scratch.url.appendingPathComponent("aam.sqlite")).execute("DROP TABLE kept")
+    #expect(await !sampler.tick().hasReadKept)
+  }
+
   @Test func `what something kept has started is kept from then on when that ends`() async throws {
     let sampler = sampler(
       (10, [Self.npm, Self.server(below: 200)]), (20, [Self.server(below: 1)]))

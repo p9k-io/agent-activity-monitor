@@ -4,8 +4,7 @@
 #   2. No source outside that module sends a signal to a process, asks another application to
 #      quit, or starts a tool that does.
 #   3. No source outside that module changes how fast a process runs.
-#   4. launchd, which can end and restart processes as well, is only asked what it runs. No source
-#      outside that module gives it a job or takes one away.
+#   4. Only AAMCleanup may ask launchd to start a checked personal Background item (ADR 0007).
 #   5. cmux, which can close a terminal and end the Session in it, is only asked what its panels are
 #      called and told to show one.
 #   6. Nothing the command line tool is built from depends on that module.
@@ -58,17 +57,21 @@ speeds=$(
 )
 complain "Only Sources/AAMCleanup may change how fast a process runs:" "$speeds"
 
-# One place runs the tool, with one argument, written on one line. The module without any input
+# Each invocation has fixed arguments, written on one line. The module without any input
 # and output makes commands for a person to copy, and cannot run them. Tests bring their own tool.
 asks='^Sources/AAMPlatform/Launch/[^:]+:[0-9]+:[[:space:]]*URL\(fileURLWithPath: "/bin/launchctl"\), arguments: \["list"\]\)$'
 tells='^Sources/AAMCore/[^:]+:[0-9]+:[^/]*[^/"]launchctl (bootout|disable) '
+start='^Sources/AAMCleanup/MeterStart\.swift:[0-9]+:[[:space:]]*URL\(fileURLWithPath: "/bin/launchctl"\), arguments: \["kickstart"\]\)$'
+target='^Sources/AAMCleanup/MeterStart\.swift:[0-9]+:[[:space:]]*return runner\.output\(adding: \[target\]\) != nil$'
 launchd=$(
   {
-    code 'launchctl' | grep -vE -e "$asks" -e "$tells"
+    code 'launchctl' | grep -vE -e "$asks" -e "$tells" -e "$start"
+    code 'runner|\.output\(|"-k"' | grep '^Sources/AAMCleanup/MeterStart\.swift:' \
+      | grep -vE -e "$target" -e '^Sources/AAMCleanup/MeterStart\.swift:[0-9]+:[[:space:]]*private static let runner = ToolRunner\($'
     grep -rn '/bin/launchctl' Tests
   } || true
 )
-complain "launchctl may be run only in Sources/AAMPlatform/Launch, and only to list:" "$launchd"
+complain "Only the listing and the checked Start in MeterStart are allowed:" "$launchd"
 
 # Unregistering a helper can end it. Check where the app gets the service, since it may register
 # or unregister it elsewhere. SMAppService.mainApp only changes the app's own login setting.
@@ -132,9 +135,10 @@ complain "Nobody has looked at what these modules do, or they belong to somebody
 # What is looked up by its name while the app runs needs no import and no name in the code.
 lookups=$(
   code '(^|[^[:alnum:]_])(dlopen|dlsym|NSClassFromString|NSSelectorFromString|_silgen_name|objc_[a-zA-Z]+|CFBundleGet(Function|Data)Pointer)' \
-    | grep -v '^Sources/AAMPlatform/Launch/SystemJobs\.swift:' || true
+    | grep -vE -e '^Sources/AAMPlatform/Launch/SystemJobs\.swift:' \
+      -e '^Sources/AAMCleanup/MeterJob\.swift:[0-9]+:[[:space:]]*(guard let framework = dlopen\(library, RTLD_LAZY\)|guard let function = dlsym\(framework, "SMJobCopyDictionary"\)|let name = dlsym\(framework, "kSMDomainUserLaunchd"\)),?$' || true
 )
-complain "Only Sources/AAMPlatform/Launch/SystemJobs.swift may look something up by its name:" \
+complain "Only SystemJobs and MeterJob may look up the public launchd readers:" \
   "$lookups"
 
 # Another program can do whatever this one must not. One place starts them and gives up on one that
@@ -159,7 +163,9 @@ tools='"(/bin/(launchctl|ps)|/usr/bin/nettop|/usr/sbin/taskpolicy|(/Applications
 simulators='^Sources/AAMCleanup/SimulatorControl\.swift:'
 programs=$(
   code "$folders" | grep -vE '^(Sources/AAMCore|App/Sources)/' \
-    | sed -E -e "s#$tools##g" -e "\\#$simulators#s#\"/usr/bin/xcrun\"##" | grep -E "$folders" || true
+    | sed -E -e "s#$tools##g" -e "\\#$simulators#s#\"/usr/bin/xcrun\"##" \
+      -e '/^Sources\/AAMCleanup\/Meter\.swift:/s#"/usr/(bin/vm_stat|sbin/iostat)"##g' \
+    | grep -E "$folders" || true
 )
 complain "Nobody has looked at what these programs do:" "$programs"
 

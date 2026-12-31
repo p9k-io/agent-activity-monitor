@@ -4,8 +4,8 @@ import Foundation
 
 public enum ServiceSource {
   @concurrent public static func read(_ sample: Sample) async -> ServiceInventory {
-    let launch = LaunchdItems().inventory(registrationsOnly: true, cached: sample.facts.launch)
     let mounts = ServiceTargets.mounts()
+    let launch = LaunchdItems().services(ServiceFiles(mounts: mounts))
     var targets: [String: ServiceInventory.Target] = [:]
     for row in launch.rows {
       guard let item = row.item, !item.isApple, let path = item.program, targets[path] == nil else {
@@ -49,18 +49,25 @@ enum ServiceTargets {
   static func check(
     _ path: String, mounts: [String]?, lookup: (String) -> ServiceInventory.Target
   ) -> ServiceInventory.Target {
-    guard let mounts, !path.utf8.contains(0), !path.contains("//"), !path.hasSuffix("/"),
-      ["/Applications/", "/Library/", "/opt/", "/usr/local/"].contains(where: path.hasPrefix),
-      !path.split(separator: "/").contains(where: { $0 == "." || $0 == ".." })
+    guard ["/Applications/", "/Library/", "/opt/", "/usr/local/"].contains(where: path.hasPrefix),
+      isLocal(path, mounts: mounts)
     else { return .unknown }
+    return lookup(path)
+  }
+
+  static func isLocal(_ path: String, mounts: [String]?) -> Bool {
+    guard let mounts, path.hasPrefix("/"), !path.utf8.contains(0), !path.contains("//"),
+      !path.hasSuffix("/"),
+      !path.split(separator: "/").contains(where: { $0 == "." || $0 == ".." })
+    else { return false }
     let lower = path.lowercased()
     for mount in mounts {
       let prefix = mount.lowercased()
       for candidate in [lower, "/system/volumes/data" + lower] {
-        if candidate == prefix || candidate.hasPrefix(prefix + "/") { return .unknown }
+        if candidate == prefix || candidate.hasPrefix(prefix + "/") { return false }
       }
     }
-    return lookup(path)
+    return true
   }
 
   /// Only metadata. A symlink anywhere in the path makes the result uncertain.

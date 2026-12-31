@@ -46,14 +46,20 @@ public final class LaunchdItems: LaunchItemSource {
     self.inventoryJobs = inventoryJobs ?? systemJobs
   }
 
-  /// Ask off the main thread, independently of the sampler. Services reuses the property lists
-  /// already read by the sampler so opening it never follows paths from a property list.
-  public func inventory(registrationsOnly: Bool = false, cached: LaunchState? = nil)
-    -> LaunchInventory
-  {
+  public func inventory(registrationsOnly: Bool = false) -> LaunchInventory {
+    current(registrationsOnly: registrationsOnly, serviceFiles: nil)
+  }
+
+  /// Off the sampler path. Read files once per request without resolving any program paths.
+  func services(_ files: ServiceFiles) -> LaunchInventory {
+    current(registrationsOnly: false, serviceFiles: files)
+  }
+
+  private func current(registrationsOnly: Bool, serviceFiles: ServiceFiles?) -> LaunchInventory {
     let readAt = Date.now
     return inventory(
-      readAt: readAt, listing: tool.output(), registrationsOnly: registrationsOnly, cached: cached
+      readAt: readAt, listing: tool.output(), registrationsOnly: registrationsOnly,
+      serviceFiles: serviceFiles
     ) {
       let table = KernelProcessTable.read()
       guard !table.isEmpty else { return nil }
@@ -64,17 +70,18 @@ public final class LaunchdItems: LaunchItemSource {
   func inventory(
     readAt: Date, listing: String?, processes: [ProcessRecord.Key]?,
     registrationsOnly: Bool = false,
-    cached: LaunchState? = nil
+    serviceFiles: ServiceFiles? = nil
   ) -> LaunchInventory {
     inventory(
-      readAt: readAt, listing: listing, registrationsOnly: registrationsOnly, cached: cached
+      readAt: readAt, listing: listing, registrationsOnly: registrationsOnly,
+      serviceFiles: serviceFiles
     ) {
       processes
     }
   }
 
   private func inventory(
-    readAt: Date, listing: String?, registrationsOnly: Bool, cached: LaunchState? = nil,
+    readAt: Date, listing: String?, registrationsOnly: Bool, serviceFiles: ServiceFiles?,
     keys: () -> [ProcessRecord.Key]?
   ) -> LaunchInventory {
     let person = listing.flatMap(LaunchctlOutput.parse).map {
@@ -84,21 +91,29 @@ public final class LaunchdItems: LaunchItemSource {
     // Read after both listings so a PID reused since either cannot supply a start.
     let processes = keys()
     if registrationsOnly {
-      let files = cached.map { state in
-        Array(state.person.items.values) + (state.system.map { Array($0.items.values) } ?? [])
-      }
       return LaunchInventory(
-        readAt: readAt, person: person, system: system, files: files, keys: processes,
-        incompleteFiles: cached != nil)
+        readAt: readAt, person: person, system: system, files: nil, keys: processes,
+        incompleteFiles: false)
     }
     var incomplete = false
     var items: [LaunchItem] = []
-    let folders = places(onFailure: { incomplete = true })
+    let folders = places(serviceFiles: serviceFiles, onFailure: { incomplete = true })
     for folder in folders {
       let names = Self.names(
-        in: folder.path, endingWith: ".plist", onFailure: { incomplete = true })
+        in: folder.path, endingWith: ".plist", serviceFiles: serviceFiles,
+        onFailure: { incomplete = true })
       for name in names {
         let path = folder.path + "/" + name
+        if let serviceFiles {
+          guard let (info, data) = serviceFiles.read(path),
+            let item = Self.serviceItem(data, stamp: FileStamp(info), path: path, folder: folder)
+          else {
+            incomplete = true
+            continue
+          }
+          items.append(item)
+          continue
+        }
         guard let data = FileManager.default.contents(atPath: path),
           let fields = try? PropertyListDecoder().decode(StartupPropertyList.self, from: data),
           !fields.label.isEmpty
@@ -117,6 +132,32 @@ public final class LaunchdItems: LaunchItemSource {
     return LaunchInventory(
       readAt: readAt, person: person, system: system, files: items, keys: processes,
       incompleteFiles: incomplete)
+  }
+
+  private static func serviceItem(_ data: Data, stamp: FileStamp, path: String, folder: Place)
+    -> LaunchItem?
+  {
+    guard
+      let fields = try? PropertyListSerialization.propertyList(from: data, format: nil)
+        as? [String: Any], let label = fields["Label"] as? String, !label.isEmpty
+    else { return nil }
+    let program: String?
+    if fields["Program"] != nil {
+      program = fields["Program"] as? String
+    } else if let relative = fields["BundleProgram"] as? String {
+      program = folder.application.map { $0 + "/" + relative }
+    } else {
+      program = (fields["ProgramArguments"] as? [String])?.first
+    }
+    let seconds = fields["StartInterval"] as? Int ?? 0
+    return LaunchItem(
+      label: label, file: path,
+      program: program.flatMap { $0.hasPrefix("/") && !$0.utf8.contains(0) ? $0 : nil },
+      restart: restart(fields), everySeconds: seconds > 0 ? seconds : nil,
+      hasSchedule: hasSchedule(fields["StartCalendarInterval"]),
+      triggers: Set(LaunchItem.Trigger.allCases.filter { isSet(fields[$0.rawValue]) }),
+      isApple: folder.isApple, isSystemWide: folder.isSystemWide,
+      runsWithoutDesktop: runsWithoutDesktop(fields["LimitLoadToSessionType"]), stamp: stamp)
   }
 
   /// This takes milliseconds, unless launchd does not answer. Then it takes until the tool runs
@@ -201,9 +242,10 @@ public final class LaunchdItems: LaunchItemSource {
 
   /// When two items of one domain have the same label, the one from the later folder counts. What
   /// macOS came with comes before the rest, because nobody may hide behind its labels.
-  private func places(onFailure: () -> Void = {}) -> [Place] {
+  private func places(serviceFiles: ServiceFiles? = nil, onFailure: () -> Void = {}) -> [Place] {
     let applications = Self.names(
-      in: root + "/Applications", endingWith: ".app", onFailure: onFailure
+      in: root + "/Applications", endingWith: ".app", serviceFiles: serviceFiles,
+      onFailure: onFailure
     ).map {
       root + "/Applications/" + $0
     }
@@ -230,8 +272,16 @@ public final class LaunchdItems: LaunchItemSource {
   }
 
   private static func names(
-    in folder: String, endingWith ending: String, onFailure: () -> Void = {}
+    in folder: String, endingWith ending: String, serviceFiles: ServiceFiles? = nil,
+    onFailure: () -> Void = {}
   ) -> [String] {
+    if let serviceFiles {
+      guard let entries = serviceFiles.names(folder) else {
+        onFailure()
+        return []
+      }
+      return entries.filter { $0.hasSuffix(ending) }.sorted()
+    }
     do {
       let names = try FileManager.default.contentsOfDirectory(atPath: folder)
       return names.filter { $0.hasSuffix(ending) }.sorted()
