@@ -110,6 +110,21 @@ struct CleanupCandidatesTests {
 
   // MARK: What launchd runs
 
+  @Test func `induced load does not change what rules watch or ask launchd to refresh`() {
+    let simulator = ProcessRecord.make(
+      240, path: "/Library/Developer/CoreSimulator/Volumes/x/usr/libexec/backboardd",
+      cwd: Scene.storefront)
+    let base = Scene.leftBehind(Self.script, Self.server)
+    let mixed = base.with { $0.processes.append(simulator) }
+    #expect(mixed.findings.contains { $0.kind == .forgottenInducedLoad })
+    for rules in [Self.both, [.leftovers], [.idleDevServers]] {
+      let expected = asked(base, for: rules)
+      let actual = asked(mixed, for: rules)
+      #expect(actual.findings == expected.findings)
+      #expect(actual.needsYoungerLaunchState == expected.needsYoungerLaunchState)
+    }
+  }
+
   @Test(arguments: [script, server])
   func `what launchd runs is not watched`(process: ProcessRecord) {
     let scene = Scene.leftBehind(process)

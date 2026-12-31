@@ -47,7 +47,7 @@ public struct StalenessRules: Sendable {
           findings += pass.idleDevServers(in: group)
         }
       }
-      findings += pass.looseFindings(in: project)
+      findings += pass.looseFindings(in: project, includeInducedLoad: true)
     }
     findings += pass.idleHelpers(besides: findings)
     return (Self.sorted(findings), pass.needsYoungerLaunchState)
@@ -76,7 +76,7 @@ public struct StalenessRules: Sendable {
       for group in project.sessions where pass.idleSession(group) == nil {
         found += pass.idleDevServers(in: group)
       }
-      found += early.looseFindings(in: project)
+      found += early.looseFindings(in: project, includeInducedLoad: false)
     }
     return (
       Self.sorted(found.filter { CleanupRule(for: $0).map(rules.contains) == true }),
@@ -210,7 +210,9 @@ private struct Pass {
 
   // MARK: Loose processes
 
-  mutating func looseFindings(in project: ProjectInventory) -> [StaleFinding] {
+  mutating func looseFindings(
+    in project: ProjectInventory, includeInducedLoad: Bool
+  ) -> [StaleFinding] {
     // What may belong to a Session that lives is neither found nor ended with what is.
     let loose = project.loose.filter { !$0.isOwnerUnknown }
     let members = Set(loose.map(\.process.pid))
@@ -241,6 +243,8 @@ private struct Pass {
         because: .orphan(formerSession: former, since: since))
     }
 
+    // Only the manual review needs the Project's last Session end for induced load.
+    guard includeInducedLoad else { return findings }
     let induced = loose.filter {
       !$0.isOrphan && Self.isInduced($0)
         && tree.parent(of: $0.process.pid).map { members.contains($0.pid) } != true
