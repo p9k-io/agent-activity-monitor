@@ -46,7 +46,7 @@ let package = Package(
     .testTarget(name: "AAMCoreTests", dependencies: ["AAMCore"], swiftSettings: settings),
     .testTarget(
       name: "AAMPlatformTests",
-      dependencies: ["AAMCore", "AAMPlatform", "aam", "aam-test-helper"],
+      dependencies: ["AAMCore", "AAMPlatform", "aam", "aam-test-helper", "aam-signature-helper"],
       swiftSettings: settings
     ),
     .testTarget(
@@ -56,5 +56,10 @@ let package = Package(
     ),
     // A process the tests may start, inspect and end. It is never shipped.
     .executableTarget(name: "aam-test-helper", path: "Tests/TestHelper", swiftSettings: settings),
+    // Reads signatures for a test that needs a process which is no part of macOS. It is never
+    // shipped either.
+    .executableTarget(
+      name: "aam-signature-helper", dependencies: ["AAMPlatform"], path: "Tests/SignatureHelper",
+      swiftSettings: settings),
   ]
 )

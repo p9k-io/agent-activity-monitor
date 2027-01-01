@@ -9,13 +9,15 @@ public struct Memory: Sendable, Equatable {
   public struct PastSession: Sendable, Equatable, Codable {
     public var project: Project
     public var title: String?
-    public var markers: [String: String]
+    /// Everything the Session has ever claimed. What it started long ago still carries it.
+    public var markers: [String: Set<String>]
     public var lastSeenAt: Date
     /// Nil while the Session is running.
     public var endedAt: Date?
 
     public init(
-      project: Project, title: String?, markers: [String: String], lastSeenAt: Date, endedAt: Date?
+      project: Project, title: String?, markers: [String: Set<String>], lastSeenAt: Date,
+      endedAt: Date?
     ) {
       self.project = project
       self.title = title
@@ -36,84 +38,72 @@ public struct Memory: Sendable, Equatable {
     }
   }
 
-  public var sessions: [SessionID: PastSession] = [:]
+  public var sessions: PastSessions = [:]
   public var lineage: [ProcessRecord.Key: Lineage] = [:]
-  /// When each followed process last used a noticeable amount of CPU.
-  public var lastBusyAt: [ProcessRecord.Key: Date] = [:]
-  /// When CPU use was last measured. `lastBusyAt` says nothing about the time after it.
+  /// What is known about the work of each process of the current user.
+  public var activity: [ProcessRecord.Key: Activity] = [:]
+  /// When activity was last judged. `activity` says nothing about the time after it.
   public var activityAsOf: Date?
-
-  /// A pause in measuring longer than this means anything may have happened meanwhile.
-  public static let longestActivityGap: TimeInterval = 120
+  /// How long the Mac had been awake by then.
+  public var activityAwake: Duration?
+  /// When this version took over what version 0.1.1 had remembered. Nil when there was nothing to
+  /// take over. A Session last seen before it was judged by what that version knew.
+  public var migratedAt: Date?
 
   public static let empty = Memory()
 
   public init() {}
 
-  /// Remembers what an observation shows.
-  ///
-  /// - Parameters:
-  ///   - usage: CPU use since the previous observation, when there was one.
-  ///   - busyAbove: CPU use, in percent of one core, from which a process counts as busy.
-  public mutating func absorb(
-    _ observation: Reading, usage: Usage? = nil, busyAbove: Double = 1
-  ) {
+  /// Remembers the Sessions an observation shows, and which processes belong to them.
+  public mutating func absorb(_ observation: Reading) {
     let now = observation.snapshot.takenAt
     var live: Set<SessionID> = []
-    var followed: [ProcessRecord.Key] = []
 
     // A Session whose root process reports another identifier than before, as after starting
     // over, is the same Session. What was remembered for it goes on under the new identifier
     // instead of being left behind by a Session that seems to have ended.
     let reported = Set(observation.sessions.map(\.id))
+    var earlier: [SessionID: [String: Set<String>]] = [:]
     for session in observation.sessions {
-      guard let before = lineage[session.root]?.session, before != session.id,
-        !reported.contains(before)
-      else { continue }
-      for (key, entry) in lineage where entry.session == before {
-        lineage[key] = Lineage(session: session.id, project: entry.project)
+      for window in session.windows {
+        guard let before = lineage[window]?.session, !reported.contains(before) else { continue }
+        for (key, entry) in lineage where entry.session == before {
+          lineage[key] = Lineage(session: session.id, project: entry.project)
+        }
+        let markers = sessions.removeValue(forKey: before)?.markers ?? [:]
+        earlier[session.id] = markers.union(earlier[session.id] ?? [:])
       }
-      sessions[before] = nil
     }
 
     for project in observation.inventory.projects {
       for group in project.sessions {
         let session = group.session
         live.insert(session.id)
+        let known = (sessions[session.id]?.markers ?? [:]).union(earlier[session.id] ?? [:])
         sessions[session.id] = PastSession(
-          project: session.project, title: session.title, markers: session.markers,
+          project: session.project, title: session.title, markers: known.union(session.markers),
           lastSeenAt: now, endedAt: nil)
         for attributed in group.processes {
           lineage[attributed.process.key] = Lineage(session: session.id, project: session.project)
-          followed.append(attributed.process.key)
         }
       }
-      followed.append(contentsOf: project.loose.map(\.process.key))
     }
 
-    for (id, session) in sessions where !live.contains(id) && session.endedAt == nil {
+    for id in sessions.running.keys where !live.contains(id) {
       sessions[id]?.endedAt = now
-    }
-
-    if let usage {
-      // Whoever only looks, without measuring CPU, learns nothing about activity.
-      let resumed = activityAsOf.map { now.timeIntervalSince($0) > Self.longestActivityGap } ?? true
-      for key in followed
-      where resumed || lastBusyAt[key] == nil || usage.cpuPercent(of: key) >= busyAbove {
-        lastBusyAt[key] = now
-      }
-      activityAsOf = now
     }
 
     let alive = Set(observation.snapshot.processes.map(\.key))
     lineage = lineage.filter { alive.contains($0.key) }
-    lastBusyAt = lastBusyAt.filter { alive.contains($0.key) }
   }
 
+  /// Goes through all Sessions and makes an index of them out of date, so it is nothing for
+  /// every look.
   public mutating func forget(sessionsEndedBefore date: Date) {
-    sessions = sessions.filter { _, session in
-      guard let endedAt = session.endedAt else { return true }
-      return endedAt >= date
+    for (id, session) in sessions.ended {
+      if let endedAt = session.endedAt, endedAt < date {
+        sessions[id] = nil
+      }
     }
   }
 }

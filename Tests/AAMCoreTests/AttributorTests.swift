@@ -26,6 +26,26 @@ struct AttributorTests {
     #expect(result.unattributed.map(\.pid) == [50])
   }
 
+  @Test func `a kind that a catalogue has learned is that of the program that runs now`() {
+    let shell = ProcessRecord.make(101, parent: 100, path: "/bin/zsh")
+    // The same process, after it has replaced its program.
+    let vite = ProcessRecord.make(
+      101, parent: 100, path: "/opt/bin/node", arguments: ["node", "node_modules/.bin/vite"])
+    var catalog = ProgramCatalog.standard
+    func kinds(_ processes: ProcessRecord...) -> [ProcessKind]? {
+      Attributor().inventory(
+        of: Snapshot(takenAt: epoch, processes: processes), sessions: [.make("s1", root: root)],
+        catalog: catalog
+      ).projects.first?.sessions.first?.processes.map(\.kind)
+    }
+
+    catalog.learn([root, shell])
+    #expect(kinds(root, shell) == [.harness, .other])
+    #expect(kinds(root, vite) == [.harness, .devServer])
+    catalog.learn([root, vite])
+    #expect(kinds(root, vite) == [.harness, .devServer])
+  }
+
   @Test func `a Session started inside another owns its own subtree`() throws {
     let inner = ProcessRecord.make(110, parent: 101, path: "/opt/bin/codex")
     let innerChild = ProcessRecord.make(111, parent: 110, path: "/opt/bin/node")
@@ -45,7 +65,7 @@ struct AttributorTests {
   }
 
   @Test func `a process outside the tree that carries the Session marker is Tagged`() throws {
-    let session = Session.make("s1", root: root, markers: ["SESSION_ID": "s1"])
+    let session = Session.make("s1", root: root, markers: ["SESSION_ID": ["s1"]])
     let escaped = ProcessRecord.make(
       300, parent: 1, path: "/opt/bin/node", markers: ["SESSION_ID": "s1"])
 
@@ -58,7 +78,7 @@ struct AttributorTests {
   }
 
   @Test func `a marker that matches no live Session attributes nothing`() {
-    let session = Session.make("s1", root: root, markers: ["SESSION_ID": "s1"])
+    let session = Session.make("s1", root: root, markers: ["SESSION_ID": ["s1"]])
     let stranger = ProcessRecord.make(
       300, parent: 1, path: "/opt/bin/node", markers: ["SESSION_ID": "gone"])
 

@@ -49,3 +49,53 @@ enum Helper {
     return (process, trigger)
   }
 }
+
+/// The helper in a mode that works when it is asked to and stays until it is let go of.
+struct WorkingHelper {
+  private let process = Process()
+  private let input = Pipe()
+  private let output = Pipe()
+
+  /// - Parameters:
+  ///   - argument: What the mode wants to know, such as an amount or an address.
+  ///   - program: The helper, or a copy of it.
+  init(
+    _ mode: String, _ argument: some CustomStringConvertible, in directory: URL? = nil,
+    from program: URL = Helper.url
+  ) throws {
+    process.executableURL = program
+    process.arguments = [mode, argument.description]
+    process.currentDirectoryURL = directory
+    process.standardInput = input
+    process.standardOutput = output
+    try process.run()
+  }
+
+  var pid: Int32 { process.processIdentifier }
+
+  /// Returns once the work is done, with the lines printed on the way.
+  func work() throws -> [String] {
+    try input.fileHandleForWriting.write(contentsOf: Data([1]))
+    var printed = Data()
+    while !printed.suffix(5).elementsEqual("done\n".utf8) {
+      let more = output.fileHandleForReading.availableData
+      guard !more.isEmpty else { throw EndedEarly() }
+      printed.append(more)
+    }
+    return String(decoding: printed, as: UTF8.self).split(separator: "\n").dropLast()
+      .map(String.init)
+  }
+
+  func letGo() {
+    dismiss()
+    process.waitUntilExit()
+  }
+
+  /// Lets go without waiting for the end. An `async` test may not wait on whatever thread it has
+  /// come to, because the process reports to the one that started it.
+  func dismiss() {
+    try? input.fileHandleForWriting.close()
+  }
+
+  struct EndedEarly: Error {}
+}

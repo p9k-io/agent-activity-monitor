@@ -19,10 +19,12 @@ public struct SimulatorLinker: InducedLoadLinker {
     let tree = ProcessTree(snapshot.processes)
     return roots.map { root in
       let device = deviceIdentifier(of: root)
+      let name = device.flatMap(deviceName)
       return InducedLoad(
         id: "simulator:\(device ?? String(root.pid))",
         kind: .simulator(device: device),
-        title: device.flatMap(deviceName).map { "iOS Simulator · \($0)" } ?? "iOS Simulator",
+        title: name.map { "iOS Simulator · \($0)" } ?? "iOS Simulator",
+        program: Program(name: "Simulator", part: name, recordedName: "Simulator"),
         processes: [root.key] + tree.descendants(of: root.pid).map(\.key))
     }
   }

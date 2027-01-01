@@ -9,11 +9,16 @@ import Synchronization
 /// It reads two identifiers cmux puts into the environment of what it starts and asks cmux's
 /// own command line tool for the names that go with them. When either is missing, the Session
 /// keeps the place it had.
+///
+/// The tool may take a quarter of a minute to say that cmux does not answer. So it is asked beside
+/// the looks, and until it has answered they go by the names that are known.
 public final class CmuxHost: HostAdapter {
   /// The values of the named environment variables of a process.
-  public typealias Environment = @Sendable (Int32, Set<String>) -> [String: String]
+  typealias Environment = @Sendable (Int32, Set<String>) -> [String: String]
   /// Runs cmux's command line tool and returns what it printed, or nil when it failed.
-  public typealias Runner = @Sendable ([String]) -> Data?
+  typealias Runner = @Sendable ([String]) -> Data?
+  /// Has something done beside whoever hands it over.
+  typealias Aside = @Sendable (@escaping @Sendable () -> Void) -> Void
 
   private static let workspace = "CMUX_WORKSPACE_ID"
   private static let surface = "CMUX_SURFACE_ID"
@@ -29,23 +34,43 @@ public final class CmuxHost: HostAdapter {
     var workspaces: [String: String] = [:]
     var surfaces: [String: String] = [:]
     var askedAt: Date?
+    /// Whether the last question has not been dealt with yet.
+    var isAsking = false
   }
 
   private let environment: Environment
-  private let run: Runner
+  /// It would close a terminal as well, and the Session in it with that. So nobody else gets at it,
+  /// and `scripts/check-boundaries.sh` knows each command it is given.
+  private let cmux: Runner
+  private let aside: Aside
   private let now: @Sendable () -> Date
   /// The names change rarely and asking for them starts a process.
   private let refreshEvery: TimeInterval
   private let state = Mutex(State())
 
-  public init(
-    environment: @escaping Environment = CmuxHost.environment,
-    run: @escaping Runner = CmuxHost.tool,
+  /// The cmux of this Mac. Its tool learns from the environment which one to ask, when there are
+  /// several.
+  public convenience init() {
+    self.init(
+      environment: Self.environment,
+      run: Self.tool(in: [
+        "/Applications/cmux.app/Contents/Resources/bin/cmux",
+        "/opt/homebrew/bin/cmux",
+        "/usr/local/bin/cmux",
+      ]))
+  }
+
+  /// - Parameter aside: Where cmux is asked. By default on a thread of its own: tasks and queues
+  ///   share a few, and on a Mac with a lot to do none of them may be free for seconds.
+  init(
+    environment: @escaping Environment, run: @escaping Runner,
+    aside: @escaping Aside = { Thread.detachNewThread($0) },
     now: @escaping @Sendable () -> Date = { Date() },
     refreshEvery: TimeInterval = 60
   ) {
     self.environment = environment
-    self.run = run
+    self.cmux = run
+    self.aside = aside
     self.now = now
     self.refreshEvery = refreshEvery
   }
@@ -53,7 +78,7 @@ public final class CmuxHost: HostAdapter {
   public func refine(
     _ places: [SessionID: HostPlace], sessions: [Session]
   ) -> [SessionID: HostPlace] {
-    state.withLock { state in
+    let isAnyHere = state.withLock { state in
       // What a root process carries does not change while it lives, so it is read once.
       let roots = Set(sessions.map(\.root))
       state.identifiers = state.identifiers.filter { roots.contains($0.key) }
@@ -64,15 +89,12 @@ public final class CmuxHost: HostAdapter {
             values[Self.surface].map { Identifiers(workspace: workspace, surface: $0) }
           })
       }
-      guard state.identifiers.values.contains(where: { $0 != nil }) else { return places }
+      return state.identifiers.values.contains { $0 != nil }
+    }
+    guard isAnyHere else { return places }
+    askForNames()
 
-      if state.askedAt.map({ now().timeIntervalSince($0) >= refreshEvery }) ?? true {
-        state.askedAt = now()
-        if let layout = run(["--json", "--id-format", "uuids", "tree", "--all"]) {
-          (state.workspaces, state.surfaces) = Self.names(in: layout)
-        }
-      }
-
+    return state.withLock { state in
       var refined = places
       for session in sessions {
         guard let place = places[session.id],
@@ -89,24 +111,44 @@ public final class CmuxHost: HostAdapter {
     }
   }
 
+  /// Asks for the names when it is time again, unless the last answer is still to come.
+  private func askForNames() {
+    let mayAsk = state.withLock { state in
+      let now = now()
+      let isDue = state.askedAt.map { now.timeIntervalSince($0) >= refreshEvery } ?? true
+      guard isDue, !state.isAsking else { return false }
+      (state.askedAt, state.isAsking) = (now, true)
+      return true
+    }
+    guard mayAsk else { return }
+    aside { [self] in
+      let names = cmux(["--json", "--id-format", "uuids", "tree", "--all"]).flatMap(Self.names)
+      state.withLock { state in
+        // Without an answer those that were known hold.
+        if let names { (state.workspaces, state.surfaces) = names }
+        state.isAsking = false
+      }
+    }
+  }
+
   public func show(_ place: HostPlace) -> Bool {
     guard let workspace = place.reference["workspace"], let panel = place.reference["panel"]
     else { return false }
-    let selected = run(["select-workspace", "--workspace", workspace]) != nil
-    let focused = run(["focus-panel", "--panel", panel, "--workspace", workspace]) != nil
+    let selected = cmux(["select-workspace", "--workspace", workspace]) != nil
+    let focused = cmux(["focus-panel", "--panel", panel, "--workspace", workspace]) != nil
     return selected && focused
   }
 
   /// The titles of every group of panels and of every terminal in the layout cmux prints.
-  /// A browser panel's title is an address and is left out.
+  /// A browser panel's title is an address and is left out. Nil when it is no layout.
   private static func names(in layout: Data) -> (
     workspaces: [String: String], surfaces: [String: String]
-  ) {
+  )? {
     var workspaces: [String: String] = [:]
     var surfaces: [String: String] = [:]
     guard let root = try? JSONSerialization.jsonObject(with: layout) as? [String: Any],
       let windows = root["windows"] as? [[String: Any]]
-    else { return (workspaces, surfaces) }
+    else { return nil }
     for window in windows {
       for workspace in window["workspaces"] as? [[String: Any]] ?? [] {
         guard let id = workspace["id"] as? String, let title = workspace["title"] as? String
@@ -138,30 +180,17 @@ public final class CmuxHost: HostAdapter {
     return ProcessArguments.parse(Array(buffer[..<size]), markerNames: names)?.markers ?? [:]
   }
 
-  /// Where cmux keeps its command line tool.
-  private static let tools = [
-    "/Applications/cmux.app/Contents/Resources/bin/cmux",
-    "/opt/homebrew/bin/cmux",
-    "/usr/local/bin/cmux",
-  ]
-
-  public static func tool(_ arguments: [String]) -> Data? {
-    guard let path = tools.first(where: FileManager.default.isExecutableFile(atPath:)) else {
-      return nil
+  /// Runs cmux's command line tool.
+  ///
+  /// - Parameter places: Where it may lie. The first one that is there is run.
+  static func tool(in places: [String]) -> Runner {
+    // It gives up by itself after 15 seconds, and until then there may be an answer.
+    let tools = places.map { place in
+      (place, ToolRunner(URL(fileURLWithPath: place), limit: .seconds(20), environment: nil))
     }
-    let process = Process()
-    let output = Pipe()
-    process.executableURL = URL(fileURLWithPath: path)
-    process.arguments = arguments
-    process.standardOutput = output
-    process.standardError = FileHandle.nullDevice
-    do {
-      try process.run()
-    } catch {
-      return nil
+    return { arguments in
+      let found = tools.first { FileManager.default.isExecutableFile(atPath: $0.0) }
+      return found?.1.output(adding: arguments).map { Data($0.utf8) }
     }
-    let data = output.fileHandleForReading.readDataToEndOfFile()
-    process.waitUntilExit()
-    return process.terminationStatus == 0 ? data : nil
   }
 }

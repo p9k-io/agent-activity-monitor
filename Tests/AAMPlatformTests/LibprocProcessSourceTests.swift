@@ -114,7 +114,39 @@ struct SystemProcessSourceTests {
     #expect(waitid(P_PID, id_t(pid), &info, WEXITED | WNOWAIT) == 0)
 
     #expect(source.record(for: pid)?.isZombie == true)
-    #expect(source.snapshot().processes.first { $0.pid == pid }?.isZombie == true)
+    let zombie = source.snapshot().processes.first { $0.pid == pid }
+    #expect(zombie?.isZombie == true)
+    // Its parent will be handed this time, so it has to be known until then.
+    #expect(try #require(zombie).cpuTime > .zero)
+    // It has given its memory back, so it must not add to what a Session holds.
+    #expect(zombie?.memoryBytes == 0)
+  }
+
+  /// Ctrl-Z in a terminal does the same.
+  @Test func `a process that somebody has suspended is told as that until it goes on`() throws {
+    let child = try Helper.sleeping()
+    let pid = child.processIdentifier
+    defer {
+      // It would not hear of its end before that.
+      child.resume()
+      child.terminate()
+    }
+    func wait(until change: Int32) {
+      var info = siginfo_t()
+      #expect(waitid(P_PID, id_t(pid), &info, change | WNOWAIT) == 0)
+    }
+
+    #expect(source.record(for: pid)?.isSuspended == false)
+    #expect(child.suspend())
+    wait(until: WSTOPPED)
+    #expect(source.record(for: pid)?.isSuspended == true)
+    let processes = source.snapshot(refreshingOtherUsers: false).processes
+    #expect(processes.filter(\.isSuspended).map(\.pid).contains(pid))
+    #expect(processes.first { $0.pid == getpid() }?.isSuspended == false)
+
+    #expect(child.resume())
+    wait(until: WCONTINUED)
+    #expect(source.record(for: pid)?.isSuspended == false)
   }
 
   @Test func `processes of other users come along with their path, memory and CPU time`() throws {
@@ -124,6 +156,64 @@ struct SystemProcessSourceTests {
     #expect(launchd.executablePath == "/sbin/launchd")
     #expect(launchd.cpuTime > .zero)
     #expect(launchd.residentBytes > 0)
+    // The system tells these about the current user's processes only.
+    #expect(launchd.footprintBytes == nil)
+    #expect(launchd.disk == nil)
+  }
+
+  @Test func `a snapshot says when it was taken, by the clock and by the time awake`() {
+    func timeAwake() -> Duration {
+      .nanoseconds(Int64(clock_gettime_nsec_np(CLOCK_UPTIME_RAW)))
+    }
+    let (date, awake) = (Date(), timeAwake())
+
+    let snapshot = source.snapshot()
+
+    #expect((date...Date()).contains(snapshot.takenAt))
+    #expect((awake...timeAwake()).contains(snapshot.awake))
+  }
+
+  @Test func `processes are read oldest first, so that no child is read before its parent`() {
+    let starts = source.snapshot(refreshingOtherUsers: false).processes.map(\.startedAt)
+
+    #expect(starts == starts.sorted())
+  }
+
+  static let hasFinder = KernelProcessTable.read()
+    .contains { $0.shortName == "Finder" && $0.userID == getuid() }
+
+  @Test(.enabled(if: hasFinder, "needs a person's desktop"))
+  func `an application in the Dock is told from what runs without a face`() throws {
+    let processes = source.snapshot(refreshingOtherUsers: false).processes
+    let finder = try #require(processes.first { $0.name == "Finder" && $0.userID == getuid() })
+
+    #expect(finder.isInDock)
+    #expect(source.record(for: finder.pid)?.isInDock == true)
+    #expect(processes.first { $0.pid == getpid() }?.isInDock == false)
+    #expect(source.record(for: getpid())?.isInDock == false)
+  }
+
+  /// The Dock has no icon in itself, and a person uses it all the same.
+  @Test(.enabled(if: hasFinder, "needs a person's desktop"))
+  func `an application without an icon in the Dock is told from an ordinary program`() throws {
+    let child = try Helper.sleeping()
+    defer { child.terminate() }
+    let processes = source.snapshot(refreshingOtherUsers: false).processes
+    let dock = try #require(processes.first { $0.name == "Dock" && $0.userID == getuid() })
+    let helper = try #require(processes.first { $0.pid == child.processIdentifier })
+
+    #expect(dock.isListedAsApplication && !dock.isInDock)
+    #expect(source.record(for: dock.pid)?.isListedAsApplication == true)
+    #expect(!helper.isListedAsApplication)
+    #expect(source.record(for: helper.pid)?.isListedAsApplication == false)
+    #expect(!processes.contains { $0.isInDock && !$0.isListedAsApplication })
+  }
+
+  /// macOS lists some of its own as well, which run as another user.
+  @Test func `only a process of the current user is told to be an application`() {
+    let listed = source.snapshot().processes.filter { $0.isListedAsApplication || $0.isInDock }
+
+    #expect(listed.allSatisfy { $0.userID == getuid() && !$0.isZombie })
   }
 
   @Test func `no process is listed twice`() {

@@ -34,6 +34,9 @@ public struct CleanupRequest: Sendable, Equatable, Identifiable, Codable {
   public let createdAt: Date
   /// The Session that filed the request, or nil when it came from outside any Session.
   public let requester: SessionID?
+  /// The Harness in whose engine the request was filed. An engine works for many Sessions, so
+  /// nobody can tell which of them it was.
+  public let engine: HarnessID?
   public let reason: String
   /// The processes asked for. What they started is cleaned up with them.
   public let targets: [ProcessRecord.Key]
@@ -45,6 +48,7 @@ public struct CleanupRequest: Sendable, Equatable, Identifiable, Codable {
     id: String,
     createdAt: Date,
     requester: SessionID?,
+    engine: HarnessID? = nil,
     reason: String,
     targets: [ProcessRecord.Key],
     status: Status = .pending,
@@ -54,11 +58,23 @@ public struct CleanupRequest: Sendable, Equatable, Identifiable, Codable {
     self.id = id
     self.createdAt = createdAt
     self.requester = requester
+    self.engine = engine
     self.reason = Self.singleLine(reason)
     self.targets = targets
     self.status = status
     self.decidedAt = decidedAt
     self.outcome = outcome
+  }
+
+  /// The same once a person has approved it and the Cleanup is over.
+  ///
+  /// - Parameter outcome: Nil when all of it had ended before anybody got to it.
+  public func done(at date: Date, with outcome: Outcome?) -> CleanupRequest {
+    var request = self
+    request.status = .done
+    request.decidedAt = date
+    request.outcome = outcome ?? Outcome(ended: 0, endedByForce: 0, survived: 0, refused: 0)
+    return request
   }
 
   /// The reason is written by whoever files the request and is shown in a terminal and in the

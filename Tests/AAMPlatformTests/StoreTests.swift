@@ -20,17 +20,57 @@ struct StoreTests {
     let process = ProcessRecord.Key(pid: 4242, startedAt: epoch.addingTimeInterval(1.234567))
     var memory = Memory.empty
     memory.sessions[running] = Memory.PastSession(
-      project: Project(root: "/work/alpha"), title: "Fix login", markers: ["ID": "running"],
+      project: Project(root: "/work/alpha"), title: "Fix login", markers: ["ID": ["running"]],
       lastSeenAt: epoch.addingTimeInterval(60), endedAt: nil)
     memory.sessions[ended] = Memory.PastSession(
       project: Project(root: "/work/beta"), title: nil, markers: [:],
       lastSeenAt: epoch, endedAt: epoch.addingTimeInterval(30))
     memory.lineage[process] = Memory.Lineage(
       session: running, project: Project(root: "/work/alpha"))
-    memory.lastBusyAt[process] = epoch.addingTimeInterval(45.5)
+    memory.activity[process] = Memory.Activity(
+      lastBusyAt: epoch.addingTimeInterval(45.5), isExact: false)
     memory.activityAsOf = epoch.addingTimeInterval(60)
     return memory
   }
+
+  // MARK: Where it is
+
+  struct Place: Sendable {
+    let chosen: String?
+    let isDebugBuild: Bool
+    let path: String
+    let suite: String?
+  }
+
+  static let folders = "/Library/Application Support/io.p9k.agent-activity-monitor"
+  static let places = [
+    Place(chosen: nil, isDebugBuild: false, path: "\(folders)/aam.sqlite", suite: nil),
+    Place(chosen: "", isDebugBuild: false, path: "\(folders)/aam.sqlite", suite: nil),
+    Place(
+      chosen: nil, isDebugBuild: true, path: "\(folders).debug/aam.sqlite",
+      suite: "io.p9k.agent-activity-monitor.debug"),
+    Place(
+      chosen: "/scratch/aam.sqlite", isDebugBuild: false, path: "/scratch/aam.sqlite",
+      suite: "io.p9k.agent-activity-monitor.scratch"),
+    Place(
+      chosen: "/scratch/aam.sqlite", isDebugBuild: true, path: "/scratch/aam.sqlite",
+      suite: "io.p9k.agent-activity-monitor.scratch"),
+  ]
+
+  /// A newer version may give the store tables the installed app cannot write to, and what is
+  /// switched on in a build somebody tries out must not be on in the app that looks after real work.
+  @Test(arguments: places)
+  func `a build somebody tries out has a store and settings of its own`(place: Place) {
+    let environment = place.chosen.map { ["AAM_STORE": $0] } ?? [:]
+
+    let url = Store.url(environment: environment, isDebugBuild: place.isDebugBuild)
+    let suite = Store.settingsSuite(environment: environment, isDebugBuild: place.isDebugBuild)
+
+    #expect(url.path.hasSuffix(place.path))
+    #expect(suite == place.suite)
+  }
+
+  // MARK: What it remembers
 
   @Test func `a new store remembers nothing`() throws {
     #expect(try Store(url: url).loadMemory() == .empty)
@@ -49,12 +89,30 @@ struct StoreTests {
     try store.save(sample())
     var smaller = sample()
     smaller.lineage = [:]
-    smaller.lastBusyAt = [:]
+    smaller.activity = [:]
     smaller.sessions.removeValue(forKey: SessionID(harness: .codex, value: "ended"))
 
     try store.save(smaller)
 
     #expect(try store.loadMemory() == smaller)
+  }
+
+  @Test func `what is known about activity can be left as it is`() throws {
+    let store = try Store(url: url)
+    try store.save(sample())
+    var other = sample()
+    other.sessions = [:]
+    other.lineage = [:]
+    other.activity = [:]
+    other.activityAsOf = epoch.addingTimeInterval(90)
+
+    try store.save(other, includingActivity: false)
+
+    let kept = try store.loadMemory()
+    #expect(kept.sessions.isEmpty)
+    #expect(kept.lineage.isEmpty)
+    #expect(kept.activity == sample().activity)
+    #expect(kept.activityAsOf == sample().activityAsOf)
   }
 
   @Test func `a second connection to the same file sees what the first one saved`() throws {
@@ -129,18 +187,32 @@ struct StoreTests {
     #expect(try store.requests() == [anonymous])
   }
 
+  @Test func `a Cleanup request filed inside a shared service is found again with its Harness`()
+    throws
+  {
+    let store = try Store(url: url)
+    let shared = CleanupRequest(
+      id: "x", createdAt: epoch, requester: nil, engine: .openCode, reason: "", targets: [])
+
+    try store.add(shared)
+
+    #expect(try store.requests() == [shared])
+    #expect(try store.requests().first?.requester == nil)
+  }
+
   // MARK: History
 
   let alpha = Project(root: "/work/alpha")
   let first = SessionID(harness: .claudeCode, value: "s1")
 
   func bucket(
-    at seconds: TimeInterval, cpu: Double, peak: UInt64 = 0, kind: ProcessKind = .testRunner,
+    at seconds: TimeInterval, cpu: Double, peak: UInt64 = 0, held: UInt64? = nil,
+    kind: ProcessKind = .testRunner,
     session: SessionID? = SessionID(harness: .claudeCode, value: "s1")
   ) -> HistoryBucket {
     HistoryBucket(
       minute: epoch.addingTimeInterval(seconds), project: alpha, session: session, kind: kind,
-      cpuSeconds: cpu, peakResidentBytes: peak)
+      cpuSeconds: cpu, peakResidentBytes: peak, peakMemoryBytes: held ?? peak)
   }
 
   @Test func `CPU time recorded for the same minute is added up and the larger peak is kept`()
@@ -156,7 +228,7 @@ struct StoreTests {
         == [UsageTotal(project: alpha, session: first, kind: .testRunner, cpuSeconds: 15)])
     #expect(
       try store.usagePeaks(since: epoch)
-        == [UsagePeak(project: alpha, session: first, residentBytes: 500)])
+        == [UsagePeak(project: alpha, session: first, residentBytes: 500, memoryBytes: 500)])
   }
 
   @Test func `a period leaves out what happened before it`() throws {
@@ -176,6 +248,22 @@ struct StoreTests {
     ])
 
     #expect(try store.usagePeaks(since: epoch).map(\.residentBytes) == [800])
+  }
+
+  @Test func `what was held has a peak of its own, not always at the same time`() throws {
+    let store = try Store(url: url)
+
+    try store.record([
+      bucket(at: 0, cpu: 1, peak: 900, held: 200),
+      bucket(at: 0, cpu: 1, peak: 100, held: 90, kind: .harness),
+      bucket(at: 60, cpu: 1, peak: 300, held: 250),
+    ])
+    try store.record([bucket(at: 0, cpu: 1, peak: 700, held: 400)])
+
+    // In the first minute 900 + 100 were resident, and 400 + 90 held.
+    #expect(
+      try store.usagePeaks(since: epoch)
+        == [UsagePeak(project: alpha, session: first, residentBytes: 1000, memoryBytes: 490)])
   }
 
   @Test func `what belongs to no Session is kept apart from the Sessions`() throws {

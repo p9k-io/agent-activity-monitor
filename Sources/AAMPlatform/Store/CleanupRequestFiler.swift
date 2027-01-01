@@ -71,22 +71,27 @@ public struct CleanupRequestFiler: Sendable {
     let outside = keys.filter { present.contains($0) && !attributed.contains($0) }
     var refused = outside.map { CleanupPlan.Refusal(process: $0, reason: .unattributed) }
 
-    // What a target started is added when the Cleanup is proposed, from what runs then.
-    let plan = CleanupPlanner(ownUser: ownUser, protected: [])
+    let plan = CleanupPlanner(ownUser: ownUser, protectingAppIn: reading.tree)
       .plan(
-        for: keys.filter { !outside.contains($0) }, in: reading.snapshot,
+        for: keys.filter { !outside.contains($0) }, in: reading.tree,
         includingDescendants: false)
     refused += plan.refused
-    guard !plan.targets.isEmpty else {
+    // What a target started is added when the Cleanup is proposed, from what runs then. A plan has
+    // that already for an application.
+    let left = Set(keys).subtracting(refused.map(\.process))
+    let targets = plan.ending.map(\.key).filter(left.contains)
+    guard !targets.isEmpty else {
       throw Refusal.nothingToAsk(refused.map(\.reason))
     }
 
+    let requester = requester(for: caller, in: reading)
     let request = CleanupRequest(
       id: String(UUID().uuidString.lowercased().prefix(8)),
       createdAt: now,
-      requester: requester(for: caller, in: reading),
+      requester: requester,
+      engine: requester == nil ? engine(around: caller, in: reading) : nil,
       reason: reason,
-      targets: plan.targets.map(\.key))
+      targets: targets)
     try store.add(request)
     return (request, refused)
   }
@@ -98,5 +103,12 @@ public struct CleanupRequestFiler: Sendable {
       group.processes.contains(where: { $0.process.pid == caller && $0.evidence == .tree })
     else { return nil }
     return group.session.id
+  }
+
+  /// The Harness whose engine has started the caller. Its tree ends there, and which of its
+  /// Sessions it was only a marker tells.
+  private func engine(around caller: Int32, in reading: Reading) -> HarnessID? {
+    let above = reading.tree.ancestors(of: caller).map(\.key)
+    return reading.engines.first { above.contains($0.engine.root) }?.engine.harness
   }
 }

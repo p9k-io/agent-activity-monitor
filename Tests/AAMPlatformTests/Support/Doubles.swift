@@ -62,22 +62,32 @@ extension ProcessRecord {
     path: String,
     arguments: [String] = [],
     cwd: String? = "/work/alpha",
-    terminal: Bool = true
+    cpu: Duration = .zero,
+    rss: UInt64 = 0,
+    footprint: UInt64? = nil,
+    disk: DiskBytes? = nil,
+    user: UInt32 = 501,
+    startedAfter seconds: TimeInterval = 0,
+    zombie: Bool = false,
+    terminal: Bool = true,
+    markers: [String: String] = [:]
   ) -> ProcessRecord {
     ProcessRecord(
       pid: pid,
       parentPID: parent,
       groupID: pid,
-      userID: 501,
-      startedAt: epoch,
+      userID: user,
+      startedAt: epoch.addingTimeInterval(seconds),
       executablePath: path,
       arguments: arguments,
       workingDirectory: cwd,
-      cpuTime: .zero,
-      residentBytes: 0,
-      isZombie: false,
+      cpuTime: cpu,
+      residentBytes: rss,
+      isZombie: zombie,
       hasTerminal: terminal,
-      markers: [:]
+      markers: markers,
+      footprintBytes: footprint,
+      disk: disk
     )
   }
 }
@@ -94,13 +104,14 @@ struct ClaudeLike: HarnessAdapter {
   let markerNames: Set<String> = []
   var state = SessionState.idle
   var lastActivityAt: Date?
+  var title: String?
 
   func sessions(in snapshot: Snapshot) -> [Session] {
     snapshot.processes.filter { $0.name == "claude" }.map { root in
       Session(
         id: SessionID(harness: harness, value: "s-\(root.pid)"), root: root.key,
         project: Project(root: root.workingDirectory ?? "/"),
-        workingDirectory: root.workingDirectory ?? "/", title: nil, state: state,
+        workingDirectory: root.workingDirectory ?? "/", title: title, state: state,
         lastActivityAt: lastActivityAt, resumeCommand: nil, markers: [:])
     }
   }
@@ -110,6 +121,7 @@ struct ClaudeLike: HarnessAdapter {
 final class ScriptedSource: SamplingSource, @unchecked Sendable {
   private let lock = NSLock()
   private var remaining: [Snapshot]
+  private var current: Snapshot?
   private var asked: [Bool] = []
 
   init(_ snapshots: [Snapshot]) {
@@ -125,10 +137,67 @@ final class ScriptedSource: SamplingSource, @unchecked Sendable {
     snapshot(refreshingOtherUsers: true)
   }
 
+  /// Without a refresh the figures of other users' processes are carried over, as by the real one.
   func snapshot(refreshingOtherUsers: Bool) -> Snapshot {
-    lock.withLock {
+    let next = lock.withLock {
       asked.append(refreshingOtherUsers)
-      return remaining.count > 1 ? remaining.removeFirst() : remaining[0]
+      let next = remaining.count > 1 ? remaining.removeFirst() : remaining[0]
+      current = next
+      return next
+    }
+    return Snapshot(
+      takenAt: next.takenAt, processes: next.processes, awake: next.awake,
+      hasReadOtherUsers: refreshingOtherUsers && next.hasReadOtherUsers)
+  }
+
+  /// Only a new look advances the script.
+  func listenerKeys(for pids: Set<Int32>, user: UInt32) -> Set<ProcessRecord.Key> {
+    let processes = lock.withLock { current?.processes ?? [] }
+    return Set(processes.compactMap { $0.userID == user && pids.contains($0.pid) ? $0.key : nil })
+  }
+}
+
+/// Hands out prepared readings of the whole Mac one after another. Nil stands for a reading the
+/// system did not give.
+final class ScriptedMachine: MachineSource, @unchecked Sendable {
+  private let lock = NSLock()
+  private var remaining: [MachineCounters?]
+  private var asked = 0
+
+  init(_ readings: [MachineCounters?]) {
+    remaining = readings
+  }
+
+  var timesAsked: Int {
+    lock.withLock { asked }
+  }
+
+  func counters() -> MachineCounters? {
+    lock.withLock {
+      asked += 1
+      return remaining.isEmpty ? nil : remaining.removeFirst()
+    }
+  }
+}
+
+/// Hands out prepared answers of launchd one after another. Nil stands for one it did not give.
+final class ScriptedLaunchItems: LaunchItemSource, @unchecked Sendable {
+  private let lock = NSLock()
+  private var remaining: [LaunchState?]
+  private var asked = 0
+
+  init(_ answers: [LaunchState?]) {
+    remaining = answers
+  }
+
+  var timesAsked: Int {
+    lock.withLock { asked }
+  }
+
+  func state() -> LaunchState? {
+    lock.withLock {
+      asked += 1
+      return remaining.isEmpty ? nil : remaining.removeFirst()
     }
   }
 }

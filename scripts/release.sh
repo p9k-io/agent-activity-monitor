@@ -13,8 +13,15 @@
 set -eu
 cd "$(dirname "$0")/.."
 
-notarize=1
-[ "${1:-}" = "--no-notarize" ] && notarize=0
+say() { printf '\n== %s\n' "$1"; }
+fail() { echo "release: $1" >&2; exit 1; }
+
+# Whoever mistypes the option must not end up sending something to Apple.
+case "$*" in
+  "") notarize=1 ;;
+  --no-notarize) notarize=0 ;;
+  *) fail "there is no option \"$*\". Only --no-notarize is known." ;;
+esac
 
 identity="${AAM_SIGN_IDENTITY:-Developer ID Application: Prokop Simek (ZHU9NYW7PP)}"
 team="${AAM_TEAM:-ZHU9NYW7PP}"
@@ -23,9 +30,6 @@ name="Agent Activity Monitor"
 out=dist
 app="$out/$name.app"
 image="$out/Agent-Activity-Monitor-$version.dmg"
-
-say() { printf '\n== %s\n' "$1"; }
-fail() { echo "release: $1" >&2; exit 1; }
 
 security find-identity -v -p codesigning | grep -qF "$identity" \
   || fail "the signing identity \"$identity\" is not in the keychain."
@@ -74,8 +78,10 @@ ditto "$out/AgentActivityMonitor.xcarchive/Products/Applications/$name.app" "$ap
 
 say "Adding the command line tool"
 swift build -c release --arch arm64 --product aam
+# SwiftPM is asked where it puts things, because that differs from version to version.
+products=$(swift build -c release --arch arm64 --show-bin-path)
 mkdir -p "$app/Contents/Helpers"
-cp .build/arm64-apple-macosx/release/aam "$app/Contents/Helpers/aam"
+cp "$products/aam" "$app/Contents/Helpers/aam"
 
 say "Signing, from the inside out"
 sparkle="$app/Contents/Frameworks/Sparkle.framework"
@@ -120,16 +126,15 @@ if [ "$notarize" = 1 ]; then
   spctl --assess --verbose=2 "$app"
 fi
 
-# The update feed, when Sparkle's tool and its signing key are at hand.
-appcast=build/DerivedData/SourcePackages/artifacts/sparkle/Sparkle/bin/generate_appcast
-if [ -x "$appcast" ] && [ -d "$sparkle" ]; then
-  say "Writing the update feed"
-  feed=$(mktemp -d)
-  cp "$image" "$feed/"
-  "$appcast" --download-url-prefix "https://github.com/p9k-io/agent-activity-monitor/releases/download/v$version/" "$feed"
-  cp "$feed/appcast.xml" "$out/appcast.xml"
-  rm -rf "$feed"
-fi
+# Without the feed nobody who has the app would hear of this version.
+say "Writing the update feed"
+feed=$(mktemp -d)
+cp "$image" "$feed/"
+scripts/sparkle-tool.sh generate_appcast \
+  --download-url-prefix "https://github.com/p9k-io/agent-activity-monitor/releases/download/v$version/" \
+  "$feed"
+cp "$feed/appcast.xml" "$out/appcast.xml"
+rm -rf "$feed"
 
 say "Done"
 echo "$image"

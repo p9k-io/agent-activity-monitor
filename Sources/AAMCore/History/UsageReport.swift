@@ -17,12 +17,16 @@ public struct UsageTotal: Sendable, Equatable {
 public struct UsagePeak: Sendable, Equatable {
   public let project: Project
   public let session: SessionID?
+  /// The most that was resident.
   public let residentBytes: UInt64
+  /// The most that was held, not always at the same time.
+  public let memoryBytes: UInt64
 
-  public init(project: Project, session: SessionID?, residentBytes: UInt64) {
+  public init(project: Project, session: SessionID?, residentBytes: UInt64, memoryBytes: UInt64) {
     self.project = project
     self.session = session
     self.residentBytes = residentBytes
+    self.memoryBytes = memoryBytes
   }
 }
 
@@ -41,6 +45,7 @@ public struct UsageReport: Sendable, Equatable {
     public let title: String
     public let cpuSeconds: Double
     public let peakResidentBytes: UInt64
+    public let peakMemoryBytes: UInt64
     /// What the CPU time went on, the largest share first.
     public let byKind: [KindShare]
 
@@ -67,9 +72,7 @@ public struct UsageReport: Sendable, Equatable {
       let project: Project
       let session: SessionID?
     }
-    let peakOf = Dictionary(
-      peaks.map { (Owner(project: $0.project, session: $0.session), $0.residentBytes) },
-      uniquingKeysWith: max)
+    let peakOf = Dictionary(grouping: peaks) { Owner(project: $0.project, session: $0.session) }
     rows = Dictionary(grouping: totals) { Owner(project: $0.project, session: $0.session) }
       .map { owner, parts in
         Row(
@@ -77,7 +80,8 @@ public struct UsageReport: Sendable, Equatable {
           title: owner.session.map { titles[$0] ?? owner.project.name }
             ?? "Not tied to one Session",
           cpuSeconds: parts.reduce(0) { $0 + $1.cpuSeconds },
-          peakResidentBytes: peakOf[owner] ?? 0,
+          peakResidentBytes: peakOf[owner]?.map(\.residentBytes).max() ?? 0,
+          peakMemoryBytes: peakOf[owner]?.map(\.memoryBytes).max() ?? 0,
           byKind: Dictionary(grouping: parts, by: \.kind)
             .map { kind, shares in
               KindShare(kind: kind, cpuSeconds: shares.reduce(0) { $0 + $1.cpuSeconds })

@@ -35,7 +35,7 @@ struct HistoryRecorderTests {
         // The fixtures' epoch is the start of a minute.
         HistoryBucket(
           minute: epoch, project: alpha, session: session.id, kind: .testRunner, cpuSeconds: 30,
-          peakResidentBytes: 500)
+          peakResidentBytes: 500, peakMemoryBytes: 500)
       ])
   }
 
@@ -85,6 +85,26 @@ struct HistoryRecorderTests {
     #expect(recorder.drain().map(\.peakResidentBytes) == [1200])
   }
 
+  @Test func `what is held and what is resident each keep their own peak of the minute`() {
+    var recorder = HistoryRecorder()
+    let early = ProcessRecord.make(
+      103, parent: 100, path: "/opt/bin/node", rss: 900, footprint: 200)
+    let late = ProcessRecord.make(
+      103, parent: 100, path: "/opt/bin/node", rss: 500, footprint: 350)
+    // Of another user's process only the resident memory is known, so it counts for both.
+    let system = ProcessRecord.make(104, parent: 100, path: "/usr/bin/sudo", rss: 40, user: 0)
+
+    recorder.record(
+      inventory([root, early, system]), usage: usage([(early, 100)]), elapsed: 10, at: epoch)
+    recorder.record(
+      inventory([root, late, system]), usage: usage([(late, 100)]), elapsed: 10,
+      at: epoch.addingTimeInterval(10))
+
+    let buckets = recorder.drain()
+    #expect(buckets.map(\.peakResidentBytes) == [940])
+    #expect(buckets.map(\.peakMemoryBytes) == [390])
+  }
+
   @Test func `a process of the Project that belongs to no Session is counted for the Project`() {
     var recorder = HistoryRecorder()
 
@@ -106,6 +126,30 @@ struct HistoryRecorderTests {
 
     #expect(recorder.drain().isEmpty)
   }
+
+  /// As when it could not be written.
+  @Test func `what is put back comes out again, with what the same minute has got since`() {
+    var recorder = HistoryRecorder()
+    let smaller = ProcessRecord.make(
+      101, parent: 100, path: "/opt/bin/node", arguments: ["node", "node_modules/.bin/vitest"],
+      rss: 200)
+    recorder.record(inventory([root, tests]), usage: usage([(tests, 100)]), elapsed: 10, at: epoch)
+    let taken = recorder.drain()
+    recorder.record(
+      inventory([root, smaller]), usage: usage([(smaller, 50)]), elapsed: 10,
+      at: epoch.addingTimeInterval(10))
+
+    recorder.putBack(taken)
+
+    #expect(recorder.count == 1)
+    #expect(
+      recorder.drain() == [
+        HistoryBucket(
+          minute: epoch, project: alpha, session: session.id, kind: .testRunner, cpuSeconds: 15,
+          peakResidentBytes: 500, peakMemoryBytes: 500)
+      ])
+    #expect(recorder.count == 0)
+  }
 }
 
 struct UsageReportTests {
@@ -123,8 +167,8 @@ struct UsageReportTests {
         UsageTotal(project: alpha, session: nil, kind: .languageServer, cpuSeconds: 50),
       ],
       peaks: [
-        UsagePeak(project: alpha, session: first, residentBytes: 2000),
-        UsagePeak(project: beta, session: second, residentBytes: 1000),
+        UsagePeak(project: alpha, session: first, residentBytes: 2000, memoryBytes: 700),
+        UsagePeak(project: beta, session: second, residentBytes: 1000, memoryBytes: 1100),
       ],
       titles: [first: "Fix login"])
 
@@ -132,6 +176,7 @@ struct UsageReportTests {
     #expect(report.rows.map(\.session) == [second, first, nil])
     #expect(report.rows.map(\.title) == ["beta", "Fix login", "Not tied to one Session"])
     #expect(report.rows.map(\.peakResidentBytes) == [1000, 2000, 0])
+    #expect(report.rows.map(\.peakMemoryBytes) == [1100, 700, 0])
     #expect(report.rows[1].byKind.map(\.kind) == [.testRunner, .harness])
     #expect(report.rows[1].byKind.map(\.cpuSeconds) == [600, 100])
     #expect(report.cpuSeconds == 1650)

@@ -3,25 +3,30 @@ import Synchronization
 
 /// Remembers, for helper processes, whom each one works for. Finding that out means listing a
 /// helper's files, and a helper does not change hands.
-final class OwnerCache: Sendable {
-  private let owners = Mutex<[ProcessRecord.Key: String?]>([:])
+final class OwnerCache<Owner: Sendable>: Sendable {
+  private let owners = Mutex<[ProcessRecord.Key: Owner?]>([:])
 
   /// The owner of each helper, looked up with `find` only for helpers not seen before.
   /// Helpers that are gone are forgotten.
+  ///
+  /// - Parameter isFinal: Whether it stays that way when no owner is found. A helper that has only
+  ///   just started may not have opened its files yet, and is asked again at the next look.
   func owners(
-    of helpers: [ProcessRecord], find: (ProcessRecord) -> String?
-  ) -> [ProcessRecord.Key: String?] {
-    var result: [ProcessRecord.Key: String?] = [:]
+    of helpers: [ProcessRecord], find: (ProcessRecord) -> Owner?,
+    isFinal: (ProcessRecord) -> Bool = { _ in true }
+  ) -> [ProcessRecord.Key: Owner?] {
+    var result: [ProcessRecord.Key: Owner?] = [:]
+    var open: Set<ProcessRecord.Key> = []
     for helper in helpers {
       if let known = owners.withLock({ $0[helper.key] }) {
         result[helper.key] = known
       } else {
         let owner = find(helper)
-        owners.withLock { $0[helper.key] = .some(owner) }
+        if owner == nil, !isFinal(helper) { open.insert(helper.key) }
         result[helper.key] = .some(owner)
       }
     }
-    owners.withLock { $0 = result }
+    owners.withLock { $0 = result.filter { !open.contains($0.key) } }
     return result
   }
 }

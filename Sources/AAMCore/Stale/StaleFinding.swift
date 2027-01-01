@@ -1,7 +1,7 @@
 import Foundation
 
 /// How long things may sit before they count as Stale.
-public struct StaleThresholds: Sendable, Equatable, Codable {
+public struct StaleThresholds: Sendable, Equatable {
   /// A Session with no activity for this long is an Idle session.
   public var idleSession: Duration
   /// A dev server that used almost no CPU for this long, in a Session that is not working, is
@@ -26,6 +26,35 @@ public struct StaleThresholds: Sendable, Equatable, Codable {
   }
 }
 
+/// Written down in seconds. A threshold that is missing, because the version that wrote them did
+/// not know it yet, has its default.
+extension StaleThresholds: Codable {
+  private enum CodingKeys: String, CodingKey {
+    case idleSession, idleDevServer, orphan, quietProject
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    func threshold(_ key: CodingKeys, or fallback: Duration) throws -> Duration {
+      try values.decodeIfPresent(Double.self, forKey: key).map { .seconds($0) } ?? fallback
+    }
+    let defaults = StaleThresholds()
+    self.init(
+      idleSession: try threshold(.idleSession, or: defaults.idleSession),
+      idleDevServer: try threshold(.idleDevServer, or: defaults.idleDevServer),
+      orphan: try threshold(.orphan, or: defaults.orphan),
+      quietProject: try threshold(.quietProject, or: defaults.quietProject))
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var values = encoder.container(keyedBy: CodingKeys.self)
+    try values.encode(idleSession.seconds, forKey: .idleSession)
+    try values.encode(idleDevServer.seconds, forKey: .idleDevServer)
+    try values.encode(orphan.seconds, forKey: .orphan)
+    try values.encode(quietProject.seconds, forKey: .quietProject)
+  }
+}
+
 /// Something that is no longer needed: a candidate for Cleanup.
 public struct StaleFinding: Sendable, Equatable, Identifiable {
   public enum Kind: String, Sendable, Codable, CaseIterable {
@@ -33,6 +62,7 @@ public struct StaleFinding: Sendable, Equatable, Identifiable {
     case ownerlessLeftover
     case forgottenInducedLoad
     case idleDevServer
+    case idleHelper
   }
 
   /// Why the finding was made, with the facts a person needs to judge it.
@@ -46,17 +76,20 @@ public struct StaleFinding: Sendable, Equatable, Identifiable {
     case olderDuplicate(of: Int32)
     case projectQuiet(since: Date)
     case serverIdle(since: Date)
+    /// The second part says what starts the helper again, as a clause that fits after a comma.
+    case helperIdle(since: Date, startsAgain: String)
   }
 
   public let kind: Kind
   public let reason: Reason
   public let title: String
-  public let project: Project
+  /// Nil for a helper that works for no Project in particular.
+  public let project: Project?
   public let session: SessionID?
   /// What a Cleanup of this finding would end.
   public let processes: [ProcessRecord.Key]
-  /// The memory a Cleanup would free.
-  public let residentBytes: UInt64
+  /// The memory they hold.
+  public let memoryBytes: UInt64
   /// False for what a Cleanup cannot end, such as a zombie.
   public let canCleanUp: Bool
 
@@ -64,10 +97,10 @@ public struct StaleFinding: Sendable, Equatable, Identifiable {
     kind: Kind,
     reason: Reason,
     title: String,
-    project: Project,
+    project: Project?,
     session: SessionID?,
     processes: [ProcessRecord.Key],
-    residentBytes: UInt64,
+    memoryBytes: UInt64,
     canCleanUp: Bool = true
   ) {
     self.kind = kind
@@ -76,7 +109,7 @@ public struct StaleFinding: Sendable, Equatable, Identifiable {
     self.project = project
     self.session = session
     self.processes = processes
-    self.residentBytes = residentBytes
+    self.memoryBytes = memoryBytes
     self.canCleanUp = canCleanUp
   }
 

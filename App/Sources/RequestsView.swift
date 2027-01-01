@@ -47,7 +47,8 @@ private struct PendingRow: View {
   var body: some View {
     HStack(spacing: 10) {
       VStack(alignment: .leading, spacing: 2) {
-        Text(verbatim: model.proposer?.origin(of: request) ?? "Cleanup request \(request.id)")
+        // The request can be newer than what the window shows, and so can the Session behind it.
+        Text(verbatim: model.proposerNow?.origin(of: request) ?? "Cleanup request \(request.id)")
           .lineLimit(1)
         Text(verbatim: request.reason.isEmpty ? "No reason was given." : request.reason)
           .font(.caption)
@@ -60,14 +61,14 @@ private struct PendingRow: View {
       Spacer()
       Button("Deny") { model.deny(request) }
         .accessibilityIdentifier("request.deny")
-      Button("Review…") { model.propose { $0.answering(request) } }
+      Button("Review…") { model.propose(.request(request.id)) }
         .accessibilityIdentifier("request.review")
     }
     .padding(.vertical, 2)
   }
 
   private var count: String {
-    request.targets.count == 1 ? "1 process" : "\(request.targets.count) processes"
+    Format.processes(request.targets.count)
   }
 
   private var age: String {

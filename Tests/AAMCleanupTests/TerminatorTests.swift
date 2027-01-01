@@ -1,9 +1,10 @@
-import AAMCleanup
 import AAMCore
 import AAMPlatform
 import Darwin
 import Foundation
 import Testing
+
+@testable import AAMCleanup
 
 /// Every process these tests end is one they started themselves.
 @Suite(.timeLimit(.minutes(1)))
@@ -50,27 +51,26 @@ struct TerminatorTests {
     #expect(helper.process.terminationStatus == SIGKILL)
   }
 
+  @Test func `without force, a process that ignores the request goes on`() async throws {
+    let helper = try Helper.start("ignore-term")
+    try await helper.untilItListens(\.ignoresPoliteRequest)
+    let key = try key(of: helper)
+    defer { stop(key) }
+
+    let result = await terminator(grace: .milliseconds(300)).end([key], byForce: false)
+
+    #expect(result.survived == [key])
+    #expect(result.ended.isEmpty && result.endedByForce.isEmpty)
+    #expect(Helper.isRunning(key))
+  }
+
   /// The process `helper` started, once it is there.
   func child(of helper: RunningHelper) async throws -> ProcessRecord {
-    for _ in 0..<30 {
-      if let child = source.snapshot(refreshingOtherUsers: false).processes
-        .first(where: { $0.parentPID == helper.pid })
-      {
-        return child
-      }
-      try await Task.sleep(for: .milliseconds(100))
-    }
-    throw Missing()
+    try #require(try await helper.family(of: 1).first)
   }
-
-  struct Missing: Error {}
 
   /// Ends a process a test started, and only if it is still that process.
-  func stop(_ key: ProcessRecord.Key) {
-    if source.record(for: key.pid)?.key == key {
-      kill(key.pid, SIGKILL)
-    }
-  }
+  func stop(_ key: ProcessRecord.Key) { Helper.stop(key) }
 
   @Test func `a target and what it started end when both were confirmed`() async throws {
     let helper = try Helper.start("tree")
@@ -96,6 +96,26 @@ struct TerminatorTests {
 
     #expect(result.ended == [parent])
     #expect(source.record(for: child.pid)?.key == child.key)
+  }
+
+  /// It may be what the program does to end cleanly.
+  @Test func `what a process starts when it is asked to end goes on, and is told`() async throws {
+    let helper = try Helper.start("tidy-up")
+    try await helper.untilItListens(\.ignoresPoliteRequest)
+    let key = try key(of: helper)
+    defer { stop(key) }
+    let before = Helper.look()
+    let shown = try Helper.proposal(for: .process(key, withWhatItStarted: true), in: before)
+
+    let result = await terminator().carryOut(shown)
+
+    let left = Aftermath.startedMeanwhile(
+      shown: shown, confirming: before, after: source.snapshot(refreshingOtherUsers: false))
+    defer { left.map(\.key).forEach(stop) }
+    #expect(result.ended == [key])
+    #expect(left.map(\.executablePath) == [shown.ending.first?.process.executablePath])
+    #expect(left.map(\.groupID) == [helper.pid])
+    #expect(left.map(\.key).allSatisfy(Helper.isRunning))
   }
 
   @Test func `an identifier that no longer names the same process is never signalled`()
@@ -135,14 +155,16 @@ struct CleanupResultTests {
       result.outcome == CleanupRequest.Outcome(ended: 3, endedByForce: 2, survived: 1, refused: 1))
   }
 
-  @Test func `the Terminator plans with the rules it ends by`() throws {
-    let source = SystemProcessSource(markerNames: [])
-    let me = try #require(source.record(for: getpid()))
+  @Test func `what goes on is what did not exit and what was left alone, and not who has ended`() {
+    let keys = (100..<106).map { ProcessRecord.Key(pid: $0, startedAt: .distantPast) }
+    var result = CleanupResult()
+    result.ended = [keys[0]]
+    result.endedByForce = [keys[1]]
+    result.survived = [keys[2]]
+    result.refused = zip(keys[3...], [.gone, .notAllowedHere, .zombie])
+      .map { CleanupPlan.Refusal(process: $0, reason: $1) }
 
-    let plan = Terminator(source: source).planner
-      .plan(for: [me.key], in: Snapshot(takenAt: Date(), processes: [me]))
-
-    #expect(plan.refused == [CleanupPlan.Refusal(process: me.key, reason: .protected)])
+    #expect(result.left == [keys[2], keys[4]])
   }
 }
 
@@ -151,7 +173,7 @@ struct SimulatorControlTests {
     nonisolated(unsafe) var commands: [[String]] = []
     let control = SimulatorControl { arguments in
       commands.append(arguments)
-      return 0
+      return true
     }
 
     let done = control.shutDown(device: "AAAAAAAA-1111-4222-8333-BBBBBBBBBBBB")
@@ -164,20 +186,32 @@ struct SimulatorControlTests {
     nonisolated(unsafe) var ran = false
     let control = SimulatorControl { _ in
       ran = true
-      return 0
+      return true
     }
 
     #expect(!control.shutDown(device: "booted; rm -rf /"))
     #expect(!ran)
   }
 
-  @Test func `Xcode's tool is run and its exit status is passed on`() {
+  @Test func `Xcode's tool is run and says whether it did what it was asked for`() {
     // Asking the tool for its version or for something it does not know changes nothing.
-    #expect(SimulatorControl.xcrun(["--version"]) == 0)
-    #expect(SimulatorControl.xcrun(["--no-such-option"]) != 0)
+    #expect(SimulatorControl.xcrun()(["--version"]))
+    #expect(!SimulatorControl.xcrun()(["--no-such-option"]))
+  }
+
+  @Test func `one that hangs keeps nobody waiting for ever`() {
+    let hanging = SimulatorControl.xcrun(
+      at: URL(fileURLWithPath: "/bin/sleep"), limit: .milliseconds(200))
+    let clock = ContinuousClock()
+    let start = clock.now
+
+    #expect(!hanging(["4"]))
+    #expect(clock.now - start < .seconds(3))
   }
 
   @Test func `a failed shutdown is reported`() {
-    #expect(!SimulatorControl { _ in 1 }.shutDown(device: "AAAAAAAA-1111-4222-8333-BBBBBBBBBBBB"))
+    let control = SimulatorControl { _ in false }
+
+    #expect(!control.shutDown(device: "AAAAAAAA-1111-4222-8333-BBBBBBBBBBBB"))
   }
 }

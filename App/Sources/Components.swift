@@ -24,58 +24,87 @@ struct StateBadge: View {
   }
 }
 
-/// A number with its caption, for the summary at the top of the overview.
-struct Tile: View {
-  let title: String
-  let value: String
-  let detail: String
+/// A name in one line, whole for whoever points at it, with a sign when it runs slowly.
+struct NameLine: View {
+  let name: String
+  /// Nil when all of it runs at full speed.
+  let slowness: GroupProfile.Slowness?
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 4) {
-      Text(title)
-        .font(.caption)
-        .foregroundStyle(.secondary)
-      Text(value)
-        .font(.title2.weight(.semibold))
-        .monospacedDigit()
-      Text(detail)
-        .font(.caption)
-        .foregroundStyle(.secondary)
+    HStack(spacing: 5) {
+      Text(verbatim: name)
         .lineLimit(1)
-    }
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .padding(12)
-    .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
-  }
-}
-
-extension Culprit.Owner {
-  /// Whom a Culprit belongs to, in a few words.
-  var label: String {
-    switch self {
-    case .session(let id, let project): "\(id.harness.label) in \(project.name)"
-    case .project(let project): "Project \(project.name)"
-    case .none: "Not from a Session"
+        .truncationMode(.middle)
+        .help(name)
+      if let slowness { SlowedSign(slowness: slowness) }
     }
   }
 }
 
-extension Session {
-  func lastActive(now: Date) -> String {
-    if state == .working { return "now" }
-    guard let lastActivityAt else { return "–" }
-    return "\(Format.span(from: lastActivityAt, to: now)) ago"
+/// Says that a person has slowed something down. Nobody could tell afterwards without it.
+struct SlowedSign: View {
+  /// A single process is slow as a whole. Of a group it can be a part, and then it says how much.
+  var slowness = GroupProfile.Slowness.whole
+
+  var body: some View {
+    HStack(spacing: 3) {
+      Image(systemName: "tortoise")
+      if let numbers = slowness.numbers {
+        Text(verbatim: numbers)
+          .font(.callout)
+          .fixedSize()
+      }
+    }
+    .foregroundStyle(.secondary)
+    .help(slowness.text)
+    .accessibilityElement()
+    .accessibilityLabel(slowness.text)
   }
 }
 
-extension StaleFinding.Kind {
-  /// The kind as a heading over several findings.
-  var heading: String {
-    switch self {
-    case .idleSession: "Idle sessions"
-    case .ownerlessLeftover: "Ownerless leftovers"
-    case .forgottenInducedLoad: "Forgotten induced load"
-    case .idleDevServer: "Idle dev servers"
+/// How large a part of something is. The bar of the system looks the same from nothing to a twentieth,
+/// and most of what there is to tell apart here is smaller than that.
+struct PartBar: View {
+  /// From 0 to 1.
+  let length: Double
+  let color: Color
+
+  var body: some View {
+    Filled(length: length)
+      .fill(color)
+      .background(.quaternary)
+      .clipShape(.capsule)
+      .frame(height: 6)
+  }
+
+  private nonisolated struct Filled: Shape {
+    let length: Double
+
+    func path(in rect: CGRect) -> Path {
+      Path(CGRect(x: rect.minX, y: rect.minY, width: rect.width * length, height: rect.height))
     }
+  }
+}
+
+extension View {
+  /// The ground for something that belongs together.
+  ///
+  /// - Parameter isChosen: Whether it is the one a person has chosen among several.
+  func cardBackground(isChosen: Bool = false) -> some View {
+    background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 10))
+      .overlay {
+        if isChosen {
+          RoundedRectangle(cornerRadius: 10).strokeBorder(Color.accentColor, lineWidth: 2)
+        }
+      }
+      .contentShape(.rect)
+  }
+
+  /// The ground for something a person should see first.
+  func warningBackground() -> some View {
+    background(.orange.opacity(0.12), in: .rect(cornerRadius: 10))
+      .overlay {
+        RoundedRectangle(cornerRadius: 10).strokeBorder(.orange.opacity(0.4))
+      }
   }
 }

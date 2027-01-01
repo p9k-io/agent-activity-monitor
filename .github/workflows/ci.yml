@@ -40,8 +40,13 @@ jobs:
     runs-on: macos-26
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: swift build --build-tests
-      - run: swift test --enable-code-coverage
+      - run: swift build --build-tests --enable-code-coverage
+      # One test at a time. There are few cores here, and beside two thousand others a test that
+      # starts processes spends its time waiting for its turn, until it runs out of it. Alone, the
+      # tools of macOS have to answer as well.
+      - run: swift test --skip-build --enable-code-coverage --no-parallel
+        env:
+          AAM_TOOLS_MUST_ANSWER: "1"
       - run: scripts/check-coverage.sh
 
   build:

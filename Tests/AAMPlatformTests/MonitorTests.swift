@@ -5,10 +5,13 @@ import Testing
 
 private struct ListedSource: ProcessSource {
   let processes: [ProcessRecord]
-  var after: TimeInterval = 0
+  let after: TimeInterval
+  /// What somebody else does while the processes are listed.
+  let meanwhile: @Sendable () -> Void
 
   func snapshot() -> Snapshot {
-    Snapshot(takenAt: epoch.addingTimeInterval(after), processes: processes)
+    meanwhile()
+    return Snapshot(takenAt: epoch.addingTimeInterval(after), processes: processes)
   }
 }
 
@@ -23,15 +26,19 @@ struct MonitorTests {
     url = scratch.url.appendingPathComponent("aam.sqlite")
   }
 
-  func monitor(_ processes: [ProcessRecord], after: TimeInterval = 0, store: Store?) -> Monitor {
+  func monitor(
+    _ processes: [ProcessRecord], after: TimeInterval = 0, store: Store?,
+    meanwhile: @escaping @Sendable () -> Void = {}
+  ) -> Monitor {
     Monitor(
       observer: Observer(
-        source: ListedSource(processes: processes, after: after), adapters: [ClaudeLike()]),
-      store: store)
+        source: ListedSource(processes: processes, after: after, meanwhile: meanwhile),
+        adapters: [ClaudeLike()]),
+      store: store, ownUser: 501)
   }
 
   @Test func `a process that outlives its Session is an Orphan on a later look`() throws {
-    _ = monitor([root, child], store: try Store(url: url)).look()
+    _ = monitor([root, child], after: 60, store: try Store(url: url)).look()
     let reparented = ProcessRecord.make(101, parent: 1, path: "/opt/bin/node")
 
     // A new connection, as when the command line tool runs again.
@@ -43,6 +50,18 @@ struct MonitorTests {
     #expect(orphan.evidence == .remembered)
   }
 
+  @Test func `a process is remembered from the first look that finds it a minute old`() throws {
+    let store = try Store(url: url)
+
+    _ = monitor([root, child], after: 59, store: store).look()
+    let early = try store.loadMemory()
+    _ = monitor([root, child], after: 60, store: store).look()
+
+    #expect(early.lineage.isEmpty)
+    #expect(early.sessions.count == 1)
+    #expect(try Set(store.loadMemory().lineage.keys) == [root.key, child.key])
+  }
+
   @Test func `the end of a Session is remembered from the look that missed it`() throws {
     _ = monitor([root, child], store: try Store(url: url)).look()
 
@@ -52,16 +71,83 @@ struct MonitorTests {
     #expect(later.memory.sessions[session]?.endedAt == epoch.addingTimeInterval(300))
   }
 
-  @Test func `activity is recorded only by a look that follows another`() throws {
+  @Test func `one look alone measures nothing`() {
+    #expect(monitor([root, child], store: nil).look().usage == nil)
+  }
+
+  /// The child after it computed for a tenth of a second.
+  let working = ProcessRecord.make(
+    101, parent: 100, path: "/opt/bin/node", cpu: .milliseconds(100))
+
+  @Test func `what works from one look to the next is working, and of the rest nothing is known`() {
+    let before = Snapshot(takenAt: epoch, processes: [root, child])
+    let after = Snapshot(takenAt: epoch.addingTimeInterval(1), processes: [root, working])
+    let monitor = Monitor(
+      observer: Observer(
+        source: ScriptedSource([before, before, after]), adapters: [ClaudeLike()]),
+      store: nil, ownUser: 501)
+
+    let sample = monitor.sample(over: 0)
+
+    #expect(sample.memory.idleTime(of: child.key, now: sample.takenAt) == .busy(since: nil))
+    #expect(sample.memory.idleTime(of: root.key, now: sample.takenAt) == .notWatched)
+  }
+
+  /// What the app saved about the child at the epoch: it had done nothing for three hours.
+  var saved: Memory {
+    var memory = Memory.empty
+    memory.activity[child.key] = Memory.Activity(
+      lastBusyAt: epoch.addingTimeInterval(-3 * 3600), isExact: false)
+    memory.activityAsOf = epoch
+    return memory
+  }
+
+  @Test func `what the app saves about activity while somebody looks is not overwritten`() throws {
+    let (store, app) = (try Store(url: url), try Store(url: url))
+    try app.save(saved)
+    var changed = saved
+    changed.activity[child.key]?.lastBusyAt = epoch.addingTimeInterval(55)
+    changed.activityAsOf = epoch.addingTimeInterval(55)
+
+    let newer = changed
+    _ = monitor([root, working], after: 61, store: store, meanwhile: { try? app.save(newer) })
+      .look()
+
+    let kept = try store.loadMemory()
+    #expect(kept.activity == newer.activity)
+    #expect(kept.activityAsOf == newer.activityAsOf)
+    #expect(kept.sessions.count == 1)
+  }
+
+  @Test func `a process is not taken for idle when nobody can tell what it did since the save`()
+    throws
+  {
     let store = try Store(url: url)
-    let first = monitor([root, child], store: store).look()
-    #expect(first.memory.activityAsOf == nil)
-    #expect(first.usage == nil)
+    try store.save(saved)
 
-    let second = monitor([root, child], after: 5, store: store).look(after: first.observation)
+    let look = monitor([root, child], after: 60, store: store).look()
 
-    #expect(second.memory.activityAsOf == epoch.addingTimeInterval(5))
-    #expect(second.usage != nil)
+    #expect(
+      look.memory.idleTime(of: child.key, now: epoch.addingTimeInterval(60)) == .notWatched)
+  }
+
+  @Test func `what worked since the app saved is not idle for the command line, the rest still is`()
+    throws
+  {
+    let (app, tool) = (try Store(url: url), try Store(url: url))
+    var saved = saved
+    saved.activity[root.key] = saved.activity[child.key]
+    saved.activityAwake = .seconds(epoch.timeIntervalSinceReferenceDate)
+    try app.save(saved)
+    let computed = ProcessRecord.make(101, parent: 100, path: "/opt/bin/node", cpu: .seconds(3))
+
+    let look = monitor([root, computed], after: 180, store: tool).look()
+
+    let now = epoch.addingTimeInterval(180)
+    #expect(look.memory.idleTime(of: computed.key, now: now) == .idle(since: now, exactly: false))
+    #expect(
+      look.memory.idleTime(of: root.key, now: now)
+        == .idle(since: epoch.addingTimeInterval(-3 * 3600), exactly: false))
   }
 
   @Test func `without a store a look still sorts what it sees`() {

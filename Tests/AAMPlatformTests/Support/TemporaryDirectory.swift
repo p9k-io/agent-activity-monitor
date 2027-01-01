@@ -19,6 +19,14 @@ final class TemporaryDirectory {
     try? FileManager.default.removeItem(at: url)
   }
 
+  /// Settings nobody else has, in a file in here. Those with a name instead of a path are kept in the
+  /// home folder, and macOS leaves an empty file behind there when they are removed.
+  func defaults() throws -> UserDefaults {
+    let path = url.appendingPathComponent("settings").path
+    guard let defaults = UserDefaults(suiteName: path) else { throw CocoaError(.fileNoSuchFile) }
+    return defaults
+  }
+
   @discardableResult
   func directory(_ path: String) throws -> URL {
     let target = url.appendingPathComponent(path, isDirectory: true)
