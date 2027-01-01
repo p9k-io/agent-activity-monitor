@@ -44,14 +44,20 @@ struct SamplerKeptTests {
     let source = ScriptedSource([Snapshot(takenAt: epoch, processes: [Self.npm])])
     let absent = Sampler(
       source: source, observer: Observer(source: source, adapters: []), store: nil, ownUser: 501)
-    #expect(await !absent.tick().hasReadKept)
+    let settings = Sampler.Settings(
+      cleanupRules: CleanupRules(enabled: [.leftovers]), canNotify: true)
+    await absent.update(settings)
+    #expect(await absent.tick().cleanup.pause == .dataUnavailable)
     let sampler = sampler((10, [Self.npm]), (20, [Self.npm]), (30, [Self.npm]))
-    #expect(await sampler.tick().hasReadKept)
+    await sampler.update(settings)
+    let kept = await sampler.tick()
+    #expect(kept.cleanup.pause == nil && kept.facts.kept == [Self.kept])
     try store.stopKeeping([Self.npm.key])
     let empty = await sampler.tick()
-    #expect(empty.hasReadKept && empty.facts.kept.isEmpty)
+    #expect(empty.cleanup.pause == nil && empty.facts.kept.isEmpty)
     try Database(url: scratch.url.appendingPathComponent("aam.sqlite")).execute("DROP TABLE kept")
-    #expect(await !sampler.tick().hasReadKept)
+    let failed = await sampler.tick()
+    #expect(failed.cleanup.pause == .dataUnavailable && failed.cleanup.order == nil)
   }
 
   @Test func `what something kept has started is kept from then on when that ends`() async throws {

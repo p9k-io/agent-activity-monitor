@@ -1,5 +1,4 @@
 #if DEBUG
-  import AAMCleanup
   import AAMCore
   import AAMPlatform
   import Foundation
@@ -10,12 +9,9 @@
     /// `-scene` chooses what is different from an ordinary evening, see `DemoData.Name`. Each
     /// `kill -USR1` of the demo takes the next step of the scene.
     static func demo() -> WatchedMac {
-      let names = chosenNames()
-      let scene = DemoData.scene(names)
+      let scene = DemoData.scene(chosenNames())
       let parts = DemoParts(scene)
       let history = DemoHistory(of: scene)
-      let meters = DemoMeters(
-        home: DemoData.home, now: parts.mac.now, cases: names.contains(.cases))
       takeSteps(of: parts.mac)
       return WatchedMac(
         sampler: parts.sampler, store: parts.store, storeProblem: scene.storeProblem,
@@ -42,19 +38,15 @@
                 label: "example.backup", file: "/Library/LaunchDaemons/backup.plist",
                 program: external, triggers: [.mountedDisk], isSystemWide: true),
             ] : []
-          let launch =
-            recorded
-            ? await meters.inventory(
-              at: sample.takenAt, other: items,
-              exits: ["sh.brew.example-db": 0, "example.archive": 1], available: available)
-            : LaunchInventory(
-              readAt: sample.takenAt, person: .init(), system: available ? .init() : nil,
-              files: [], processes: [])
+          let launch = LaunchInventory(
+            readAt: sample.takenAt,
+            person: .init(
+              lastExit: recorded ? ["sh.brew.example-db": 0, "example.archive": 1] : [:]),
+            system: available ? .init() : nil, files: items, processes: [])
           return ServiceInventory(
             launch: launch, induced: recorded ? sample.facts.inducedLoad : [],
             targets: [worker: .missing, database: .present, external: .unknown])
         },
-        background: { _ in meters },
         defaults: defaults(for: scene), loginItem: loginItem(), elsewhere: elsewhere,
         home: DemoData.home, now: { parts.mac.now }, thermalState: { scene.heat },
         // Whoever takes pictures of it may do so behind a locked screen.

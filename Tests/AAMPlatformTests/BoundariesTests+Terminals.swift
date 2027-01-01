@@ -1,8 +1,7 @@
 import Foundation
 import Testing
 
-/// A terminal closes with the Session in it when cmux is told to close it, and launchd ends what it
-/// runs when a job is taken away from it. Only the module that ends processes may do either.
+/// Closing a terminal can end a Session. Removing a launchd job can end a Background item.
 extension BoundariesTests {
   static let folderOfHosts = "Sources/AAMPlatform/Hosts"
   static let host = folderOfHosts + "/CmuxHost.swift"
@@ -79,9 +78,24 @@ extension BoundariesTests {
     "let helper = SMAppService.daemon(plistName: name)",
   ]
 
-  @Test(arguments: everywhere)
+  @Test(arguments: everywhere + ["Sources/AAMCleanup"])
   func `nobody gives launchd a job or takes one away from it`(folder: String) throws {
     #expect(try letThrough(Self.jobs, in: folder) == [])
+  }
+
+  @Test func launchdIsReadOnlyEvenInCleanup() throws {
+    let tool = "launchctl"
+    let listing = #"URL(fileURLWithPath: "/bin/\#(tool)"), arguments: ["list"])"#
+    let reader = "Sources/AAMPlatform/Launch/LaunchdItems.swift"
+    try repository.file(reader, listing + "\n")
+    #expect(try check() == (true, ""))
+
+    let sender = "Sources/AAMCleanup/MeterStart.swift"
+    try repository.file(sender, listing.replacing("list", with: "kickstart") + "\n")
+    try repository.file(reader, listing.replacing("list", with: "bootout") + "\n")
+    let text = try check().text
+    #expect(text.contains(sender + ":1:"))
+    #expect(text.contains(reader + ":1:"))
   }
 
   /// The file that may look something up by its name does so to ask what launchd runs.
@@ -95,8 +109,8 @@ extension BoundariesTests {
     #expect(try check().text.contains(place + ":2:"))
   }
 
-  @Test func `the module that ends processes may do both`() throws {
-    let allowed = Self.jobs + [#"let tool = "/opt/homebrew/bin/cmux""#]
+  @Test func `the module that ends processes may name the cmux tool`() throws {
+    let allowed = [#"let tool = "/opt/homebrew/bin/cmux""#]
 
     #expect(try letThrough(allowed, in: "Sources/AAMCleanup") == allowed)
   }

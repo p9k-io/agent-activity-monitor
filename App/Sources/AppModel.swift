@@ -68,7 +68,6 @@ final class AppModel {
   }
 
   let mac: WatchedMac
-  @ObservationIgnored lazy var serviceFlow = ServiceFlow(control: mac.background(self))
   /// What a person has chosen in the section Overview and in the menu bar.
   let overview = OverviewModel()
   /// What a person has chosen in the section Processes.

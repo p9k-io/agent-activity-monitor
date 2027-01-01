@@ -8,7 +8,7 @@ struct ServiceTargetTests {
   @Test func `concurrent launch readers cannot suppress each other's listings`() {
     let readers = [
       LaunchdItems.list, LaunchdItems.startupList, LaunchdItems.inventoryList,
-      LaunchdItems.servicesList, LaunchdItems.controlList,
+      LaunchdItems.servicesList,
     ]
     #expect(Set(readers.map(ObjectIdentifier.init)).count == readers.count)
     #expect(LaunchdItems.servicesList === LaunchdItems.servicesList)

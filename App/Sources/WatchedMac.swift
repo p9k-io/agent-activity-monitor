@@ -22,7 +22,6 @@ struct WatchedMac {
   let history: HistoryModel
   let startup: StartupSource
   let services: @Sendable (Sample) async -> ServiceInventory
-  let background: (AppModel) -> any BackgroundActing
   /// Where it is kept what a person has chosen.
   let defaults: UserDefaults
   let loginItem: LoginItem
@@ -76,11 +75,6 @@ extension WatchedMac {
         source: store,
         mac: MachineSize(cores: process.processorCount, memory: process.physicalMemory)),
       startup: .system(store), services: ServiceSource.read,
-      background: { model in
-        BackgroundControl { [weak model] in
-          await model?.look([.profiles, .sockets, .launchItems])
-        }
-      },
       defaults: .app, loginItem: .system, elsewhere: .system,
       home: NSHomeDirectory(), now: { Date() },
       thermalState: { process.thermalState },

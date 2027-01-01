@@ -1,16 +1,11 @@
-import AAMCore
 import Darwin
 import Foundation
 
 /// One on-demand reading. Use only the local LaunchAgents and LaunchDaemons folders.
 /// A mounted subtree or any symlink in a path makes it unknown.
-package struct ServiceFiles {
+struct ServiceFiles {
   private let mounts: [String]?
   private let root: String
-
-  package init() {
-    self.init(mounts: ServiceTargets.mounts())
-  }
 
   init(mounts: [String]?, root: String = "") {
     self.mounts = mounts
@@ -41,7 +36,7 @@ package struct ServiceFiles {
   private let flags = O_RDONLY | O_CLOEXEC | O_NOFOLLOW_ANY | O_NONBLOCK
 
   /// Absent optional folders are empty. Unreadable ones leave the result incomplete.
-  package func names(_ path: String) -> [String]? {
+  func names(_ path: String) -> [String]? {
     guard allows(path) else { return nil }
     let fd = open(path, flags | O_DIRECTORY)
     guard fd >= 0 else { return errno == ENOENT && path != root + "/Applications" ? [] : nil }
@@ -62,7 +57,7 @@ package struct ServiceFiles {
     }
   }
 
-  package func metadata(_ path: String) -> stat? {
+  private func metadata(_ path: String) -> stat? {
     var info = stat()
     guard allows(path), path.hasSuffix(".plist"),
       fstatat(AT_FDCWD, path, &info, AT_SYMLINK_NOFOLLOW_ANY) == 0,
@@ -71,7 +66,7 @@ package struct ServiceFiles {
     return info
   }
 
-  package func read(_ path: String) -> (info: stat, data: Data)? {
+  func read(_ path: String) -> (info: stat, data: Data)? {
     guard let before = metadata(path) else { return nil }
     let fd = open(path, flags)
     guard fd >= 0 else { return nil }

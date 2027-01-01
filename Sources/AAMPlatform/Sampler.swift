@@ -325,7 +325,6 @@ public actor Sampler {
       observation: observation, memory: memory, usage: usage, thresholds: settings.thresholds)
     var (sample, needsYoungerLaunchState) = builder.sample(
       from: look, facts: facts, load: load, detail: detail)
-    sample.hasReadKept = kept != nil
     saveGrowth(in: sample)
     sample.fullSpeed = slowdowns.fullSpeed
     needsYoungerLaunchState = needsYoungerLaunchState || slowdowns.needsYoungerLaunchState

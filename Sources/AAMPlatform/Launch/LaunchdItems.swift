@@ -11,7 +11,6 @@ public final class LaunchdItems: LaunchItemSource {
   static let startupList = reader()
   public static let inventoryList = reader()
   static let servicesList = reader()
-  package static let controlList = reader()
 
   private static func reader() -> ToolRunner {
     ToolRunner(

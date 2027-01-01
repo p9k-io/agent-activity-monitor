@@ -60,9 +60,6 @@ public struct Sample: Sendable {
   /// What the Cleanup rules a person has switched on may end, and what they leave. Only a Sampler
   /// looks for long enough to tell.
   public var cleanup = AutomaticCleanup.Judgement()
-  /// An empty Keep list may also mean that the Store was absent or unreadable.
-  /// Only the Sampler can confirm it read the list for this look.
-  package var hasReadKept = false
   /// Whom the app has to give their full speed back right after this look, the oldest first. They
   /// were slowed down, or have inherited it. Only a Sampler tells.
   public var fullSpeed: [ProcessRecord.Key] = []
