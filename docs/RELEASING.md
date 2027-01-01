@@ -116,16 +116,16 @@ Start the debug build with `scripts/run-app.sh -demo YES -showWindow YES -sectio
 
 | Image | What to check |
 | --- | --- |
-| `services.png` | Search and refresh. Check manager, source, triggers, unavailable items and read-only explanations. Verify the demo indication before reviewing a meter. Cancel and check the row again. |
+| `services.png` | Capture all four demo rows with the search field empty. Search for `example-db` and expect one match. Choose **Refresh** and check that the timestamp advances and the filter stays in place. Check the manager, source, triggers, missing program and restart information. Verify that Services is read-only. |
 | `slowdown.png` | Open **Overview → Why was my Mac slow?** Compare the ten completed minutes with History. Check gaps and the separate timestamp for the current Cleanup estimate. |
 | `application-totals.png` | Expand an application in **Overview → Application totals**. Reconcile members with the same Look, count each process once and check that shared processes stay separate. Check that the Cleanup targets stay the same. |
 | `events.png` | Open **History → Events & memory**. Mark a stall, open it and inspect the preceding minute. Check the distinction between individual readings and saved minutes, and the starting value and medians for growth. |
 
-Use synthetic tests for unavailable evidence, expired confirmation, a changed target, partial restart, repeated events, sleep, gaps, PID reuse and changed Group membership. Check the growth alert defaults to off, skips existing episodes and respects the hourly limit across relaunches. The CLI observes the real Mac even during a demo. Never use its output as demo evidence.
+Use synthetic tests for incomplete sources, repeated events, sleep, gaps, PID reuse and changed Group membership. Check the growth alert defaults to off, skips existing episodes and respects the hourly limit across relaunches. The CLI observes the real Mac even during a demo. Never use its output as demo evidence.
 
 ### Isolated checks
 
-Keep `AAM_ONLY_END` set for the [side-by-side rehearsal](#beside-the-installed-app). Check that Services offers no actions on the Mac. For a separate end-to-end action test, use only a disposable account with an isolated personal test meter created for that test. Verify its identity, interval and registration before each confirmation. Never touch pre-existing items. Check the observed outcome after each step and verify that no file or login setting changed. If isolation or identity is uncertain, skip the action and record the missing evidence.
+Keep `AAM_ONLY_END` set for the [side-by-side rehearsal](#beside-the-installed-app). Verify that Services remains read-only on the Mac. Check search, refresh and any incomplete sources. Leave launchd jobs unchanged. Never run suggested commands.
 
 On a private disposable copy, record counts of History rows younger than 30 days before and after migration. Compare equivalent reports over a fixed period and account for new readings and hourly aggregation. Verify retention with synthetic records on both sides of the three-day and 30-day boundaries, more than 256 stall marks and three boots. Reopen the copy and check that marks survive, individual readings do not and the growth alert reservation still applies. Check the store, its companion files and logs for synthetic argument and environment markers. Keep copies, logs and live screenshots out of the repository.
 

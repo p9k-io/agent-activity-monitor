@@ -2,6 +2,12 @@
 
 The [README](../README.md#cleanup) says what a Cleanup does. This page is for whoever switches on a Cleanup rule, keeps something or slows something down, and wants to know exactly what that comes to.
 
+## Background items
+
+[Services](../README.md#which-services-are-running) is read-only. If you confirm a Cleanup of an eligible process, launchd can start it again. Neither a manual Cleanup nor a rule changes the registration.
+
+**Copy** beside a suggested command and **Copy Command to Switch It Off** put text on the clipboard. The monitor never runs it. Review the command before using it yourself: it may disable the item for future logins.
+
 ## How a rule decides
 
 A rule ends things while you are not looking. So it takes only what the app would offer you as **Can go** at that moment, and only when that has been quiet for the time you chose:

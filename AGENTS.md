@@ -37,8 +37,8 @@ A native macOS app, a command line tool (`aam`) and an MCP server that show what
 ## Rules
 
 - **Only the app acts on processes** ([ADR 0001](docs/adr/0001-only-the-app-terminates-processes.md)). Only `AAMCleanup` ends them or changes how fast they run. The command line tool and the MCP server read and file Cleanup requests. Nothing else. `scripts/check-boundaries.sh` enforces it.
-- **Keep launchd observation read-only.** Only `AAMCleanup` may act on a verified personal meter after a separate confirmation in Services ([ADR 0007](docs/adr/0007-manual-background-items.md)). No rule, Cleanup request, CLI or MCP action may authorize it. Never log the arguments. `AAM_ONLY_END` disables all three service actions on the Mac.
-- **Use demo mode for Services dialogs and every public screenshot.** Any end-to-end service check requires a dedicated, isolated test item you created yourself. Never act on an existing item. Follow [the release checks](docs/RELEASING.md#checking-a-build-by-hand).
+- **Keep Services read-only** ([ADR 0007](docs/adr/0007-manual-background-items.md)). Only `launchctl list` may run. No component, including `AAMCleanup`, may change launchd jobs. Keep suggested commands copy-only and process Cleanup separate.
+- **Use demo mode for every public screenshot.** Follow [the release checks](docs/RELEASING.md#checking-a-build-by-hand).
 - **Keep Application totals separate from Cleanup.** Never use an accounting link to widen a Proposal. Keep individual event readings and growth samples in memory. Test gaps, sleep, changed membership and PID reuse with synthetic data.
 - **Network access is for updates only.** `AAMUpdates` uses Sparkle to check for and download updates. `scripts/check-boundaries.sh` checks selected source patterns, modules, packages and programs. Review any addition before allowing it.
 - **Tests never signal a process they did not start themselves.** No test may touch a real Session.

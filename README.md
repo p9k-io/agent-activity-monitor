@@ -112,19 +112,13 @@ Search Background items by label or property list path, including items that are
 
 ### Which services are running?
 
-Search **Services** by name, manager, path or status. Choose **Refresh** for a new reading. Check the timestamps and any incomplete sources. A property list describes configured triggers; it may exist even when the item isn't loaded. A missing program or an unavailable volume doesn't prove you uninstalled anything.
+**Services** is read-only. Search by name, manager, path or status to filter the current list. Choose **Refresh** to update it without clearing your search. Check the timestamps and any incomplete sources.
+
+A property list describes what can trigger a Background item, even if it isn't registered. **Restart** tells you whether the item may return after it exits. A missing program or an unavailable volume doesn't prove you uninstalled anything.
 
 Homebrew items appear through launchd. The monitor shows running virtual machines, including Docker Desktop's machine. It doesn't list individual containers or stopped machines.
 
-Most rows are read-only. **Review Start…**, **Review Stop…** and **Review Restart…** ask the app to check a personal Background item. Only Apple's `vm_stat` and `iostat` meters running directly under launchd in your graphical login qualify, with a fixed interval of 1 to 3,600 whole seconds. The loaded registration and personal property list must agree. Missing evidence, possible sharing or a risk to a Session or remote access can block the action.
-
-The app checks other LaunchAgents for duplicate labels and dependencies. A single unreadable property list or symbolic link can block all meter actions, even when it belongs to another application.
-
-Check the target, impact and possible automatic return before confirming. Confirmation expires after a minute. Stop interrupts measurement and asks the process to exit without forcing it. Restart checks that it stopped and checks eligibility again before starting it. The meter can remain stopped if the second step fails. A timeout can leave the outcome unknown. Check the result and refresh before trying again.
-
-These actions leave the registration and login settings in place, so the meter may run again at login. Each action needs its own confirmation in the app. Cleanup rules, `aam` and the MCP server can't authorize one.
-
-![Services showing Background items, their managers and available actions](docs/images/services.png)
+![Services showing Docker Desktop's virtual machine, a missing program and a Homebrew item configured to run at login](docs/images/services.png)
 
 ### What looks odd
 
@@ -145,6 +139,8 @@ If the app can't determine the state, it shows Unknown. If a later read fails, y
 ## Cleanup
 
 When you start a Cleanup, the dialog lists the targets, the memory they hold and what will stay. Check the list before confirming. The app won't add new targets after you approve it. Some processes may stay running.
+
+Ending a process leaves its launchd registration intact. The process may come back. If Cleanup suggests a command for a Background item, you can copy it and review it before running it yourself. The monitor never runs that command.
 
 ![The dialog about a dev server that is your call: it has done no work for two hours, but a browser is connected to it](docs/images/dialog.png)
 

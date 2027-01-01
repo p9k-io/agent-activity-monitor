@@ -64,7 +64,7 @@ Something launchd starts and keeps an eye on, for whoever is logged in or for th
 _Avoid_: daemon, agent, service, login item
 
 **Services**:
-The searchable view of Background items and running virtual machines. A registration, a property list and a running process are separate observations. Only a verified personal meter can be started, stopped or restarted here, after confirmation.
+The read-only view of Background items and running virtual machines. A registration, a property list and a running process are separate observations. Search filters the current list. Refresh requests a new reading.
 
 **Belongs to**:
 Whose a process is, in the terms a person thinks in: a Session, an Engine, a Project, an application, a Background item, macOS or another user. Unlike an Attribution it has an answer for every process, if only "Nobody known".
